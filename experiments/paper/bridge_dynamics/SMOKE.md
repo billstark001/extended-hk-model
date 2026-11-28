@@ -1,0 +1,83 @@
+# Bounded validation on saved data
+
+2026-11-29. No new simulation was generated. Full acquisition of the 576-slot
+study was not launched; its final-configuration smoke measured one record.
+
+The `smoke` design authenticated and measured all 24 selected data2 records:
+six fixed points, both policies, p=0/.5, original repeat sim0. Source observations
+were capped at step512; adaptive collection retained the prefix covering the
+first union and first pair windows. The immutable native dataset is at
+`outputs/bridge_dynamics/smoke-20261129-v3`, study ID
+`094e0b3a3b86604c70f12bf5bdac55d227a71fdaa1c6a075d8653c8d3a009dac`.
+Its `study.json`, discovery certificates, native metadata and completion files
+bind the actual measured versions and inputs. This is not a new independent
+sample of 576 simulations.
+
+| Check | Result |
+|---|---:|
+| Native acquisition | 24 complete, 0 failed |
+| Strong native payload and unchanged-source verification | 24 passed |
+| Resume of completed smoke | 24 cached, 0 new native jobs |
+| Original saved states across these sources | 32,470 |
+| Final retained dense observations | 6,734 |
+| Final scientific SQLite bytes | 14,835,712 |
+| Initial acquisition wall interval from durable journal | 563.705 s |
+| Per-task measured wall range | 1.121–284.672 s |
+| p=0 O/P metric comparisons with finite support | 5,274 equal |
+| p=0 O/P comparisons without common estimable support | 486 reported unavailable |
+| Window stock-flow checks | 1,344 checked, 0 nonzero residuals |
+
+The initial acquisition ran alongside metadata-only preparation, without OS
+cache control or host isolation. These are observed timings, not a speedup
+benchmark or a reliable extrapolation to all records. Retained observations do
+not count the additional discovery passes. The legacy accumulated-state reader
+can load whole files, and source SQL filtering can have fixed costs.
+
+A read-only query-plan inspection of the long-tail source
+`data2/s_grad_sim0_rw1_dc2_rt3_op0/events.db` found an events-header scan, body
+primary-key lookup and temporary ordering for both prefix Post and Rewiring
+queries. This used `mode=ro&immutable=1` and `query_only=1`; no event payloads
+were read by the audit and source file stats/directory entries were unchanged.
+The plan confirms a possible fixed cost, not its quantitative share of the
+long tail. No source index or Go code was modified.
+
+The final formal configuration was separately exercised on one authenticated
+record in `E:/ResearchData/ehk/original/20261129/bridge-six-point-v2`, including
+the explicit frozen-unavailable control. Its strong source/payload verification
+passed. Current formal status is **1 measured, 574 missing, 1 unavailable**;
+the excluded slot is described in the README. This repeat of a smoke source
+does not increase the number of independent source records.
+
+Statistics and d–f figures are recomputed offline from the immutable native
+collections. Their manifests and receipts bind the actual estimator/storage
+versions; a new analysis directory is used for the row-table schema. The
+earlier single-JSON-table prototype is not the formal export format. Main and
+per-cell figures explicitly mark SMOKE, retain zero and NA, and distinguish
+O/P/U. PNG/PDF/SVG exports and numerical/source checks are part of the local
+validation, not new paper conclusions.
+
+The final schema-2 analysis is `analysis-stream-v2/`, with ordinary SQLite
+rows and bounded CSV exports. Its database is 106,164,224 bytes, compared with
+232,284,160 bytes for the retired single-document prototype. It contains
+46,080 run metrics, 1,344 window ledgers, 179,760 survival points, 103,680 box
+summaries, 11,520 O/P contrasts and 46,080 coverage rows. Recalculation took
+92.38 seconds on this host. `figures-stream-v2/` contains seven figures in
+PNG/PDF/SVG (21 exports); rendering took 46.65 seconds. The actual combined
+figure was inspected, and automated header/legend overlap checks passed.
+`stream_equivalence_exact.json` records a six-table, order-independent exact
+round-trip comparison with the prototype: all scientific values match, without
+rounding. Booleans and JSON numeric fields are canonicalized; the only ignored
+field is the corrected collection-status metadata for unsupported U-side rows.
+
+The focused tests cover finite-weight KM ties/tails, censoring and unknown,
+zero exposure, holder weighting, prefix discovery and recovery, output aliases,
+source certification, unavailable evidence, storage streaming and portable
+rendering. Windows symlink tests can be skipped when that capability is denied.
+Use the README commands to run the checks and the remaining formal acquisition.
+
+Final focused verification: **56 tests passed, 2 Windows symlink tests skipped**;
+mypy passed for all 17 new/changed bridge source modules and helpers. No full
+formal acquisition, new simulation, source index mutation or Go edit was run.
+The final resource audit also added constructor-failure connection cleanup and
+its regression test after the schema-2 replay; its normal computation and
+stored scientific values are unchanged.
