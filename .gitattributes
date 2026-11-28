@@ -4,3 +4,5 @@ src/ehk/bridges/*.py text eol=lf
 src/ehk/micro/bridge_collection.py text eol=lf
 src/common/survival.py text eol=lf
 src/common/statistics.py text eol=lf
+src/common/io/paths.py text eol=lf
+src/common/storage/tables.py text eol=lf

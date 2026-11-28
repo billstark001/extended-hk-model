@@ -3,6 +3,44 @@
 import numpy as np
 
 
+def box_summary(values, weights=None):
+    """Return finite-sample box statistics without inventing an empty estimate.
+
+    Unweighted quartiles use linear interpolation (NumPy's default/type 7).
+    Weighted quartiles are left quantiles of the normalized empirical CDF;
+    weights describe the target mixture, not a claim of independent replicates.
+    Whiskers end at observed values inside the 1.5-IQR fences.
+    """
+    x = np.asarray(values, dtype=float)
+    if x.ndim != 1 or not np.isfinite(x).all():
+        raise ValueError("one-dimensional finite values required")
+    if weights is not None:
+        w = np.asarray(weights, dtype=float)
+        if w.shape != x.shape or not np.isfinite(w).all() or np.any(w < 0):
+            raise ValueError("finite nonnegative weights matching values required")
+        positive = w > 0
+        x, w = x[positive], w[positive]
+    if not len(x):
+        return dict(n=0, mean=None, q1=None, median=None, q3=None,
+                    whisker_low=None, whisker_high=None, minimum=None, maximum=None)
+    if weights is None:
+        q1, median, q3 = np.quantile(x, (.25, .5, .75), method="linear")
+        mean = float(x.mean())
+    else:
+        order = np.argsort(x, kind="stable")
+        ordered, cumulative = x[order], np.cumsum(w[order])
+        total = cumulative[-1]
+        indices = np.minimum(np.searchsorted(cumulative, np.asarray((.25, .5, .75)) * total,
+                                             side="left"), len(ordered) - 1)
+        q1, median, q3 = ordered[indices]
+        mean = float(np.dot(x, w / total))
+    spread = q3 - q1
+    inside = x[(x >= q1 - 1.5 * spread) & (x <= q3 + 1.5 * spread)]
+    return dict(n=int(len(x)), mean=mean, q1=float(q1), median=float(median), q3=float(q3),
+                whisker_low=float(inside.min()), whisker_high=float(inside.max()),
+                minimum=float(x.min()), maximum=float(x.max()))
+
+
 def bootstrap_mean(values, seed=20261006):
     """Return the sample mean and a seeded 95% percentile interval from 2,000 resamples.
 
