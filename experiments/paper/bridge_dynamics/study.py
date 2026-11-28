@@ -1,0 +1,498 @@
+"""Durable preparation, collection, verification and recovery of the fixed study."""
+from __future__ import annotations
+
+from collections import Counter
+from functools import partial
+import json
+from pathlib import Path
+import re
+import stat
+import time
+from typing import Any, cast
+
+from common.experiments.execution import TaskAdapter, execute_tasks
+from common.experiments.lifecycle import TaskJournal, Workflow, interruptible, session_lock
+from common.experiments.plans import freeze_manifest
+from common.experiments.receipts import archive_receipt
+from common.io.json import atomic_json, fingerprint, sha
+from common.storage.documents import DocumentStore
+from ehk.micro.bridge_collection import (
+    assert_collection_idle, collection_client, collect_saved_run, native_options, probe_binding,
+)
+from .design import (DESIGNS, authenticate_task, code_identity, coordinates, load_manifest,
+                     observed_source, protocol)
+from .types import StudyManifest, StudyTask
+
+
+def _separate(study: Path, source: Path) -> None:
+    study, source = study.resolve(), source.resolve()
+    if study == source or study.is_relative_to(source) or source.is_relative_to(study):
+        raise ValueError('Study output and source dataset must not overlap in either direction')
+
+
+def _owned_directory(study: Path, component: str) -> Path:
+    """Reject directory aliases before writing locks, results or old attempts."""
+    root = study.resolve()
+    path = root / component
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', component) or component in ('.', '..'):
+        raise ValueError('Invalid owned directory component')
+    if path.exists() or path.is_symlink():
+        info = path.lstat()
+        if path.is_symlink() or getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400):
+            raise ValueError('Owned study directory cannot be an alias or junction')
+    if not path.resolve().is_relative_to(root):
+        raise ValueError('Owned directory escapes study')
+    return path
+
+
+def prepare(study: Path, *, data_root: Path, primary_database: Path, analysis_id: str,
+            micro_root: Path, binary: Path | None = None, profile: str = 'six_point',
+            stop_at_contact: bool = False) -> StudyManifest:
+    study, data_root = study.resolve(), data_root.resolve()
+    _separate(study, data_root)
+    _separate(study, primary_database.resolve())
+    DESIGNS.select(profile)
+    with session_lock(_owned_directory(study, 'control')):
+        if (study / 'study.json').exists():
+            raise ValueError('Study is already frozen; use collect --resume or a new directory')
+        runtime = probe_binding(_owned_directory(study, 'runtime'), micro_root, binary)
+        options = native_options(runtime['binary'], stop_at_contact=stop_at_contact)
+        selected, errors = [], []
+        with DocumentStore(primary_database, readonly=True) as database:
+            # One consistent read snapshot even if another study appends statistics.
+            database.connection.execute('BEGIN')
+            for coordinate in coordinates(profile):
+                try:
+                    selected.append(authenticate_task(coordinate, data_root, database, analysis_id, primary_database))
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    errors.append(dict(id=coordinate['id'], error=str(error)))
+                    selected.append(cast(StudyTask, dict(coordinate,
+                        source=str(data_root / 'data2/run' / coordinate['run_id']), pathway='Unknown',
+                        source_fingerprint='', source_files=[], metadata={}, terminal_step=0,
+                        primary_reference={}, preparation_status='failed', preparation_error=str(error))))
+        body = dict(profile=profile, protocol=protocol(profile, options), tasks=selected,
+                    runtime=runtime, source_sha256=code_identity())
+        content = dict(schema=1, study_id=fingerprint(body), **body)
+        manifest = cast(StudyManifest, dict(content, manifest_sha256=fingerprint(content)))
+        freeze_manifest(study / 'study.json', manifest)
+        atomic_json(study / 'preparation.json', dict(planned=len(selected), authenticated=len(selected)-len(errors),
+                                                   errors=errors, raw_trajectories_read=False, endpoint_snapshots_read=True,
+                                                   source_identity='small-file SHA256; bulk size+mtime_ns, matched to primary reference'))
+        return manifest
+
+
+def _run_directory(study: Path, task: StudyTask) -> Path:
+    identifier = task['id']
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', identifier) or identifier in ('.', '..'):
+        raise ValueError('Invalid task path component')
+    parent = _owned_directory(study, 'runs')
+    directory = parent / identifier
+    if directory.is_symlink() or not directory.resolve().is_relative_to(parent):
+        raise ValueError('Run directory escapes the owned study')
+    return directory
+
+
+def _check_binding(manifest: StudyManifest) -> None:
+    if code_identity() != manifest['source_sha256']:
+        raise ValueError('Study analysis/collection source changed; use a new frozen study')
+    runtime = manifest['runtime']
+    if sha(runtime['binary']) != runtime['sha256']:
+        raise ValueError('Frozen probe executable changed')
+    # Authenticate actual local public bindings, not package version strings.
+    import smp_bindings
+    binding_root = Path(smp_bindings.__file__).resolve().parent
+    actual = {p.relative_to(binding_root).as_posix(): sha(p)
+              for p in sorted(binding_root.rglob('*.py')) if '__pycache__' not in p.parts}
+    if fingerprint(actual) != runtime['inputs']['bindings']:
+        raise ValueError('Frozen probe Python binding changed')
+
+
+def _source_unchanged(task: StudyTask) -> None:
+    actual = observed_source(Path(task['source']))
+    if actual != task['source_files'] or fingerprint(actual) != task['source_fingerprint']:
+        raise ValueError('Source changed after selection: ' + task['id'])
+
+
+_DISCOVERY_COLLECTION = dict(profile='plot', channels=['U'], scopes=['union', 'pair'], products=['summaries'])
+_TERMINAL_REASONS = frozenset(('analysis_horizon', 'record_end', 'observation_end'))
+
+
+def _acquisition(manifest: StudyManifest) -> dict[str, Any] | None:
+    value = manifest.get('protocol', {}).get('acquisition')
+    if value is None:
+        return None
+    if value.get('method') != 'first_union_epoch_prefix':
+        raise ValueError('Unsupported native acquisition protocol')
+    for key in ('initial_end', 'max_epoch_age', 'closure_lookahead'):
+        if type(value.get(key)) is not int or value[key] < 1:
+            raise ValueError('Invalid adaptive acquisition limit: ' + key)
+    if value['max_epoch_age'] < max(manifest['protocol']['horizons']):
+        raise ValueError('Adaptive prefix cannot cover the frozen analysis horizons')
+    return cast(dict[str, Any], value)
+
+
+def _source_cap(manifest: StudyManifest, task: StudyTask) -> int:
+    terminal = task['terminal_step']
+    maximum = manifest['protocol']['max_step']
+    if type(terminal) is not int or terminal < 0 or (maximum is not None and (type(maximum) is not int or maximum < 0)):
+        raise ValueError('Invalid frozen source or analysis cap')
+    return terminal if maximum is None else min(terminal, maximum)
+
+
+def _first_epoch(store, scope: str, limit: int) -> dict[str, Any] | None:
+    rows = list(store.summaries(channel='U', scope=scope, side=None))
+    if not rows:
+        return None
+    row = min(rows, key=lambda value: (value['start'], value['epoch'], tuple(value['group_ids'])))
+    result = {key: row[key] for key in ('start', 'end', 'epoch', 'group_ids', 'reason')}
+    if (any(type(result[key]) is not int or result[key] < 0 for key in ('start', 'end', 'epoch'))
+            or not result['start'] <= result['end'] <= limit or not isinstance(result['reason'], str)
+            or not result['reason']):
+        raise ValueError('Invalid first native reference epoch')
+    return result
+
+
+def _prefix_decision(first_union: dict[str, Any] | None, first_pair: dict[str, Any] | None, limit: int, cap: int,
+                     acquisition: dict[str, Any]) -> tuple[bool, int, str]:
+    """Support the first union and pair independently, retaining zero-length ones."""
+    references = (first_union, first_pair)
+    needed = []
+    closed = 0
+    for first in references:
+        if first is None:
+            continue
+        target = min(first['end'], first['start'] + acquisition['max_epoch_age'])
+        natural = first['reason'] not in _TERMINAL_REASONS
+        if natural or limit >= first['start'] + acquisition['max_epoch_age']:
+            needed.append(min(cap, target + acquisition['closure_lookahead']))
+            closed += int(natural)
+    if len(needed) == len(references):
+        return True, max(needed), 'first_epochs_closed' if closed == len(references) else 'epoch_windows_covered'
+    if limit == cap:
+        return True, cap, 'no_epoch_at_cap' if all(first is None for first in references) else 'source_cap'
+    return False, min(cap, max(limit + 1, limit * 2)), 'continue'
+
+
+def _discovery_directory(study: Path, task: StudyTask) -> Path:
+    return _owned_directory(_owned_directory(study, 'discovery'), task['id'])
+
+
+def _native_identity(manifest: StudyManifest, task: StudyTask, **extra) -> dict[str, Any]:
+    return dict(study_id=manifest['study_id'], task_id=task['id'],
+                source_fingerprint=task['source_fingerprint'], **extra)
+
+
+def _validate_native(store, manifest: StudyManifest, task: StudyTask, *,
+                     selection: dict[str, Any], expected_end: int, identity: dict[str, Any]) -> None:
+    if store.metadata.get('user_metadata') != identity:
+        raise ValueError('Native result is not bound to this study/source')
+    if store.population != 500 or store.source_max_step != task['terminal_step']:
+        raise ValueError('Native population/source horizon differs from primary reference')
+    expected_compatibility = manifest['protocol'].get('source_compatibility')
+    if expected_compatibility is not None and store.metadata.get('source_compatibility') != expected_compatibility:
+        raise ValueError('Native source compatibility differs from frozen actor-reading protocol')
+    expected_metadata = task.get('metadata', {})
+    if expected_metadata:
+        actual_metadata = store.metadata.get('run_metadata')
+        if not isinstance(actual_metadata, dict):
+            raise ValueError('Native collection is missing certified run metadata')
+        for key in ('UniqueName', 'DynamicsType', 'HKParams', 'PostRetainCount', 'RecsysFactoryType', 'NodeCount'):
+            if key in expected_metadata and actual_metadata.get(key) != expected_metadata[key]:
+                raise ValueError('Native run metadata differs from certified source: ' + key)
+    for key in ('channels', 'scopes', 'products'):
+        if set(store.selection[key]) != set(selection[key]):
+            raise ValueError('Native collection capabilities differ from frozen protocol')
+    options = store.metadata['analysis'].get('bridge_options', {})
+    expected_options = manifest['protocol']['native_options']['bridges']
+    for key, expected_value in expected_options.items():
+        if options.get(key) != expected_value:
+            raise ValueError('Native bridge configuration differs from frozen protocol: ' + key)
+    if store.metadata['analysis'].get('group_options') != manifest['protocol']['native_options']['groups']:
+        raise ValueError('Native group configuration differs from frozen protocol')
+    if (store.metadata.get('first_step') != 0 or store.metadata.get('last_step') != expected_end
+            or store.metadata.get('observations') != expected_end + 1 or store.metadata.get('sampled') is not False):
+        raise ValueError('Native dense observation horizon differs from frozen protocol')
+
+
+def _retire_partial(study: Path, directory: Path, label: str) -> None:
+    if directory.exists() and any(directory.iterdir()):
+        root = study.resolve()
+        if directory.is_symlink() or not directory.resolve().is_relative_to(root):
+            raise ValueError('Partial attempt is outside the owned study')
+        assert_collection_idle(directory)
+        retired = _owned_directory(study, 'retired_attempts') / (label + '--' + str(time.time_ns()))
+        retired.parent.mkdir(parents=True, exist_ok=True)
+        directory.rename(retired)
+
+
+def _probe_record(study: Path, manifest: StudyManifest, task: StudyTask, limit: int,
+                  *, verify_files: bool) -> dict[str, Any]:
+    from ehk.bridges import Reader
+
+    directory = _owned_directory(_discovery_directory(study, task), 'probe' + str(limit))
+    with Reader(directory, verify_files=verify_files) as store:
+        _validate_native(store, manifest, task, selection=_DISCOVERY_COLLECTION, expected_end=limit,
+                         identity=_native_identity(manifest, task, stage='discovery', collection_end=limit))
+        first_union, first_pair = (_first_epoch(store, scope, limit) for scope in ('union', 'pair'))
+        files = {name: dict(bytes=(directory / name).stat().st_size,
+                            mtime_ns=(directory / name).stat().st_mtime_ns)
+                 for name in store.metadata['files']}
+    return dict(limit=limit, first_union=first_union, first_pair=first_pair,
+                metadata_sha256=sha(directory / 'metadata.json'), files=files)
+
+
+def _load_discovery(study: Path, manifest: StudyManifest, task: StudyTask) -> tuple[dict[str, Any], str]:
+    path = _discovery_directory(study, task) / 'discovery.json'
+    if path.is_symlink():
+        raise ValueError('Discovery certificate cannot be an alias')
+    certificate = cast(dict[str, Any], json.loads(path.read_text(encoding='utf-8')))
+    acquisition = _acquisition(manifest)
+    if acquisition is None:
+        raise ValueError('Discovery certificate has no frozen adaptive protocol')
+    cap = _source_cap(manifest, task)
+    expected = _native_identity(manifest, task, schema=1, acquisition=acquisition, source_cap=cap)
+    if any(certificate.get(key) != value for key, value in expected.items()):
+        raise ValueError('Discovery certificate differs from frozen study/source')
+    attempts = certificate.get('attempts', [])
+    if not attempts:
+        raise ValueError('Discovery certificate has no authenticated probes')
+    limit = min(acquisition['initial_end'], cap)
+    for index, attempt in enumerate(attempts):
+        if attempt.get('limit') != limit:
+            raise ValueError('Discovery probe sequence differs from frozen doubling protocol')
+        actual = _probe_record(study, manifest, task, limit, verify_files=False)
+        if actual != attempt:
+            raise ValueError('Discovery probe metadata or authenticated payload stat changed')
+        stop, following, reason = _prefix_decision(attempt['first_union'], attempt['first_pair'], limit, cap, acquisition)
+        if stop:
+            if (index != len(attempts)-1 or certificate.get('collection_end') != following
+                    or certificate.get('reason') != reason
+                    or any(certificate.get(key) != attempt[key] for key in ('first_union', 'first_pair'))):
+                raise ValueError('Discovery endpoint certificate contradicts its observed probes')
+        elif index == len(attempts)-1:
+            raise ValueError('Discovery certificate stops before establishing its endpoint')
+        limit = following
+    return certificate, sha(path)
+
+
+def _discover_prefix(study: Path, manifest: StudyManifest, task: StudyTask, *, client=None) -> tuple[dict[str, Any], str]:
+    acquisition = _acquisition(manifest)
+    if acquisition is None:
+        raise ValueError('Missing adaptive acquisition protocol')
+    task_directory = _discovery_directory(study, task)
+    path = task_directory / 'discovery.json'
+    if path.exists():
+        return _load_discovery(study, manifest, task)
+    cap = _source_cap(manifest, task)
+    limit = min(acquisition['initial_end'], cap)
+    attempts = []
+    while True:
+        directory = _owned_directory(task_directory, 'probe' + str(limit))
+        if not (directory / 'metadata.json').exists():
+            _retire_partial(study, directory, 'discovery-' + task['id'] + '-probe' + str(limit))
+            collect_saved_run(Path(task['source']), directory, task['metadata'],
+                binary=manifest['runtime']['binary'], options=manifest['protocol']['native_options'],
+                collection=_DISCOVERY_COLLECTION, end=limit, client=client,
+                identity=_native_identity(manifest, task, stage='discovery', collection_end=limit))
+        _source_unchanged(task)
+        attempt = _probe_record(study, manifest, task, limit, verify_files=True)
+        attempts.append(attempt)
+        stop, following, reason = _prefix_decision(attempt['first_union'], attempt['first_pair'], limit, cap, acquisition)
+        if stop:
+            certificate = _native_identity(manifest, task, schema=1, acquisition=acquisition,
+                source_cap=cap, attempts=attempts, first_union=attempt['first_union'], first_pair=attempt['first_pair'],
+                collection_end=following, reason=reason)
+            freeze_manifest(path, certificate)
+            return certificate, sha(path)
+        limit = following
+
+
+def completion(study: Path, manifest: StudyManifest, task: StudyTask,
+               *, verify_source: bool = False, verify_payloads: bool = True) -> dict[str, Any] | None:
+    from ehk.bridges import Reader
+
+    directory = _run_directory(study, task)
+    path = directory / 'completion.json'
+    if not path.exists():
+        return None
+    value = cast(dict[str, Any], json.loads(path.read_text(encoding='utf-8')))
+    if (value.get('schema') != 1 or value.get('study_id') != manifest['study_id']
+            or value.get('task_id') != task['id'] or value.get('source_fingerprint') != task['source_fingerprint']):
+        raise ValueError('Completion identity differs from frozen study')
+    if value.get('status') not in ('complete', 'failed', 'interrupted', 'unavailable'):
+        raise ValueError('Unknown collection completion state')
+    if value.get('status') != 'complete':
+        if value.get('status') == 'unavailable' and (
+                task.get('preparation_status') != 'failed'
+                or value.get('error') != task.get('preparation_error')):
+            raise ValueError('Unavailable completion does not match a frozen preparation failure')
+        return value
+    if sha(directory / 'metadata.json') != value['metadata_sha256']:
+        raise ValueError('Completed metadata changed')
+    with Reader(directory, verify_files=verify_payloads) as store:
+        validate_native_collection(store, manifest, task, study=study)
+    if verify_source:
+        _source_unchanged(task)
+    return value
+
+
+def validate_native_collection(store, manifest: StudyManifest, task: StudyTask, *,
+                               study: Path | None = None) -> None:
+    """Authenticate final scientific configuration and its adaptive endpoint.
+
+    This validator is shared by collection recovery and offline analysis. It
+    reads owned discovery products only, never the original simulation volume.
+    """
+    acquisition = _acquisition(manifest)
+    identity = _native_identity(manifest, task)
+    expected_end = _source_cap(manifest, task)
+    certificate = None
+    if acquisition is not None:
+        directory = Path(store.directory)
+        study = directory.parent.parent if study is None else study.resolve()
+        if directory != _run_directory(study, task):
+            raise ValueError('Native result is outside its frozen task directory')
+        certificate, digest = _load_discovery(study, manifest, task)
+        expected_end = certificate['collection_end']
+        identity.update(collection_end=expected_end, discovery_sha256=digest)
+    _validate_native(store, manifest, task, selection=manifest['protocol']['collection'],
+                     expected_end=expected_end, identity=identity)
+    if certificate is not None and acquisition is not None:
+        for scope in ('union', 'pair'):
+            actual = _first_epoch(store, scope, expected_end)
+            observed = certificate['first_' + scope]
+            if observed is None:
+                if actual is not None:
+                    raise ValueError('Final prefix invented an epoch absent from discovery')
+            else:
+                if actual is None or any(actual[key] != observed[key] for key in ('start', 'epoch', 'group_ids')):
+                    raise ValueError('Final prefix changed the first discovered reference epoch')
+                target = min(observed['end'], observed['start'] + acquisition['max_epoch_age'])
+                if actual['end'] < target:
+                    raise ValueError('Final prefix does not cover the certified analysis window')
+                if (observed['reason'] not in _TERMINAL_REASONS and expected_end > observed['end']
+                        and (actual['end'] != observed['end'] or actual['reason'] != observed['reason'])):
+                    raise ValueError('Final prefix lost a naturally observed epoch closure')
+
+
+def _make_completion(study: Path, manifest: StudyManifest, task: StudyTask, seconds: float,
+                     *, recovered: bool = False) -> dict[str, Any]:
+    from ehk.bridges import Reader
+
+    directory = _run_directory(study, task)
+    with Reader(directory) as store:
+        validate_native_collection(store, manifest, task, study=study)
+        files = store.metadata['files']
+        endpoint = {key: store.metadata['user_metadata'][key] for key in ('collection_end', 'discovery_sha256')
+                    if key in store.metadata['user_metadata']}
+    return dict(schema=1, status='complete', study_id=manifest['study_id'], task_id=task['id'],
+                source_fingerprint=task['source_fingerprint'], metadata_sha256=sha(directory / 'metadata.json'),
+                scientific_params=dict(alpha=task['alpha'], q=task['q'], p=task['p'], policy=task['policy'], history=task['history']),
+                seconds=seconds, files=files, recovered_native_completion=recovered, **endpoint)
+
+
+def _compute_native(task: StudyTask, *, study: Path, manifest: StudyManifest) -> dict[str, Any]:
+    directory = _run_directory(study, task)
+    if task.get('preparation_status') == 'failed':
+        raise ValueError(task.get('preparation_error', 'Unauthenticated source'))
+    _source_unchanged(task)
+    if (directory / 'metadata.json').exists():
+        # A native publication can survive interruption before Python commits.
+        return _make_completion(study, manifest, task, 0., recovered=True)
+    _retire_partial(study, directory, 'final-' + task['id'])
+    started = time.perf_counter()
+    config = manifest['protocol']
+    with collection_client(manifest['runtime']['binary']) as client:
+        identity = _native_identity(manifest, task)
+        end = config['max_step']
+        if _acquisition(manifest) is not None:
+            certificate, digest = _discover_prefix(study, manifest, task, client=client)
+            end = certificate['collection_end']
+            identity.update(collection_end=end, discovery_sha256=digest)
+        collect_saved_run(Path(task['source']), directory, task['metadata'], binary=manifest['runtime']['binary'],
+                          options=config['native_options'], collection=config['collection'], end=end,
+                          identity=identity, client=client)
+    _source_unchanged(task)
+    return _make_completion(study, manifest, task, time.perf_counter()-started)
+
+
+def _compute(task: StudyTask, *, study: Path, manifest: StudyManifest) -> dict[str, Any]:
+    try:
+        return _compute_native(task, study=study, manifest=manifest)
+    except BaseException as error:
+        atomic_json(_run_directory(study, task) / 'completion.json',
+                    dict(schema=1, status='interrupted' if isinstance(error, KeyboardInterrupt) else 'failed',
+                         study_id=manifest['study_id'], task_id=task['id'],
+                         source_fingerprint=task['source_fingerprint'], error=str(error)))
+        raise
+
+
+def status(study: Path, *, verify_source: bool = False, verify_payloads: bool = False) -> dict[str, Any]:
+    manifest = load_manifest(study)
+    counts: Counter[str] = Counter()
+    for task in manifest['tasks']:
+        result = completion(study, manifest, task, verify_source=verify_source, verify_payloads=verify_payloads)
+        state = ('preparation_failed' if task.get('preparation_status') == 'failed' else 'missing') if result is None else result['status']
+        counts[state] += 1
+    return dict(study_id=manifest['study_id'], planned=len(manifest['tasks']), **dict(counts))
+
+
+def collect(study: Path, *, workers: int = 4, resume: bool = False, limit: int | None = None,
+            skip_unavailable: bool = False) -> dict[str, Any]:
+    study = study.resolve()
+    manifest = load_manifest(study)
+    with session_lock(_owned_directory(study, 'control')), interruptible():
+        _check_binding(manifest)
+        tasks = manifest['tasks']
+        unauthenticated = [task for task in tasks if task.get('preparation_status') == 'failed']
+        if unauthenticated and not skip_unavailable:
+            raise ValueError('Frozen preparation failures require explicit --skip-unavailable; review preparation.json')
+        existing = [_run_directory(study, task) for task in tasks]
+        if _acquisition(manifest) is not None:
+            existing.extend(_discovery_directory(study, task) for task in tasks)
+        if not resume and any(path.exists() and any(path.iterdir()) for path in existing):
+            raise ValueError('Existing collection requires explicit --resume')
+        journal = TaskJournal(study / 'control/collection')
+
+        def cached(task):
+            result = completion(study, manifest, task, verify_source=True)
+            return result is not None and result['status'] == 'complete'
+
+        def save(task, result):
+            atomic_json(_run_directory(study, task) / 'completion.json', result)
+
+        pending = []
+        for task in tasks:
+            if task.get('preparation_status') == 'failed':
+                path = _run_directory(study, task) / 'completion.json'
+                value = dict(schema=1, status='unavailable', study_id=manifest['study_id'], task_id=task['id'],
+                             source_fingerprint=task['source_fingerprint'], error=task['preparation_error'],
+                             reason='frozen_preparation_failure', native_measurement_started=False)
+                if path.exists():
+                    previous = completion(study, manifest, task)
+                    if previous != value:
+                        raise ValueError('Existing unavailable result differs from frozen preparation failure')
+                else:
+                    atomic_json(path, value)
+                journal.event(task['id'], 'deferred', reason='frozen_preparation_failure')
+                continue
+            if cached(task):
+                journal.event(task['id'], 'cached')
+            else:
+                pending.append(task)
+        adapter = TaskAdapter(identifier=lambda task: task['id'], cached=lambda task: False,
+                              compute=partial(_compute, study=study, manifest=manifest), save=save)
+        started = time.perf_counter()
+        workflow = Workflow({'collect': lambda: execute_tasks(pending, adapter, workers=workers, limit=limit,
+                                                              journal=journal, raise_failures=True)},
+                            study / 'control/attempt.json', profile=manifest['profile'], workers=workers, resume=resume)
+        try:
+            workflow.dispatch('collect')
+        finally:
+            journal.finish((t['id'] for t in tasks))
+        result = status(study)
+        receipt_path = study / 'collection_receipt.json'
+        archive_receipt(receipt_path, study / 'control/collection/receipts')
+        atomic_json(receipt_path, dict(result, seconds=time.perf_counter()-started,
+                    workers=workers, limit=limit, profile=manifest['profile'], new_simulations=False))
+        return result

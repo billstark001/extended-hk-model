@@ -86,5 +86,5 @@ files = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["lz4.*", "msgpack", "smp_meso_bindings.*"]
+module = ["lz4.*", "msgpack", "smp_meso_bindings.*", "smp_bindings", "smp_bindings.*"]
 ignore_missing_imports = true
