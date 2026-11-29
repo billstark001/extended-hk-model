@@ -1,10 +1,11 @@
 """Streaming row storage, scalar preservation and SQL-filtered reads."""
 from pathlib import Path
 from contextlib import closing
+import hashlib
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from common.storage.tables import RowTables
 
@@ -18,6 +19,106 @@ class RowTableTests(unittest.TestCase):
                 with self.assertRaises(sqlite3.DatabaseError):
                     RowTables(Path(temporary) / "broken.sqlite")
         connection.close.assert_called_once_with()
+
+    def test_half_consumed_rows_can_close_after_owner_and_repeated_close(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with RowTables(Path(temporary) / "tables.sqlite") as tables:
+                tables.append("observations", [dict(value=1), dict(value=2)])
+                rows = tables.rows("observations")
+                self.assertEqual(next(rows), dict(value=1))
+            tables.close()
+            tables.close()
+            rows.close()
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+                tables.connection.execute("SELECT 1")
+
+    def test_keyboard_interrupt_keeps_original_error_and_rows_close_cleanly(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            interruption = KeyboardInterrupt("consumer interrupted")
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                with RowTables(Path(temporary) / "tables.sqlite") as tables:
+                    tables.append("observations", [dict(value=1), dict(value=2)])
+                    tables.commit()
+                    rows = tables.rows("observations")
+                    next(rows)
+                    raise interruption
+            self.assertIs(caught.exception, interruption)
+            rows.close()
+
+    def test_active_owner_cursor_errors_are_not_suppressed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with RowTables(Path(temporary) / "tables.sqlite") as tables:
+                tables.append("observations", [dict(value=1)])
+                for error_type in (sqlite3.ProgrammingError, sqlite3.OperationalError):
+                    with self.subTest(error_type=error_type):
+                        cursor = MagicMock()
+                        cursor.__iter__.return_value = iter(())
+                        cursor.close.side_effect = error_type("cursor close failed")
+                        with patch.object(tables, "connection") as connection:
+                            connection.execute.return_value = cursor
+                            with self.assertRaisesRegex(error_type, "cursor close failed"):
+                                list(tables.rows("observations"))
+                        cursor.close.assert_called_once_with()
+
+    def test_resuming_rows_after_owner_closed_still_reports_misuse(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with RowTables(Path(temporary) / "tables.sqlite") as tables:
+                tables.append("observations", [dict(value=1), dict(value=2)])
+                rows = tables.rows("observations")
+                next(rows)
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+                next(rows)
+
+    def test_readonly_backup_preserves_source_schema_and_exact_scalar_rows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.sqlite"
+            destination = Path(temporary) / "nested" / "copy.sqlite"
+            records = [dict(integer=2**60+3, real=1.25, text="桥", missing=None, blob=b"\x00\xff"),
+                       dict(integer=-3, real=-.125, text="", missing="present", blob=b"")]
+            with RowTables(source, schema_version=7) as tables:
+                tables.append("observations", records)
+                tables.index("observations", ("integer",))
+            before = hashlib.sha256(source.read_bytes()).hexdigest()
+            with RowTables(source, readonly=True, schema_version=7) as tables:
+                expected = list(tables.rows("observations"))
+                schema = list(tables.connection.execute("SELECT type,name,sql FROM sqlite_master ORDER BY name"))
+                tables.backup(destination)
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), before)
+            with RowTables(destination, readonly=True, schema_version=7) as tables:
+                self.assertEqual(list(tables.rows("observations")), records)
+                self.assertEqual(list(tables.rows("observations")), expected)
+                self.assertEqual(list(tables.connection.execute(
+                    "SELECT type,name,sql FROM sqlite_master ORDER BY name")), schema)
+
+    def test_backup_rejects_same_path_and_uncommitted_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.sqlite"
+            destination = Path(temporary) / "copy.sqlite"
+            with RowTables(source) as tables:
+                with self.assertRaisesRegex(ValueError, "differ from source"):
+                    tables.backup(source.parent / "." / source.name)
+                tables.append("observations", [dict(value=1)])
+                with self.assertRaisesRegex(ValueError, "source transaction"):
+                    tables.backup(destination)
+                self.assertFalse(destination.exists())
+
+    def test_backup_always_closes_destination_and_propagates_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with RowTables(Path(temporary) / "source.sqlite") as tables:
+                for error in (None, sqlite3.OperationalError("backup failed")):
+                    with self.subTest(error=error):
+                        destination_connection = Mock()
+                        with patch.object(tables, "connection") as source_connection:
+                            source_connection.in_transaction = False
+                            source_connection.backup.side_effect = error
+                            with patch("common.storage.tables.sqlite3.connect", return_value=destination_connection):
+                                if error is None:
+                                    tables.backup(Path(temporary) / "copy.sqlite")
+                                else:
+                                    with self.assertRaisesRegex(sqlite3.OperationalError, "backup failed"):
+                                        tables.backup(Path(temporary) / "copy.sqlite")
+                            source_connection.backup.assert_called_once_with(destination_connection)
+                        destination_connection.close.assert_called_once_with()
 
     def test_many_records_are_rows_and_optional_fields_are_not_dropped(self):
         with tempfile.TemporaryDirectory() as temporary:

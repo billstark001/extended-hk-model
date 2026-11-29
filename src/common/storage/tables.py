@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 import csv
 from itertools import islice
 from pathlib import Path
@@ -24,6 +25,7 @@ class RowTables:
         if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True) if readonly else sqlite3.connect(self.path)
+        self._closed = False
         try:
             self.connection.row_factory = sqlite3.Row
             actual = self.connection.execute("PRAGMA user_version").fetchone()[0]
@@ -34,7 +36,7 @@ class RowTables:
                 self.connection.execute(f"PRAGMA user_version={int(schema_version)}")
                 self.connection.execute("PRAGMA temp_store=FILE")
         except BaseException:
-            self.connection.close()
+            self.close()
             raise
         self._columns: dict[str, list[str]] = {}
 
@@ -42,10 +44,18 @@ class RowTables:
         return self
 
     def __exit__(self, kind, value, traceback):
+        if self._closed:
+            return
         try:
             self.connection.commit() if kind is None else self.connection.rollback()
         finally:
+            self.close()
+
+    def close(self) -> None:
+        """Release the connection without committing an unfinished transaction."""
+        if not self._closed:
             self.connection.close()
+            self._closed = True
 
     def columns(self, name: str) -> list[str]:
         if name not in self._columns:
@@ -88,6 +98,21 @@ class RowTables:
     def commit(self) -> None:
         self.connection.commit()
 
+    def backup(self, destination: Path) -> None:
+        """Copy the complete SQLite database, preserving schema and scalar values.
+
+        Read-only sources are supported. Commit or roll back a writable source
+        first; SQLite backup cannot progress inside its own write transaction.
+        """
+        destination = Path(destination).resolve()
+        if destination == self.path or (destination.exists() and destination.samefile(self.path)):
+            raise ValueError("backup destination must differ from source")
+        if self.connection.in_transaction:
+            raise ValueError("commit or roll back the source transaction before backup")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(destination)) as connection:
+            self.connection.backup(connection)
+
     def count(self, name: str) -> int:
         return int(self.connection.execute(f"SELECT COUNT(*) FROM {_identifier(name)}").fetchone()[0])
 
@@ -128,7 +153,9 @@ class RowTables:
             for row in cursor:
                 yield dict(row)
         finally:
-            cursor.close()
+            # A suspended iterator can outlive its owner's context manager.
+            if not self._closed:
+                cursor.close()
 
     def export_csv(self, name: str, path: Path) -> int:
         """Write through a cursor; peak memory does not depend on table length."""

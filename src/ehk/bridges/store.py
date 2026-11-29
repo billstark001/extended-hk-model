@@ -64,8 +64,9 @@ class Reader:
             self.verify_files()
         database = self.directory / "results.sqlite"
         self.connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
-        self.connection.row_factory = sqlite3.Row
+        self._closed = False
         try:
+            self.connection.row_factory = sqlite3.Row
             if self.connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 raise ValueError("SQLite schema version differs from metadata")
             row = self.connection.execute("SELECT * FROM run_info WHERE id=1").fetchone()
@@ -79,7 +80,7 @@ class Reader:
             self._blobs = {table: {r[1] for r in self.connection.execute(f'PRAGMA table_info("{table}")')
                                   if r[2] == "BLOB"} for table in (*PRODUCTS, "epochs")}
         except BaseException:
-            self.connection.close()
+            self.close()
             raise
 
     def verify_files(self):
@@ -94,8 +95,10 @@ class Reader:
             if path.stat().st_size != expected["bytes"] or _sha(path) != expected["sha256"]:
                 raise ValueError("Collection file differs from manifest: " + name)
 
-    def close(self):
-        self.connection.close()
+    def close(self) -> None:
+        if not self._closed:
+            self.connection.close()
+            self._closed = True
 
     def __enter__(self):
         return self
@@ -189,7 +192,9 @@ class Reader:
                         row["side"] = None if row["side"] == -1 else row["side"]
                 yield row
         finally:
-            cursor.close()
+            # A suspended iterator can outlive its owner's context manager.
+            if not self._closed:
+                cursor.close()
 
     @staticmethod
     def _unpack(payload):

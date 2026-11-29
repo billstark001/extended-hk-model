@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import MagicMock, Mock, patch
 
 from common.survival import SurvivalObservation, product_limit
 from ehk.bridges import Profile, Reader, UnavailableProductError, analyze_window
@@ -155,6 +156,54 @@ class CollectionWindowTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name) / "collection"
         write_collection(self.directory)
+
+    def test_constructor_closes_connection_when_schema_read_fails(self):
+        connection = Mock()
+        connection.execute.side_effect = sqlite3.DatabaseError("file is not a database")
+        with patch("ehk.bridges.store.sqlite3.connect", return_value=connection):
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "not a database"):
+                Reader(self.directory)
+        connection.close.assert_called_once_with()
+
+    def test_half_consumed_rows_can_close_after_reader_and_repeated_close(self):
+        with Reader(self.directory) as reader:
+            rows = reader.episodes()
+            self.assertEqual(next(rows)["holder"], 1)
+        reader.close()
+        reader.close()
+        rows.close()
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+            reader.connection.execute("SELECT 1")
+
+    def test_keyboard_interrupt_keeps_original_error_and_rows_close_cleanly(self):
+        interruption = KeyboardInterrupt("consumer interrupted")
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            with Reader(self.directory) as reader:
+                rows = reader.episodes()
+                next(rows)
+                raise interruption
+        self.assertIs(caught.exception, interruption)
+        rows.close()
+
+    def test_active_reader_cursor_errors_are_not_suppressed(self):
+        with Reader(self.directory) as reader:
+            for error_type in (sqlite3.ProgrammingError, sqlite3.OperationalError):
+                with self.subTest(error_type=error_type):
+                    cursor = MagicMock()
+                    cursor.__iter__.return_value = iter(())
+                    cursor.close.side_effect = error_type("cursor close failed")
+                    with patch.object(reader, "connection") as connection:
+                        connection.execute.return_value = cursor
+                        with self.assertRaisesRegex(error_type, "cursor close failed"):
+                            list(reader.episodes())
+                    cursor.close.assert_called_once_with()
+
+    def test_resuming_rows_after_reader_closed_still_reports_misuse(self):
+        with Reader(self.directory) as reader:
+            rows = reader.episodes()
+            next(rows)
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+            next(rows)
 
     def test_independent_risk_totals_and_unknowns(self):
         with Reader(self.directory) as reader:
