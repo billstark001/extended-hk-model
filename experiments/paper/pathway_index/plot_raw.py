@@ -4,13 +4,10 @@ import argparse
 from functools import partial
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from experiments.paper.analysis.selection import descriptive_iw_cutoff, read_statistics
 from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.bar_plot import figure5_axis_limits, plot_grouped_bars, summarize_bar, write_bar_caption
+from experiments.paper.pathway_index.bar_plot import apply_figure5_axis, plot_grouped_bars, write_bar_caption
 from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, _metrics, history_in_scope
 
 setup_paper_params()
@@ -102,49 +99,33 @@ def main(argv=None):
     data_1 = plot_matched(ax1, metric=f_ev_count, plot_title="Event Count")
     ax1.set_title("(a) #rewiring events", loc="left")
     ax1.grid(True, linestyle="--", alpha=0.5)
-    ax1.legend()
 
     data_2 = plot_matched(ax2, metric=f_ev_step, plot_title="Event Step")
     ax2.set_title("(b) norm. occurrence time", loc="left")
     ax2.grid(True, linestyle="--", alpha=0.5)
-    ax2.legend()
 
     data_3 = plot_matched(ax3, f_auc_subj_pol_index, plot_title="AUC of Subjective Polarization Index")
     ax3.set_title(r"(c) AUC of $I_s$", loc="left")
     ax3.grid(True, linestyle="--", alpha=0.5)
-    ax3.legend()
 
     data_4 = plot_matched(ax4, metric=f_triads, plot_title="Triads")
     ax4.set_title("(d) #triads", loc="left")
     ax4.grid(True, linestyle="--", alpha=0.5)
-    ax4.legend()
 
     data_5 = plot_history(ax5, metric=f_triads, plot_title="Triads (Opinion)")
     ax5.set_title("(e) #triads, Op.", loc="left")
     ax5.grid(True, linestyle="--", alpha=0.5)
-    ax5.legend()
 
-    def limits_for(rows, filters, name):
-        summaries = []
-        for category in filters:
-            for high in (False, True):
-                def group(row, high=high):
-                    value = row.pathway_integral
-                    return value is not None and np.isfinite(value) and (value >= cutoff if high else value < cutoff)
-                block = summarize_bar(rows, (*category, group), metric(name))
-                summaries.append(dict(metric=name, n_observed=block.count, mean=block.mean, population_std=block.std))
-        return figure5_axis_limits(pd.DataFrame(summaries))[name]
-
-    for axis, name, rows, filters in (
-        (ax1, "rewiring_events", scoped, k_filters_1),
-        (ax2, "normalized_rewiring_time", scoped, k_filters_1),
-        (ax3, "subjective_index_auc", scoped, k_filters_1),
-        (ax4, "closed_triads", scoped, k_filters_1),
-        (ax5, "closed_triads", session, k_filters_2),
+    for axis, name in (
+        (ax1, "rewiring_events"),
+        (ax2, "normalized_rewiring_time"),
+        (ax3, "subjective_index_auc"),
+        (ax4, "closed_triads"),
+        (ax5, "closed_triads"),
     ):
-        limits = limits_for(rows, filters, name)
-        axis.set_yscale(limits["scale"])
-        axis.set_ylim(*limits["limits"])
+        apply_figure5_axis(axis, name)
+    handles, labels = ax1.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="center", bbox_to_anchor=(.83, .75), frameon=False)
     fig.tight_layout()
     output = args.output / "zero" if args.history_scope == "zero" else args.output
     figure_dir = output / "figures"
@@ -154,12 +135,11 @@ def main(argv=None):
                f"Panels a-d history scope: {args.history_scope}; selected n={len(scoped)}. "
                "StructureM9 kh=0; OpinionM9 kh=0" + (",2,6." if args.history_scope == "original-design" else "."),
                "Panel e always shows separate OpinionM9 kh=0/2/6 history controls from the available sources.",
-               "Each run has weight one; pooled conditions follow observed counts. Comparisons are design-set means, not paired effects.",
-               "Axes include finite mean +/- population SD; logarithmic axes require positive endpoints."]
+               "Each run has weight one; pooled conditions follow observed counts. Comparisons are design-set means, not paired effects."]
     write_bar_caption(figure_dir / "f_grad_index_interpret_raw", session, cutoff,
                       details + data_1 + data_2 + data_3 + data_4 + data_5)
 
-    with (figure_dir / "f_grad_index_interpret_raw_data.txt").open("w") as f:
+    with (figure_dir / "f_grad_index_interpret_raw_data.txt").open("w", encoding="utf-8") as f:
         f.write(f"Available runs: {len(session)}; panels a-d scope: {args.history_scope}; "
                 f"descriptive I_w cutoff: {cutoff:g}; counts=low/high\n")
         for line in data_1 + data_2 + data_3 + data_4 + data_5:

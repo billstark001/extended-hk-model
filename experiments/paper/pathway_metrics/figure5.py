@@ -83,11 +83,11 @@ def history_statistics(data, cutoff):
     return rows
 
 
-def plot(summary, cutoff, limits, destination):
+def plot(summary, cutoff, destination):
     from common.plotting import plt_save_and_close
     from experiments.paper.pathway_index.bar_plot import render_figure5
 
-    fig, _ = render_figure5(summary, limits=limits)
+    fig, _ = render_figure5(summary)
     plt_save_and_close(fig, str(destination / f"figure5_iw_{cutoff:.1f}"))
 
 
@@ -181,7 +181,7 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
     if not reversed_rows: lines.append("- 无。")
     lines += ["", "接近零的数值符号或排序变化不作统计效应解读；标准比较详见 `threshold_changes.csv`。高低组差距大小的算法排序另列于 `group_gap_comparison.csv`。较大 AUC 仅描述该运行归一化活动时钟内的局部模板相似度，不自动代表物理时间更早。旧文低组“稳定”也需要明确指标与描述尺度，不能仅凭柱形相近断言。", "",
               "## 图形与文件", "",
-              "八面板顺序保持原 Figure 5：上排按算法，下排按转发；列为换边数、归一化换边时刻、Is AUC、闭合三元组。沿用 common.plotting 字体和线宽，输出矢量 PDF、300-dpi PNG 及外置 caption。两阈值共用涵盖全部均值±SD端点的坐标范围；部分时刻 SD 下界为负时也保留完整对称离散度，不代表负的时刻观测。", "",
+              "八面板顺序保持原 Figure 5：上排按算法，下排按转发；列为换边数、归一化换边时刻、Is AUC、闭合三元组。沿用 common.plotting 字体和线宽，输出矢量 PDF、300-dpi PNG 及外置 caption。两阈值共用论文固定纵轴：换边数1e3–1e4（对数）、时刻0–0.4、AUC 0.3–0.8、三元组1e3–2e5（对数）。坐标范围外的均值和SD端点仅在图中截断，数值表保留原值；负的时刻SD下界不代表负的时刻观测。", "",
               "- `grouped_metric_summary.csv`、`grouped_metric_contrasts.csv`：柱与比较。",
               "- `history_groups.csv`、`group_composition.csv`：kh 分层及权重。",
               "- `group_counts.csv`、`threshold_changes.csv`、`group_gap_comparison.csv`：组数及阈值变化。",
@@ -281,8 +281,8 @@ def main():
         gaps.append(dict(metric=metric, comparison="Op high-minus-low gap minus St high-minus-low gap",
                          gap_difference_at_0_6=values[0], gap_difference_at_0_7=values[1],
                          direction_reversed=bool(values[0]*values[1] < 0)))
-    from experiments.paper.pathway_index.bar_plot import figure5_axis_limits
-    limits = figure5_axis_limits(pd.DataFrame(tables))
+    from experiments.paper.pathway_index.bar_plot import FIGURE5_AXES, FIGURE5_AXIS_DESCRIPTION
+    limits = FIGURE5_AXES
 
     args.output.mkdir(parents=True, exist_ok=True)
     for name, rows in (("grouped_metric_summary", tables), ("grouped_metric_contrasts", contrasts),
@@ -291,7 +291,7 @@ def main():
         write_csv(args.output / f"{name}.csv", rows)
     write_csv(args.output / "group_gap_comparison.csv", gaps)
     for cutoff in CUTOFFS:
-        plot(summaries[cutoff], cutoff, limits, args.output)
+        plot(summaries[cutoff], cutoff, args.output)
         history_description = "StructureM9 kh=0; OpinionM9 kh=0" if args.history_scope == "zero" else "StructureM9 kh=0; OpinionM9 pooled kh=0,2,6"
         caption = (f"Formal analysis {ANALYSIS}; data2+data3; history scope={args.history_scope}; {history_description}; n={len(records)}. "
                    f"Descriptive low/high I_w split at {cutoff:g}, with endpoint completion retained. "
@@ -299,7 +299,7 @@ def main():
                    "Bars show equally weighted run means and population standard deviations, not confidence intervals. "
                    "Event time is each run's event_step_mean/max(active_step,1). "
                    "AUC integrates the stored I_s curve over normalized time [0,1], using the existing clipped piecewise-linear trapezoid function. "
-                   "Both thresholds share the same axes, which include every mean±SD endpoint; no fixed historical y-limit is imposed. "
+                   f"Both thresholds share the same axes. {FIGURE5_AXIS_DESCRIPTION} "
                    "Empty or nonfinite data are never replaced by zero; current bars have no missing observations. "
                    "See group_counts.csv and group_composition.csv for the unequal group sizes and pooled parameter composition.\n")
         (args.output / f"figure5_iw_{cutoff:.1f}_caption.txt").write_text(caption, encoding="utf-8")

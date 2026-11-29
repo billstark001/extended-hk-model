@@ -1,4 +1,4 @@
-"""Partial recomputation figures must retain missing groups and signed values."""
+"""Paper axes are shared while numeric summaries retain signed and missing values."""
 
 import math
 import runpy
@@ -13,9 +13,9 @@ import pytest
 
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.pathway_index.bar_plot import (
-    figure5_axis_limits, plot_grouped_bars, render_figure5, summarize_bar, write_bar_caption,
+    plot_grouped_bars, render_figure5, summarize_bar, write_bar_caption,
 )
-from experiments.paper.pathway_index.grouped_summary import METRICS, summarize
+from experiments.paper.pathway_index.grouped_summary import summarize
 from experiments.paper.pathway_index.plot import k_filters_recsys, k_labels_recsys
 
 
@@ -76,7 +76,7 @@ def test_empty_groups_render_without_zero_observations():
         plt.close(fig)
 
 
-def test_raw_bar_entry_point_keeps_outside_historical_ranges_visible(tmp_path, monkeypatch):
+def test_raw_bar_entry_point_matches_paper_axes_without_changing_bar_values(tmp_path, monkeypatch):
     import experiments.paper.analysis.selection as selection
     import common.plotting as plotting
 
@@ -99,7 +99,8 @@ def test_raw_bar_entry_point_keeps_outside_historical_ranges_visible(tmp_path, m
     def save(figure, path):
         try:
             axes = [axis for axis in figure.axes if axis.get_visible()]
-            saved.append([axis.get_ylim() for axis in axes])
+            saved.append(([axis.get_ylim() for axis in axes], [axis.get_yscale() for axis in axes],
+                          [[patch.get_height() for patch in axis.patches] for axis in axes]))
             assert all("n=" not in text.get_text() for axis in axes for text in axis.texts)
             figure.canvas.draw()
         finally:
@@ -110,8 +111,12 @@ def test_raw_bar_entry_point_keeps_outside_historical_ranges_visible(tmp_path, m
     monkeypatch.setattr("sys.argv", [str(script)])
     runpy.run_path(str(script), run_name="__main__")
     assert len(saved) == 1
-    for (lower, upper), value in zip(saved[0], (40000, 2., -.3, 400000, 400000)):
-        assert lower < value < upper
+    assert saved[0][0] == [(1e3, 1e4), (0., .4), (.3, .8), (1e3, 2e5), (1e3, 2e5)]
+    assert saved[0][1] == ["log", "linear", "linear", "log", "log"]
+    for heights, value in zip(saved[0][2], (40000, 2., -.3, 400000, 400000)):
+        assert heights == pytest.approx([value] * len(heights))
+    details = (tmp_path / "figures/f_grad_index_interpret_raw_data.txt").read_text(encoding="utf-8")
+    assert "-0.3000" in details and "400000.0000" in details
 
 
 def _figure5_rows():
@@ -131,7 +136,7 @@ def _figure5_rows():
 
 
 @pytest.mark.parametrize("scope,expected", [(None, 16), ("zero", 8)])
-def test_formal_entry_point_selects_declared_design_and_keeps_all_error_endpoints(
+def test_formal_entry_point_selects_declared_design_and_uses_the_paper_axes(
     scope, expected, tmp_path, monkeypatch,
 ):
     from experiments.paper.pathway_index import plot
@@ -146,7 +151,8 @@ def test_formal_entry_point_selects_declared_design_and_keeps_all_error_endpoint
     def save(figure, path):
         figure.canvas.draw()
         saved.append((path, [axis.get_ylim() for axis in figure.axes],
-                      [[patch.get_height() for patch in axis.patches] for axis in figure.axes]))
+                      [[patch.get_height() for patch in axis.patches] for axis in figure.axes],
+                      [axis.get_yscale() for axis in figure.axes]))
         assert all("n=" not in text.get_text() for axis in figure.axes for text in axis.texts)
         plt.close(figure)
 
@@ -169,21 +175,17 @@ def test_formal_entry_point_selects_declared_design_and_keeps_all_error_endpoint
     summary = pd.read_csv(output / "f_grad_index_interpret_summary.csv")
     high = summary[(summary.category == "OpinionM9") & (summary.group == "high")]
     assert set(high.n_runs) == {6 if scope is None else 2}
-    for col, metric in enumerate(METRICS):
-        endpoints = summary[summary.metric == metric]
-        lower = (endpoints["mean"] - endpoints.population_std).min()
-        upper = (endpoints["mean"] + endpoints.population_std).max()
-        for row_index in range(2):
-            lo, hi = saved[0][1][row_index * 4 + col]
-            assert lo < lower <= upper < hi
+    assert saved[0][1] == [(1e3, 1e4), (0., .4), (.3, .8), (1e3, 2e5)] * 2
+    assert saved[0][3] == ["log", "linear", "linear", "log"] * 2
     assert all(height < 0 for height in saved[0][2][2])
+    assert (summary[summary.metric == "subjective_index_auc"]["mean"] < 0).all()
     caption = (output / "f_grad_index_interpret_caption.txt").read_text(encoding="utf-8")
     assert f"History scope: {scope or 'original-design'}" in caption
     assert f"n={expected}" in caption and "weight one" in caption
     assert "ddof=0" in caption and "not confidence intervals" in caption
     assert "Selected configuration counts" in caption and "StructureM9, kh=2" not in caption
     assert ("OpinionM9, kh=2" in caption) == (scope is None)
-    assert "No fixed historical y-limit" in caption
+    assert "Paper display axes" in caption and "remain unchanged in the numeric exports" in caption
     assert f"Selected source counts: source: n={expected}" in caption
 
 
@@ -203,30 +205,28 @@ def test_shared_renderer_preserves_missing_groups_and_metric_missingness():
         plt.close(figure)
 
 
-def test_audit_figure5_uses_same_renderer_and_cross_cutoff_limits(tmp_path, monkeypatch):
+def test_audit_figure5_uses_same_renderer_and_paper_axes(tmp_path, monkeypatch):
     from experiments.paper.pathway_index import bar_plot
     from experiments.paper.pathway_metrics import figure5
     import common.plotting as plotting
 
     _, summary, _ = summarize(_figure5_rows(), .6, history_scope="original-design")
-    extreme = summary.copy()
-    extreme.loc[extreme.metric == "subjective_index_auc", "mean"] = 2.
-    limits = figure5_axis_limits(pd.concat([summary, extreme], ignore_index=True))
-    assert limits["subjective_index_auc"]["limits"][0] < -.3
-    assert limits["subjective_index_auc"]["limits"][1] > 2.
     rendered = []
     actual_renderer = bar_plot.render_figure5
 
     def render(*args, **kwargs):
-        rendered.append((args[0], kwargs["limits"]))
+        rendered.append((args[0], kwargs))
         return actual_renderer(*args, **kwargs)
 
     def save(figure, path):
         assert path == str(tmp_path / "figure5_iw_0.6")
+        assert [axis.get_ylim() for axis in figure.axes] == [(1e3, 1e4), (0., .4), (.3, .8), (1e3, 2e5)] * 2
+        assert figure.axes[1].get_ylabel() == "norm. occurrence time"
         figure.canvas.draw()
+        assert "0.05" in [tick.get_text() for tick in figure.axes[1].get_yticklabels()]
         plt.close(figure)
 
     monkeypatch.setattr(bar_plot, "render_figure5", render)
     monkeypatch.setattr(plotting, "plt_save_and_close", save)
-    figure5.plot(summary, .6, limits, tmp_path)
-    assert len(rendered) == 1 and rendered[0][0] is summary and rendered[0][1] is limits
+    figure5.plot(summary, .6, tmp_path)
+    assert len(rendered) == 1 and rendered[0][0] is summary and rendered[0][1] == {}
