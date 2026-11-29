@@ -110,7 +110,8 @@ def test_deferred_task_is_neither_retried_nor_failed():
     assert not ({"complete", "failed", "retrying"} & set(states))
 
 
-def test_native_deadline_timeout_becomes_deferred(tmp_path, monkeypatch):
+@pytest.mark.parametrize("schedule", ["balanced", "stages"])
+def test_native_deadline_timeout_becomes_deferred(tmp_path, monkeypatch, schedule):
     plan = graph()
     committed, events, calls = set(), [], []
 
@@ -132,7 +133,7 @@ def test_native_deadline_timeout_becomes_deferred(tmp_path, monkeypatch):
 
     monkeypatch.setattr("experiments.paper_lifted.study.ContinuationAdapter", Adapter)
     store = SimpleNamespace(read=lambda fn: fn(), event=lambda task, state, **kw: events.append(state))
-    study = LiftedStudy(tmp_path, plan, {}, {}, store, workers=1, schedule="balanced", deadline=time.monotonic() + 0.02)
+    study = LiftedStudy(tmp_path, plan, {}, {}, store, workers=1, schedule=schedule, deadline=time.monotonic() + 0.02)
     result = study.run()
     assert result["missing"] and len(calls) == 1
     assert events.count("deferred") == 1 and "failed" not in events and "retrying" not in events
@@ -208,6 +209,21 @@ def test_freeze_cli_requires_no_workers_and_runtime_policy_is_separate(tmp_path,
     assert a.schedule == "balanced" and a.workers == 6 and a.wall_hours == 20
 
 
+def test_operational_source_changes_preserve_windows_frozen_bindings():
+    from experiments.paper_lifted.policy import scientific_sources
+
+    old = {"src\\common\\experiments\\progress.py": "old-eta",
+           "src\\lifted\\runtime\\engine\\micro.go": "same-science"}
+    current = {"src/common/experiments/progress.py": "new-eta",
+               "src/lifted/runtime/engine/micro.go": "same-science"}
+    assert scientific_sources(old) == scientific_sources(current)
+    validate_sources(old, current)
+    with pytest.raises(ProtocolError, match="scientific"):
+        validate_sources(old, dict(current, **{"src/lifted/runtime/engine/micro.go": "changed"}))
+    with pytest.raises(ProtocolError, match="conflicting"):
+        scientific_sources({"src/common/runtime/go.py": "one", "src\\common\\runtime\\go.py": "two"})
+
+
 def test_journal_legacy_budget_failure_is_deferred_and_read_only(tmp_path):
     path = tmp_path / "events.jsonl"
     path.write_text(
@@ -238,7 +254,8 @@ def test_eta_scales_with_runtime_workers_and_overrun_is_not_zero(tmp_path, monke
     a = progress.snapshot()
     assert a["estimated_remaining_seconds"] == pytest.approx(21 * 10 / 3 * 1.15)
     progress.workers = 6
-    assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(a["estimated_remaining_seconds"] / 2)
+    # Twenty-one indivisible ten-second jobs require four waves on six workers.
+    assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(4 * 10 * 1.15)
     identifier = plan["tasks"][0]["id"]
     progress.index.active[identifier] = time.time() - 20
     late = progress.snapshot()

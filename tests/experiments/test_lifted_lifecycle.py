@@ -1,5 +1,6 @@
 """Freeze never executes, and operational interruption never becomes an outcome."""
 
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -167,7 +168,9 @@ def test_formal_stages_verified_pilot_executable_without_rebuilding(tmp_path, mo
         )["binary"]
 
     binary = Path(stage())
-    assert sha(binary) == manifest["binary_sha256"] and binary.stat().st_mode & 0o111
+    assert sha(binary) == manifest["binary_sha256"]
+    if os.name != "nt":  # Windows chmod has no POSIX executable-bit semantics.
+        assert binary.stat().st_mode & 0o111
     assert stage() == str(binary)
     with pytest.raises(ProtocolError, match="source/backend"):
         stage(micro={"model.go": "changed"})

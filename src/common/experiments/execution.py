@@ -1,6 +1,7 @@
 """One task lifecycle with pluggable model and record adapters."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
@@ -22,6 +23,7 @@ class TaskAdapter(Generic[T, R]):
     save: Callable[[T, R], bool | None]
     cancel: Callable[[], None] | None = None
     batch: Callable[..., None] | None = None
+    cost_group: Callable[[T], Hashable] | None = None
 
 
 def execute_ready_tasks(
@@ -59,7 +61,8 @@ def execute_ready_tasks(
         if adapter.cancel:
             adapter.cancel()
 
-    streaming = TaskAdapter(adapter.identifier, cached, adapter.compute, save, cancel=cancel)
+    streaming = TaskAdapter(adapter.identifier, cached, adapter.compute, save, cancel=cancel,
+                            cost_group=adapter.cost_group)
     try:
         execute_tasks(queue, streaming, workers=workers, store=store, journal=journal, progress=progress, stream=True)
     finally:
@@ -89,7 +92,12 @@ def execute_tasks(
     selected: Any = tasks if stream else (list(tasks)[:limit] if limit else list(tasks))
     if not stream and len({adapter.identifier(t) for t in selected}) != len(selected):
         raise ProtocolError("duplicate task identifiers")
-    meter = Progress(len(selected)) if progress is True else (progress or None)
+    group = getattr(adapter, "cost_group", None)
+    automatic = (Progress(len(selected), identifiers=[adapter.identifier(task) for task in selected],
+                      groups={adapter.identifier(task): group(task) for task in selected} if group is not None else None,
+                      workers=workers, batch=adapter.batch is not None, min_interval=1)
+                 if progress is True else None)
+    meter = automatic if automatic is not None else (progress or None)
 
     def transition(task, state, **details):
         identifier = adapter.identifier(task)
@@ -130,72 +138,75 @@ def execute_tasks(
         if state != "complete":
             transition(task, state, **details)
 
-    if adapter.batch is not None:
-        pending = [task for task in selected if not cached(task)]
-        expected = {adapter.identifier(task): task for task in pending}
-        completed = set()
-        failures = []
+    with ExitStack() as lifecycle:
+        if automatic is not None:
+            lifecycle.enter_context(automatic)
+        if adapter.batch is not None:
+            pending = [task for task in selected if not cached(task)]
+            expected = {adapter.identifier(task): task for task in pending}
+            completed = set()
+            failures = []
 
-        def validate(task):
-            identifier = adapter.identifier(task)
-            if identifier not in expected or identifier in completed:
-                raise ProtocolError("batch returned an undeclared or duplicate task")
-            completed.add(identifier)
+            def validate(task):
+                identifier = adapter.identifier(task)
+                if identifier not in expected or identifier in completed:
+                    raise ProtocolError("batch returned an undeclared or duplicate task")
+                completed.add(identifier)
 
-        def complete(task, result):
-            validate(task)
-            try:
-                save(task, result)
-            except ProtocolError:
-                raise
-            except Exception as error:
+            def complete(task, result):
+                validate(task)
+                try:
+                    save(task, result)
+                except ProtocolError:
+                    raise
+                except Exception as error:
+                    failures.append(str(error))
+                    transition(task, "failed", error=str(error))
+
+            def failed(task, error):
+                if isinstance(error, ProtocolError):
+                    raise error
+                validate(task)
                 failures.append(str(error))
                 transition(task, "failed", error=str(error))
 
-        def failed(task, error):
-            if isinstance(error, ProtocolError):
-                raise error
-            validate(task)
-            failures.append(str(error))
-            transition(task, "failed", error=str(error))
+            for task in pending:
+                transition(task, "running")
+            try:
+                if pending:
+                    adapter.batch(pending, workers, complete, failed)
+            except BaseException:
+                if adapter.cancel:
+                    adapter.cancel()
+                raise
+            for identifier, task in expected.items():
+                if identifier not in completed:
+                    failed(task, RuntimeError(f"batch did not return {identifier}"))
+            if failures and raise_failures:
+                raise BatchTaskError(failures)
+            return
 
-        for task in pending:
-            transition(task, "running")
-        try:
-            if pending:
-                adapter.batch(pending, workers, complete, failed)
-        except BaseException:
-            if adapter.cancel:
-                adapter.cancel()
-            raise
-        for identifier, task in expected.items():
-            if identifier not in completed:
-                failed(task, RuntimeError(f"batch did not return {identifier}"))
-        if failures and raise_failures:
-            raise BatchTaskError(failures)
-        return
-
-    if executor == "process":
-        pending = [task for task in selected if not cached(task)]
-        run_tasks(
-            adapter.compute,
-            pending,
-            workers,
-            isolate_failures=True,
-            attempts=1,
-            event=scheduling_event,
-            on_result=save,
-            executor="process",
-            cancel=adapter.cancel,
-            raise_failures=raise_failures,
-        )
-    else:
-        run_tasks(
-            run,
-            selected,
-            workers,
-            isolate_failures=True,
-            event=scheduling_event,
-            cancel=adapter.cancel,
-            raise_failures=raise_failures,
-        )
+        if executor == "process":
+            pending = [task for task in selected if not cached(task)]
+            run_tasks(
+                adapter.compute,
+                pending,
+                workers,
+                isolate_failures=True,
+                attempts=1,
+                event=scheduling_event,
+                on_result=save,
+                executor="process",
+                cancel=adapter.cancel,
+                raise_failures=raise_failures,
+            )
+        else:
+            run_tasks(
+                run,
+                selected,
+                workers,
+                isolate_failures=True,
+                event=scheduling_event,
+                cancel=adapter.cancel,
+                raise_failures=raise_failures,
+            )

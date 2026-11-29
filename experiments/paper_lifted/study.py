@@ -3,8 +3,10 @@
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 from common.experiments.execution import TaskAdapter, execute_ready_tasks, execute_tasks
 from common.experiments.lifecycle import StageJournals, TaskJournal, Workflow
@@ -12,6 +14,11 @@ from common.io.json import atomic_json
 from common.runtime.failures import TaskDeferred
 from lifted.runtime.adapters import BudgetExhausted, ContinuationAdapter
 from lifted.runtime.records import read
+
+
+def _coverage_state(result: object) -> str:
+    # Workflow's generic result boundary receives this study's coverage maps.
+    return "partial" if cast(Mapping[str, object], result)["missing"] else "complete"
 
 
 class LiftedStudy:
@@ -51,7 +58,6 @@ class LiftedStudy:
                 selected[start : start + self.workers],
                 TaskAdapter(lambda t: t["id"], self.adapter.cached, self.compute, self.save),
                 workers=self.workers,
-                result_state=lambda result: "partial" if result["missing"] else "complete",
                 store=self.adapter.store,
                 journal=journal,
                 progress=self.progress or True,
@@ -71,13 +77,14 @@ class LiftedStudy:
                 self.root / "status.json",
                 profile=self.plan["profile"],
                 workers=self.workers,
+                result_state=_coverage_state,
             ).dispatch("balanced")
         workflow = Workflow(
             {s["name"]: partial(self.stage, s) for s in self.plan["stages"]},
             self.root / "status.json",
             profile=self.plan["profile"],
             workers=self.workers,
-            result_state=lambda result: "partial" if result["missing"] else "complete",
+            result_state=_coverage_state,
         )
         for stage in self.plan["stages"]:
             result = workflow.dispatch(stage["name"])

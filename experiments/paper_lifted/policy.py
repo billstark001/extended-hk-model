@@ -35,7 +35,15 @@ OPERATIONAL = {
 
 
 def scientific_sources(binding):
-    return {name: digest for name, digest in binding.items() if name not in OPERATIONAL}
+    # Frozen Windows plans used backslashes; operational paths use repository
+    # slashes. Compare both spellings without weakening scientific checks.
+    normalized: dict[str, str] = {}
+    for name, digest in binding.items():
+        relative = name.replace("\\", "/")
+        if relative in normalized and normalized[relative] != digest:
+            raise ProtocolError("conflicting source path spellings")
+        normalized[relative] = digest
+    return {name: digest for name, digest in normalized.items() if name not in OPERATIONAL}
 
 
 def validate_sources(saved, current):
