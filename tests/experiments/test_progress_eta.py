@@ -99,6 +99,64 @@ def test_unseen_declared_cost_group_stays_unknown_and_known_groups_use_queue_mix
     assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(19.)
 
 
+def test_one_late_unseen_group_does_not_block_a_warmed_576_task_forecast():
+    identifiers = [str(index) for index in range(576)]
+    groups = {identifier: ("measured", 0., "OpinionM9") for identifier in identifiers}
+    groups["412"] = ("unavailable", "missing_primary")
+    progress, clock = meter(576, identifiers=identifiers, groups=groups, min_interval=1)
+    assert progress.snapshot()["estimated_remaining_seconds"] is None
+    for index in range(3):
+        finish(progress, clock, str(index), 1.)
+        assert progress.snapshot()["estimated_remaining_seconds"] is None
+    finish(progress, clock, "3", 1.)
+    value = progress.snapshot()
+    assert value["estimated_remaining_seconds"] == pytest.approx(572.)
+    assert value["imputed_cost_tasks"] == 1 and value["unknown_cost_tasks"] == 0
+    assert "imputed from prior" in value["estimate_quality"]
+
+
+def test_nearest_tuple_parent_is_preferred_to_an_unrelated_global_prior():
+    identifiers = [f"measured-{i}" for i in range(4)] + [f"other-{i}" for i in range(4)] + ["new-policy"]
+    groups = {identifier: ("measured", 0., "OpinionM9") if identifier.startswith("measured")
+              else ("other", "unrelated") for identifier in identifiers}
+    groups["new-policy"] = ("measured", 0., "StructureM9")
+    progress, clock = meter(9, identifiers=identifiers, groups=groups)
+    for identifier in identifiers[:-1]:
+        finish(progress, clock, identifier, 10. if identifier.startswith("measured") else 100.)
+    snapshot = progress.snapshot()
+    assert snapshot["estimated_remaining_seconds"] == pytest.approx(10.)
+    assert snapshot["imputed_cost_tasks"] == 1
+
+
+def test_a_group_evicted_from_bounded_history_can_use_the_current_prior():
+    identifiers = [str(index) for index in range(261)]
+    groups = {identifier: "new" for identifier in identifiers}
+    groups.update({identifier: "old" for identifier in [*identifiers[:4], identifiers[-1]]})
+    progress, clock = meter(261, identifiers=identifiers, groups=groups, min_interval=1)
+    for index in range(260):
+        finish(progress, clock, str(index), 2. if index < 4 else 1.)
+    snapshot = progress.snapshot()
+    assert snapshot["successful_samples"] == 256
+    assert snapshot["estimated_remaining_seconds"] == pytest.approx(1.)
+    assert snapshot["imputed_cost_tasks"] == 1
+
+
+def test_cache_failure_and_deferred_time_cannot_bootstrap_an_unknown_group():
+    identifiers = ["cache", "fail", "later", "a", "b", "c", "d", "unseen"]
+    groups = {identifier: "known" for identifier in identifiers}
+    groups["unseen"] = "unseen"
+    progress, clock = meter(8, identifiers=identifiers, groups=groups)
+    for identifier, state in (("cache", "cached"), ("fail", "failed"), ("later", "deferred")):
+        finish(progress, clock, identifier, 100., state)
+    for identifier in "abc":
+        finish(progress, clock, identifier, 1.)
+    assert progress.snapshot()["estimated_remaining_seconds"] is None
+    finish(progress, clock, "d", 1.)
+    snapshot = progress.snapshot()
+    assert snapshot["successful_samples"] == 4
+    assert snapshot["estimated_remaining_seconds"] == pytest.approx(1.)
+
+
 def test_active_long_tail_stays_pending_instead_of_becoming_zero():
     progress, clock = meter(2, identifiers=["fast", "slow"], workers=2)
     finish(progress, clock, "fast", 1.)
@@ -119,6 +177,45 @@ def test_active_remaining_time_conditions_on_surviving_elapsed_age():
     progress.event("active", "running")
     clock.advance(4.)
     assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(6.)
+
+
+def test_active_task_can_borrow_a_supported_parent_tail_after_warmup():
+    identifiers = ["a", "b", "c", "d", "active"]
+    groups = {identifier: ("measured", 0., "OpinionM9") for identifier in identifiers}
+    groups["active"] = ("measured", 0., "StructureM9")
+    progress, clock = meter(5, identifiers=identifiers, groups=groups)
+    for identifier, cost in zip("abcd", (1., 1., 1., 10.)):
+        finish(progress, clock, identifier, cost)
+    progress.event("active", "running")
+    clock.advance(4.)
+    snapshot = progress.snapshot()
+    assert snapshot["estimated_remaining_seconds"] == pytest.approx(6.)
+    assert snapshot["borrowed_active_tail_tasks"] == 1
+    assert snapshot["extrapolated_active_tasks"] == 0
+
+
+def test_supported_history_gives_a_labelled_age_adaptive_overrun_heuristic():
+    progress, clock = meter(5, identifiers=["a", "b", "c", "d", "active"])
+    for identifier in "abcd":
+        finish(progress, clock, identifier, 1.)
+    progress.event("active", "running")
+    clock.advance(10.)
+    first = progress.snapshot()
+    assert first["estimated_remaining_seconds"] == pytest.approx(2.5)
+    assert first["extrapolated_active_tasks"] == 1 and first["active_estimate_overruns"] == 1
+    assert "extrapolated (rough)" in first["estimate_quality"]
+    clock.advance(10.)
+    progress.emit()
+    second = progress.snapshot()
+    assert second["estimated_remaining_seconds"] == pytest.approx(5.)
+    assert second["successful_samples"] == 4 and second["done"] == 4
+
+
+def test_warmed_progress_fallback_does_not_relax_strict_external_domain_predictions():
+    unknown = remaining_work(dict(a="unknown"), set(), {}, lambda task: None, 2, now=0.)
+    overrun = remaining_work(dict(a=1.), set(), dict(a=0.), lambda task: task, 2, now=10.)
+    assert unknown["estimated_remaining_seconds"] is None
+    assert overrun["estimated_remaining_seconds"] is None
 
 
 def test_cache_failed_deferred_and_duplicate_completions_do_not_train_costs():
@@ -166,6 +263,25 @@ def test_batch_queued_spans_are_not_service_samples_and_stall_is_pending():
     assert snapshot["active_estimate_overruns"] == 1
 
 
+def test_warmed_batch_stall_uses_a_marked_rough_estimate_instead_of_permanent_pending():
+    progress, clock = meter(8, identifiers=list("abcdefgh"), workers=2, batch=True)
+    for identifier in "abcdefgh":
+        progress.event(identifier, "running")
+    for identifiers in ("ab", "cd"):
+        clock.advance(1.)
+        for identifier in identifiers:
+            progress.event(identifier, "complete")
+    clock.advance(8.)
+    first = progress.snapshot()
+    assert first["estimated_remaining_seconds"] == pytest.approx(2.)
+    assert first["extrapolated_active_tasks"] == 1
+    assert first["unknown_cost_tasks"] == 0
+    clock.advance(8.)
+    second = progress.snapshot()
+    assert second["estimated_remaining_seconds"] == pytest.approx(4.)
+    assert second["successful_samples"] == 0 and second["completed"] == 4
+
+
 def test_heartbeat_never_advances_work_and_context_stops_on_exception():
     progress, clock = meter(1)
     calls = []
@@ -203,12 +319,12 @@ def test_reporting_io_failure_does_not_replace_scientific_errors_or_commits(erro
 def test_snapshot_reuses_global_cost_prediction_for_large_queues(monkeypatch):
     progress, clock = meter(10_000)
     finish(progress, clock, "first", 1.)
-    original = progress.costs.predict
+    original = progress.costs.estimate
     calls = []
     def predict(task, cycle):
         calls.append(task)
         return original(task, cycle)
-    monkeypatch.setattr(progress.costs, "predict", predict)
+    monkeypatch.setattr(progress.costs, "estimate", predict)
     assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(9999.)
     assert len(calls) == 1
 

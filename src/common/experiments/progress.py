@@ -75,22 +75,57 @@ class _Costs:
             selected = [sample for sample in selected if sample[1] % cycle[0] == task["position"] % cycle[0]]
         return [sample[3] for sample in selected]
 
-    def predict(self, task, cycle):
+    def _parent_pools(self, task):
+        """Yield the nearest observed tuple parents before the global pool."""
+        group = task["group"]
+        if self.grouped and isinstance(group, tuple):
+            for width in range(len(group) - 1, 0, -1):
+                prefix = group[:width]
+                values = [seconds for _, _, candidate, seconds in self.samples
+                          if isinstance(candidate, tuple) and candidate[:width] == prefix]
+                if len(values) >= 4:
+                    yield values, "parent"
+        yield [sample[3] for sample in self.samples], "global"
+
+    def estimate(self, task, cycle):
+        """Return a cost and its provenance; empty groups borrow after warmup."""
         local = self.costs(task, cycle)
         value = self._mean(local)
         if value is None:
-            return None
+            if len(self.samples) < 4:
+                return None, "cold"
+            prior, source = next(self._parent_pools(task))
+            return self._mean(prior), source + "_prior"
         if self.grouped:
-            prior = self._mean(sample[3] for sample in self.samples)
-            return (len(local) * value + 2 * prior) / (len(local) + 2)
-        return cycle[1][task["position"] % cycle[0]] if cycle is not None else value
+            prior = self._mean(next(self._parent_pools(task))[0])
+            return (len(local) * value + 2 * prior) / (len(local) + 2), "local"
+        return (cycle[1][task["position"] % cycle[0]] if cycle is not None else value), "local"
+
+    def predict(self, task, cycle):
+        return self.estimate(task, cycle)[0]
+
+    def residual_estimate(self, task, elapsed, cycle):
+        # Conditioning on surviving the elapsed time avoids subtracting an
+        # unconditional mean from a long-running job. Borrowed empirical tails
+        # and age-based extrapolations are reported separately from local data.
+        support = [seconds - elapsed for seconds in self.costs(task, cycle) if seconds > elapsed]
+        if support:
+            return self._mean(support), "local_tail"
+        if len(self.samples) < 4:
+            return None, "cold"
+        pools = list(self._parent_pools(task))
+        for values, source in pools:
+            support = [seconds - elapsed for seconds in values if seconds > elapsed]
+            if support:
+                return self._mean(support), source + "_tail"
+        scale = self._mean(pools[0][0])
+        # Once all observed services have been exceeded, the tail is not
+        # identified. This deliberately labelled heuristic stays positive and
+        # grows with the overrun age; it is not a confidence or survival bound.
+        return max(scale, elapsed * .25, .001), "extrapolated"
 
     def residual(self, task, elapsed, cycle):
-        # Conditioning on surviving the elapsed time avoids subtracting an
-        # unconditional mean from a long-running job. Unsupported tails stay
-        # unknown rather than being assigned zero or extrapolated arbitrarily.
-        support = [seconds - elapsed for seconds in self.costs(task, cycle) if seconds > elapsed]
-        return self._mean(support)
+        return self.residual_estimate(task, elapsed, cycle)[0]
 
 
 class Progress:
@@ -204,6 +239,7 @@ class Progress:
             active = {identifier: start for identifier, start in self.starts.items() if identifier not in self.finished}
             cycle = self.costs.cycle()
             tasks = self._tasks()
+            imputed, borrowed_tails, extrapolated = set(), set(), set()
             if self.batch:
                 count = len(self.batch_finishes)
                 if count >= max(2, self.workers) and self.batch_started is not None:
@@ -215,8 +251,15 @@ class Progress:
                 forecast = remaining_work(tasks, self.finished, {}, lambda task: service,
                                           self.workers, now=now, overhead=1.)
                 if active and service is not None and now - self.batch_finishes[-1] >= service:
-                    forecast.update(estimated_remaining_seconds=None, active_estimate_overruns=1,
-                                    unknown_cost_tasks=max(1, forecast["unknown_cost_tasks"]))
+                    if count >= max(4, self.workers):
+                        age = now - self.batch_finishes[-1]
+                        estimate = max(forecast["known_remaining_seconds"], service, age * .25, .001)
+                        forecast.update(estimated_remaining_seconds=estimate, known_remaining_seconds=estimate,
+                                        active_estimate_overruns=1)
+                        extrapolated.add("batch")
+                    else:
+                        forecast.update(estimated_remaining_seconds=None, active_estimate_overruns=1,
+                                        unknown_cost_tasks=max(1, forecast["unknown_cost_tasks"]))
                 quality = "batch throughput (rough; service starts unobserved)" if service is not None else "pending batch observations"
             else:
                 predictions = {}
@@ -224,22 +267,39 @@ class Progress:
                     key = ("group", task["group"]) if self.costs.grouped else (
                         ("phase", task["position"] % cycle[0]) if cycle is not None else ("global",))
                     if key not in predictions:
-                        predictions[key] = self.costs.predict(task, cycle)
-                    return predictions[key]
+                        predictions[key] = self.costs.estimate(task, cycle)
+                    value, source = predictions[key]
+                    if source.endswith("_prior"):
+                        imputed.add(task["identifier"])
+                    return value
+                def residual(task, elapsed):
+                    value, source = self.costs.residual_estimate(task, elapsed, cycle)
+                    if source == "extrapolated":
+                        extrapolated.add(task["identifier"])
+                    elif source in ("parent_tail", "global_tail"):
+                        borrowed_tails.add(task["identifier"])
+                    return value
                 forecast = remaining_work(tasks, self.finished, active, predict, self.workers,
                                           now=now, overhead=1.,
-                                          residual=lambda task, elapsed: self.costs.residual(task, elapsed, cycle))
+                                          residual=residual)
+                forecast["active_estimate_overruns"] += len(extrapolated)
                 quality = (f"periodic ({cycle[0]} tasks; at least 3 stable cycles)" if cycle is not None else
                            "grouped recent mean (rough)" if self.costs.grouped else "recent mean (rough)")
                 if not self.costs.samples and len(self.finished) != self.total:
                     quality = "pending service observations"
             if forecast["active_estimate_overruns"]:
-                quality += "; active tail unsupported"
+                quality += "; active tail extrapolated (rough)" if extrapolated else "; active tail unsupported"
+            if imputed:
+                quality += f"; {len(imputed)} costs imputed from prior"
+            if borrowed_tails:
+                quality += f"; {len(borrowed_tails)} active tails borrowed"
             return dict(total=self.total, done=len(self.finished), completed=self.states["complete"],
                         cached=self.states["cached"], failed=self.states["failed"], deferred=self.states["deferred"],
                         active=min(self.workers, len(active)) if self.batch else len(active),
                         running_tasks=tuple(active), elapsed_seconds=max(0., now - self.started),
                         successful_samples=len(self.costs.samples), periodic_tasks=cycle[0] if cycle is not None else None,
+                        imputed_cost_tasks=len(imputed), borrowed_active_tail_tasks=len(borrowed_tails),
+                        extrapolated_active_tasks=len(extrapolated),
                         estimate_quality=quality, reporting_error=self.output_error, **forecast)
 
     def _emit(self, now, message="progress", *, force=False):
