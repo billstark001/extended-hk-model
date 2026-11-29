@@ -1,14 +1,14 @@
-"""Render an additional six-panel Figure 4 without replacing the original.
+"""Render revised Figure 4 and its policy-separated bridge supplement.
 
-The lower row reserves line plots for the planned six-point bridge study.
-``--preview`` draws an explicitly incomplete layout without reading a database.
+The upper row reads certified paper statistics; the lower row reads an
+authenticated six-point bridge analysis. ``--preview`` draws an explicitly
+incomplete layout without reading either source.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
 import csv
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -17,12 +17,16 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.patches import Patch
 from matplotlib.ticker import PercentFormatter
 import numpy as np
 
 from common.plotting import setup_paper_params
+from common.io.json import atomic_json, sha
+from common.io.paths import reject_output_overlap
 from experiments.paper.analysis.selection import read_statistics
+from experiments.paper.bridge_dynamics import line_figures as bridge_lines
 from experiments.paper.mechanism_cases.plot_cluster_and_repost import _moving_curve, fit_uncertainty_limits
 from experiments.paper.paths import MECHANISM_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.grouped_summary import history_in_scope
@@ -34,6 +38,7 @@ PEAK_COLORS = ("tab:blue", "tab:orange", "tab:green")
 REPOST_COLORS = ("tab:blue", "tab:orange")
 ACTIVITY_COLORS = ("tab:blue", "tab:cyan", "tab:red", "tab:orange")
 STEM = "f_cluster_and_retweet_revised"
+SUPPLEMENT_STEM = "f_bridge_dynamics_by_policy"
 
 
 def select_cohort(records):
@@ -117,7 +122,7 @@ def pending(ax, text, *, yscale_unknown=True):
         ax.set_yticks([])
 
 
-def render_revised(records=None, cutoff=.6, *, sample_label=None):
+def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=None):
     if not math.isfinite(cutoff):
         raise ValueError("cutoff must be finite")
     rows = select_cohort(records) if records is not None else None
@@ -126,7 +131,9 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None):
     activity = merged_windows(windows, cutoff) if windows is not None else []
     setup_paper_params()
     fig, axes = plt.subplots(2, 3, figsize=(13.8, 7.5), layout="constrained")
-    fig.set_constrained_layout_pads(w_pad=.07, h_pad=.10, wspace=.06, hspace=.13)
+    engine = fig.get_layout_engine()
+    if isinstance(engine, ConstrainedLayoutEngine):
+        engine.set(w_pad=.07, h_pad=.10, wspace=.06, hspace=.13)
     if sample_label:
         fig.suptitle(sample_label, fontsize=10, color=".35")
     a, b, c, d, e, f = axes.flat
@@ -144,9 +151,9 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None):
     a.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     if rows is None:
         a.set_ylim(0, 1)
-        for x in range(4):
+        for preview_x in range(4):
             for offset in (-.18, .18):
-                a.add_patch(plt.Rectangle((x+offset-.15, .02), .30, .23,
+                a.add_patch(plt.Rectangle((preview_x+offset-.15, .02), .30, .23,
                                          facecolor="none", edgecolor=".8", linestyle=":"))
         pending(a, r"Full statistics required"+"\n"+r"$I_w < 0.6$: PbS; $I_w \geq 0.6$: SbP".replace("0.6", f"{cutoff:g}"))
     else:
@@ -196,7 +203,8 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None):
         if not density:
             raise ValueError("no terminal opinion-peak observations")
         lo, hi = min(density)-.1, max(density)+.1
-        means, spreads = [], []
+        means: list[float] = []
+        spreads: list[float] = []
         for repost, color, label in zip((False, True), REPOST_COLORS, ("!R", "R")):
             x, mean, spread = _moving_curve(windows, repost, lo, hi)
             c.plot(x, mean, color=color, label=label)
@@ -206,28 +214,32 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None):
         fit_uncertainty_limits(c, means, spreads)
         c.legend()
 
-    specifications = (
-        (d, "(d) Mean bridge count", "Time-averaged bridge holders", "Mean count: A / W"),
-        (e, "(e) Loss and regeneration", "Events / 1,000 at-risk holder-rounds", "Loss: 1,000 L / A\nRegeneration: 1,000 R / I"),
-        (f, "(f) Continuous qualification", r"RMST$_{16}$ (native rounds)", "Continuous active episodes\nRestricted mean through 16 rounds"),
-    )
-    for ax, title, ylabel, note in specifications:
-        ax.set_title(title, loc="left")
-        ax.set_xlabel(r"Repost probability $p$")
-        ax.set_ylabel(ylabel)
-        ax.set_xticks([0, .1, .25, .5], ["0", "0.1", "0.25", "0.5"])
-        ax.set_xlim(-.025, .525)
-        ax.set_ylim(0, 1)
-        pending(ax, "Line plots; policies pooled\n"+note)
-    f.set_ylim(0, 16)
-    f.set_yticks([0, 8, 16])
-    d.legend(handles=[Line2D([], [], color=color, marker=marker, label=label) for color, marker, label in
-             (("tab:blue", "o", "O"), ("tab:orange", "s", "P"), ("tab:green", "^", "U"))],
-             ncol=3, loc="lower center", fontsize=9)
+    if bridge_data is None:
+        specifications = (
+            (d, "(d) Mean bridge count", "Time-averaged bridge holders", "Mean count: A / W"),
+            (e, "(e) Loss and regeneration", "Events / 1,000 at-risk holder-rounds", "Loss: 1,000 L / A\nRegeneration: 1,000 R / I"),
+            (f, "(f) Continuous qualification", r"RMST$_{16}$ (native rounds)", "Continuous active episodes\nRestricted mean through 16 rounds"),
+        )
+        for ax, title, ylabel, note in specifications:
+            ax.set_title(title, loc="left")
+            ax.set_xlabel(r"Repost probability $p$")
+            ax.set_ylabel(ylabel)
+            ax.set_xticks([0, .1, .25, .5], ["0", "0.1", "0.25", "0.5"])
+            ax.set_xlim(-.025, .525)
+            ax.set_ylim(0, 1)
+            pending(ax, "Line plots; policies pooled\n"+note)
+        f.set_ylim(0, 16)
+        f.set_yticks([0, 8, 16])
+        d.legend(handles=[Line2D([], [], color=bridge_lines.CHANNEL_COLORS[channel], label=channel)
+                          for channel in ("U", "O", "P")], ncol=3, loc="lower center", fontsize=9)
+    else:
+        bridge_lines.draw_line_panels((d, e, f), bridge_data["summaries"],
+                                      policy="pooled", tau=bridge_data["tau"])
+        fig.supxlabel(bridge_lines.line_caption(bridge_data), fontsize=8)
     for ax in axes.flat:
         ax.grid(True, alpha=.3)
         ax.set_axisbelow(True)
-    return fig, dict(rows=rows, peaks=peaks, windows=windows, activity=activity)
+    return fig, dict(rows=rows, peaks=peaks, windows=windows, activity=activity, bridge=bridge_data)
 
 
 def write_csv(path, records):
@@ -239,14 +251,6 @@ def write_csv(path, records):
         writer.writerows(records)
 
 
-def sha(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1024*1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, action="append")
@@ -254,16 +258,23 @@ def main(argv=None):
     parser.add_argument("--analysis-id", action="append")
     parser.add_argument("--cutoff", type=float, default=.6)
     parser.add_argument("--sample-label", help="Sample-scope label printed above the figure")
-    parser.add_argument("--output", type=Path, help="Directory for the additional PDF/PNG and source tables")
+    parser.add_argument("--bridge-analysis", type=Path,
+                        help="Authenticated bridge analysis directory for d–f; no acquisition is started")
+    parser.add_argument("--output", type=Path, help="Directory for the main/supplement PDF/PNG/SVG and source tables")
     parser.add_argument("--preview", action="store_true", help="Explicitly draw missing-data panels; read no statistics")
     args = parser.parse_args(argv)
-    if args.preview and (args.database or args.origins or args.analysis_id):
+    if args.preview and (args.database or args.origins or args.analysis_id or args.bridge_analysis):
         parser.error("--preview cannot be combined with statistics selections")
+    if not args.preview and args.bridge_analysis is None:
+        parser.error("--bridge-analysis is required for a complete figure; use --preview for an incomplete layout")
     databases = () if args.preview else resolve_statistics_databases(args.database)
+    output = (args.output if args.output is not None else MECHANISM_OUTPUT.resolve()/"figures/revised").resolve()
+    reject_output_overlap(output, databases)
+    bridge_data = (bridge_lines.load_line_data(args.bridge_analysis, output)
+                   if args.bridge_analysis is not None else None)
     records = None if args.preview else read_statistics(databases, mode="gradation", analysis_id=args.analysis_id,
                                    origins=tuple(args.origins) if args.origins else None)
-    fig, data = render_revised(records, args.cutoff, sample_label=args.sample_label)
-    output = args.output if args.output is not None else MECHANISM_OUTPUT.resolve()/"figures/revised"
+    fig, data = render_revised(records, args.cutoff, sample_label=args.sample_label, bridge_data=bridge_data)
     output.mkdir(parents=True, exist_ok=True)
     stem = output/STEM
     fig.canvas.draw()
@@ -277,7 +288,8 @@ def main(argv=None):
         analysis_ids=sorted({row.analysis_id for row in data["rows"]}) if data["rows"] is not None else [],
         selected_runs=len(data["rows"]) if data["rows"] is not None else None,
         figure_size_inches=list(fig.get_size_inches()), panel_c_axes_fraction=list(box.bounds),
-        lower_panels="Data pending: planned six-point study, 576 runs; line plots, policies pooled",
+        lower_panels=("d/e/f: median lines and Q1–Q3 bars; equal cell-by-policy mixture; no run scatter"
+                      if bridge_data else "Data pending: planned six-point study, 576 runs; line plots, policies pooled"),
         history_scope="Structure k_h=0; Opinion k_h=0,2,6; all saved runs equally weighted",
         terminal_axis="Each policy/pathway/repost bar normalized to 100%; terminal peaks 1, 2, >=3",
         intervals=[[0,.2],[.2,.4],[.4,1]], late_interval="Sum of saved per-run means at indices 2:5",
@@ -286,13 +298,55 @@ def main(argv=None):
         activity_y_limits=list(fig.axes[1].get_ylim()),
         panel_c="Original moving-curve algorithm, second normalized-time window; unchanged smoothing and band",
         source_counts=dict(Counter(row.origin for row in data["rows"])) if data["rows"] is not None else {})
-    # Fixed canvas bounds make PDF transplantation coordinates deterministic.
-    for suffix in (".pdf", ".png"):
-        fig.savefig(str(stem)+suffix, dpi=220, bbox_inches=None)
-    plt.close(fig)
+    figures = [(fig, stem)]
+    if bridge_data is not None:
+        figures.append((bridge_lines.render_policy_supplement(bridge_data), output/SUPPLEMENT_STEM))
+        source = bridge_data["receipt"]
+        receipt["bridge"] = dict(
+            analysis_directory=str(args.bridge_analysis.resolve()),
+            analysis_receipt_sha256=sha(args.bridge_analysis/"analysis_receipt.json"),
+            source_binding_sha256=source["source_binding_sha256"],
+            study_id=source["study_id"], selected_runs=source["selected_runs"],
+            measured_runs=source["measured_runs"], unavailable_runs=source["unavailable_runs"],
+            unresolved_runs=source["unresolved_runs"], preliminary=source["preliminary"],
+            horizon=bridge_data["horizon"], tau=bridge_data["tau"], window_kind=bridge_data["window_kind"],
+            main_weighting="Equal policy-by-parameter-cell strata; equal valid run weights within each stratum",
+            supplement_weighting="Equal parameter cells separately within each policy",
+            error_bars="Q1–Q3 of run summaries, not confidence intervals; line is weighted empirical median",
+            cohorts="First union epoch; known-onset holder-balanced RMST; original unknown and censoring rules",
+            turnover_styles={"loss": "solid", "regeneration": "dashed"},
+            supplement_order=["OpinionM9", "StructureM9"],
+            renderer_sha256=sha(bridge_lines.__file__),
+            style_sha256=sha(Path(bridge_lines.__file__).with_name("figure_style.py")),
+            raw_simulations_read=False, native_collection_databases_read=False)
+        receipt["bridge"]["stock_axes"] = {
+            name: dict(scale=axis.get_yscale(), limits=list(axis.get_ylim()),
+                       ticks=[float(value) for value in axis.get_yticks()])
+            for name, axis in (("main", fig.axes[3]),
+                               ("supplement_opinion", figures[1][0].axes[0]),
+                               ("supplement_structure", figures[1][0].axes[3]))}
+        receipt["bridge"]["stock_axis_rule"] = (
+            "Padded log range covering displayed Q1–Q3; actual zeros use symlog; "
+            "supplement policies share one stock scale and range")
+    figure_files = []
+    # Fixed canvas bounds preserve the original panel-c coordinates.
+    for figure, figure_stem in figures:
+        for suffix in (".pdf", ".png", ".svg"):
+            filename = str(figure_stem)+suffix
+            figure.savefig(filename, dpi=220, bbox_inches=None)
+            figure_files.append(Path(filename).name)
+        plt.close(figure)
     write_csv(output/(STEM+"_terminal_counts.csv"), data["peaks"])
     write_csv(output/(STEM+"_activity.csv"), data["activity"])
-    (output/(STEM+"_receipt.json")).write_text(json.dumps(receipt, indent=2)+"\n", encoding="utf-8")
+    if bridge_data is not None:
+        write_csv(output/(STEM+"_bridge_summaries.csv"), bridge_data["summaries"])
+    receipt["figure_files"] = {name: sha(output/name) for name in figure_files}
+    receipt["source_tables"] = {
+        name: sha(output/name) for name, present in (
+            (STEM+"_terminal_counts.csv", bool(data["peaks"])),
+            (STEM+"_activity.csv", bool(data["activity"])),
+            (STEM+"_bridge_summaries.csv", bridge_data is not None)) if present}
+    atomic_json(output/(STEM+"_receipt.json"), receipt)
     print(json.dumps(dict(output=str(stem), **receipt), indent=2))
     return receipt
 

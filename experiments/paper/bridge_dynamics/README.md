@@ -282,3 +282,9 @@ Run the focused checks without research-volume access:
 
 Generated studies, executables, native SQLite payloads and figures stay outside
 Git. Source, fixed designs, tests and documentation are versioned.
+
+The [revised complete Figure 4 entry point](../mechanism_cases/README.md) combines
+these authenticated tables with the original-paper statistics for a–c. Its
+main d–f panels pool the two policies and show median lines with Q1–Q3 bars;
+its separate 2×3 supplement retains OpinionM9 above StructureM9. These are
+alternative displays of the existing per-run summaries, with no reacquisition.

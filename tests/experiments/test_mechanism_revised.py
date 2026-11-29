@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.mechanism_cases import plot_cluster_and_repost_revised as plot
@@ -137,3 +138,47 @@ def test_missing_window_measurements_are_excluded_without_filling_zero():
     late = next(item for item in plot.merged_windows(rows)
                 if item["pathway"] == "PbS" and not item["repost"] and item["interval"] == "0.4-1.0")
     assert late["n"] == 1 and late["mean"] == 12.
+
+
+def test_complete_cli_requires_bridge_source_before_reading_statistics(monkeypatch):
+    def unexpected_read(*args, **kwargs):
+        raise AssertionError("invalid CLI must not read source databases")
+
+    monkeypatch.setattr(plot, "resolve_statistics_databases", unexpected_read)
+    with pytest.raises(SystemExit) as error:
+        plot.main([])
+    assert error.value.code == 2
+
+
+def test_preview_rejects_bridge_source_without_reading_it(monkeypatch):
+    def unexpected_read(*args, **kwargs):
+        raise AssertionError("preview must not read bridge data")
+
+    monkeypatch.setattr(plot.bridge_lines, "load_line_data", unexpected_read)
+    with pytest.raises(SystemExit) as error:
+        plot.main(["--preview", "--bridge-analysis", "not-opened"])
+    assert error.value.code == 2
+
+
+def test_complete_cli_rejects_output_containing_statistics_input(tmp_path, monkeypatch):
+    database = tmp_path / "stats.sqlite"
+    database.write_bytes(b"protected")
+    monkeypatch.setattr(plot, "resolve_statistics_databases", lambda selected: (database,))
+    with pytest.raises(ValueError, match="Output overlaps protected input"):
+        plot.main(["--bridge-analysis", "not-opened", "--output", str(tmp_path)])
+    assert database.read_bytes() == b"protected"
+
+
+def test_preview_exports_without_reading_either_source(tmp_path, monkeypatch):
+    def unexpected_read(*args, **kwargs):
+        raise AssertionError("preview must not read scientific inputs")
+
+    monkeypatch.setattr(plot, "read_statistics", unexpected_read)
+    monkeypatch.setattr(plot, "resolve_statistics_databases", unexpected_read)
+    monkeypatch.setattr(plot.bridge_lines, "load_line_data", unexpected_read)
+    receipt = plot.main(["--preview", "--output", str(tmp_path / "preview")])
+    assert receipt["preview"] is True and receipt["selected_runs"] is None
+    assert "bridge" not in receipt
+    assert len(receipt["figure_files"]) == 3
+    assert receipt["source_tables"] == {}
+    assert all((tmp_path / "preview" / name).is_file() for name in receipt["figure_files"])
