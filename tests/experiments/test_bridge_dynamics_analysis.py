@@ -2,20 +2,25 @@
 from __future__ import annotations
 
 import csv
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 import numpy as np
 
+from common.experiments.progress import Progress
 from common.io.json import fingerprint, sha
 from common.statistics import box_summary
 from experiments.paper.bridge_dynamics import analysis, figures
@@ -116,6 +121,83 @@ class AnalysisExportTests(unittest.TestCase):
                              side_effect=validate_fixture)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_progress_phases_keep_na_work_distinct_and_stdout_json_only(self):
+        from experiments.paper.bridge_dynamics.__main__ import main
+
+        identities = [task("one", "A"), task("missing", "B")]
+        study = write_study(self.root / "study", identities, completed=("one",))
+        output = self.root / "analysis"
+        meters = []
+        progress = analysis.Progress
+        def observe(*args, **kwargs):
+            self.assertEqual((kwargs["interval"], kwargs["min_interval"]), (10, 1))
+            meter = progress(*args, **kwargs)
+            meters.append(meter)
+            return meter
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(analysis, "Progress", side_effect=observe), redirect_stdout(stdout), redirect_stderr(stderr):
+            result = main(["analyze", "--study", str(study), "--output", str(output), "--preliminary"])
+        self.assertEqual(result, 0)
+        receipt = json.loads(stdout.getvalue())
+        self.assertEqual(receipt["collection_states"], {"complete": 1, "missing": 1})
+        self.assertEqual([meter.label for meter in meters], ["bridge analyze/" + name for name in
+                         ("authenticate", "statistics", "aggregate", "export", "hash")])
+        for meter in meters:
+            self.assertEqual(dict(meter.states), {"complete": meter.total})
+            self.assertEqual(meter.snapshot()["done"], meter.total)
+            self.assertIn(meter.label, stderr.getvalue())
+            self.assertIsNone(meter.thread)
+        statistics = meters[1]
+        self.assertEqual(statistics.groups, {"one": ("measured", .5, "OpinionM9"),
+                                             "missing": ("unavailable", "missing")})
+        self.assertEqual(set(meters[2].groups.values()), {"index", "group"})
+        self.assertEqual(meters[3].order, list(analysis.TABLES))
+        self.assertEqual(set(meters[4].order), {"analysis_manifest.json", "analysis.sqlite",
+                                               *(name + ".csv" for name in analysis.TABLES)})
+        self.assertNotIn("CACHE", stderr.getvalue())
+        # Existing native completions are inputs, not a cache of these derived
+        # statistics. Repeating an analysis still performs both measured and NA
+        # work and must not train the reporter with fictitious cache hits.
+        with mock.patch.object(analysis, "Progress", side_effect=observe), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            analysis.analyze(study, output, preliminary=True)
+        self.assertEqual(dict(meters[6].states), {"complete": 2})
+
+    def test_progress_reports_authentication_failure_before_statistics(self):
+        selected = task("one", "A")
+        study = write_study(self.root / "study", [selected], completed=("one",))
+        path = study / "runs/one/completion.json"
+        document = json.loads(path.read_text())
+        document["source_fingerprint"] = "changed"
+        path.write_text(json.dumps(document))
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaisesRegex(ValueError, "source differs"):
+            analysis.analyze(study, self.root / "analysis")
+        self.assertIn("bridge analyze/authenticate", stderr.getvalue())
+        self.assertIn("FAIL one", stderr.getvalue())
+        self.assertNotIn("bridge analyze/statistics", stderr.getvalue())
+        self.assertFalse((self.root / "analysis").exists())
+
+    def test_progress_heartbeats_during_a_single_long_statistical_task(self):
+        study = write_study(self.root / "study", [task("one", "A")], completed=("one",))
+        measure = analysis._measure_task
+        main_thread = threading.get_ident()
+        heartbeats = []
+        class HeartbeatProgress(Progress):
+            def __init__(self, *args, **kwargs):
+                kwargs["interval"] = .01
+                super().__init__(*args, **kwargs)
+            def emit(self):
+                if threading.get_ident() != main_thread:
+                    heartbeats.append(self.label)
+                super().emit()
+        def slow_measure(*args, **kwargs):
+            time.sleep(.07)
+            return measure(*args, **kwargs)
+        with mock.patch.object(analysis, "Progress", HeartbeatProgress), \
+                mock.patch.object(analysis, "_measure_task", side_effect=slow_measure), redirect_stderr(io.StringIO()):
+            analysis.analyze(study, self.root / "analysis")
+        self.assertIn("bridge analyze/statistics", heartbeats)
 
     def test_missing_selected_runs_require_preliminary_and_remain_na(self):
         identities = [task("one", "A"), task("two", "B")]
@@ -362,7 +444,7 @@ class AnalysisExportTests(unittest.TestCase):
         with mock.patch("ehk.bridges.Reader", side_effect=AssertionError("renderer must remain offline")):
             figures._draw(ax, "d", "OpinionM9", box, [point], tau=16)
         self.assertEqual(ax.get_yscale(), "symlog")
-        self.assertTrue(any(collection.get_offsets().shape[0] for collection in ax.collections))
+        self.assertTrue(any(np.asarray(collection.get_offsets()).shape[0] for collection in ax.collections))
         counts = ax.texts[0].get_text()
         figures._decorate(np.asarray([[ax]]), ["(d1)"])
         self.assertEqual(ax.texts[0].get_text(), counts)
@@ -381,6 +463,7 @@ class AnalysisExportTests(unittest.TestCase):
         figures._legend(fig, turnover=True)
         title = figures._banner(fig, banner)
         fig.canvas.draw()
+        assert isinstance(fig.canvas, FigureCanvasAgg)
         renderer = fig.canvas.get_renderer()
         self.assertFalse(title.get_window_extent(renderer).overlaps(fig.legends[0].get_window_extent(renderer)))
 

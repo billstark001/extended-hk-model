@@ -141,6 +141,30 @@ or bindings require a new study. Analysis has a separate estimator/source
 identity: changed estimators or rendering do not force remeasurement, but a
 changed analysis needs a new analysis directory.
 
+`analyze` reports five separate phases to **stderr**: completion authentication,
+per-simulation statistics, grouped summaries and indexes, CSV export, and final
+file hashing. Each phase has its own progress and ETA; a CSV table or a hashed
+file is a unit of that phase, not a simulation. The shared `common` reporter
+prints a heartbeat every 10 seconds during long units and throttles intervening
+updates. Estimates are pending or rough when there are too few comparable
+completed units; they are not estimates of the remaining whole workflow.
+Measured simulations and missing/unavailable records have separate cost groups.
+Writing an NA record is completed analysis work. An existing native completion
+does not constitute a cached statistical result: analysis recomputes its derived
+tables. CLI stdout remains the final JSON receipt, so it can be redirected or
+parsed independently of progress messages. These phases read the saved native
+collections and do not start new collection or source simulations.
+
+Collection and analysis use the same shared ETA implementation. It learns
+successful service times, excluding cache/failure/deferred latency; combines
+recent and bounded historical means; uses declared cost groups when available;
+and requires at least three consistent cycles before forecasting recurring
+fast/slow phases. Remaining jobs are assigned to worker slots, so a final long
+job is not divided by idle workers. An active job beyond the supported timing
+tail keeps ETA pending. Batch starts that include unknown queue wait use a
+separate, explicitly rough throughput estimate. These heuristics cannot predict
+an unseen slow class before comparable timings exist.
+
 For a bounded integration run, substitute `--profile smoke` and a **new** study
 directory. Full-result analysis refuses incomplete coverage unless
 `--preliminary` is explicit; preliminary tables retain selected missing and

@@ -99,3 +99,29 @@ It freezes the resolved data2 run root, database, analysis ID, origin and
 namespace, authenticating 575 of the same 576 fixed slots. The same one missing
 primary reference remains explicitly failed preparation; no bridge collection
 was started for v3. The v2 manifest and its one measurement remain unchanged.
+
+## Shared progress and ETA follow-up
+
+The saved 24 native collections were recomputed offline into
+`analysis-progress-v1/` in **79.50 seconds**. The five analysis phases emitted
+61 lines to stderr, including actual 10-second statistics heartbeats; stdout
+contained one JSON receipt. All six CSV files are byte-identical to
+`analysis-stream-v2/`, with no ignored fields. The receipt is
+`analysis-progress-v1/progress_equivalence_exact.json`; stdout and stderr logs
+are alongside that analysis directory. No native data were reacquired and no
+source simulations were read or regenerated.
+
+Deterministic fake-clock tests exercise recurring fast/slow patterns including
+12 fast plus 36 slow tasks, regime changes, known cost groups, concurrent
+completion order, active-tail support, cache/failure exclusions, batch queueing,
+worker scheduling, heartbeat cleanup, output errors and journal replay. Shared
+reporting is throttled, and snapshot predictions are cached by cost group or
+phase so monitoring does not rescan timing history for every pending task.
+Existing Windows source bindings retain their operational/scientific separation;
+the frozen v3 bridge measurement-source identity is unchanged.
+
+The final related checks cover **135 passing tests and 2 Windows symlink
+skips**, including the pilot-freeze idempotency case rerun separately after
+source files were quiescent. Mypy passed for 21 bridge, shared progress and
+lifted operational source files. All runtime validation used temporary fake
+records or existing native bridge collections; no full acquisition was run.

@@ -7,6 +7,7 @@ and fixed-cell mixtures.  It never reads the source simulation directories.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import csv
 import hashlib
 from itertools import groupby
@@ -15,11 +16,13 @@ import math
 from pathlib import Path
 import platform
 import sqlite3
-from typing import Any, Iterable, Mapping
+import sys
+from typing import Any, Hashable, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 
 from common.experiments.plans import freeze_manifest
+from common.experiments.progress import Progress
 from common.io.json import atomic_json, fingerprint, sha
 from common.io.paths import path_variants, reject_output_overlap
 from common.statistics import box_summary
@@ -43,6 +46,7 @@ def _analysis_sources() -> dict[str, str]:
     import common.statistics
     import common.storage.tables
     import common.survival
+    import common.experiments.progress
     import ehk.bridges.episodes
     import ehk.bridges.statistics
     import ehk.bridges.store
@@ -51,7 +55,7 @@ def _analysis_sources() -> dict[str, str]:
     from . import study
 
     modules = (common.io.json, common.io.paths, common.statistics, common.storage.tables,
-               common.survival, ehk.bridges.episodes, ehk.bridges.statistics,
+               common.survival, common.experiments.progress, ehk.bridges.episodes, ehk.bridges.statistics,
                ehk.bridges.store, ehk.bridges.types, ehk.micro.bridge_collection, study)
     root = Path(__file__).resolve().parents[3]
     files = [Path(__file__).resolve()]
@@ -61,6 +65,26 @@ def _analysis_sources() -> dict[str, str]:
             raise ValueError("analysis dependency has no inspectable source: " + module.__name__)
         files.append(Path(filename).resolve())
     return {path.relative_to(root).as_posix(): sha(path) for path in files}
+
+
+def _phase(label: str, identifiers: Sequence[str], *,
+           groups: Mapping[str, Hashable] | None = None) -> Progress:
+    """Reporting policy only; timing, throughput and ETA belong to Progress."""
+    return Progress(len(identifiers), identifiers=identifiers, groups=groups, workers=1,
+                    label="bridge analyze/" + label, interval=10, min_interval=1,
+                    stream=sys.stderr)
+
+
+@contextmanager
+def _unit(meter: Progress, identifier: str) -> Iterator[None]:
+    meter.event(identifier, "running")
+    try:
+        yield
+    except BaseException:
+        meter.event(identifier, "failed")
+        raise
+    else:
+        meter.event(identifier, "complete")
 
 
 def _identity(task: Mapping[str, Any]) -> dict[str, Any]:
@@ -359,13 +383,16 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
         raise ValueError("primary U/O/P comparison requires all three channels")
     snapshots = []
     states = []
-    for task in tasks:
-        state, completion = _completion(study, manifest, task)
-        states.append((task, state))
-        directory = _directory(study, task)
-        snapshots.append(dict(task_id=task["id"], status=state,
-                              completion_sha256=sha(directory / "completion.json") if completion else None,
-                              metadata_sha256=completion.get("metadata_sha256") if completion else None))
+    identifiers = [task["id"] for task in tasks]
+    with _phase("authenticate", identifiers) as meter:
+        for task in tasks:
+            with _unit(meter, task["id"]):
+                state, completion = _completion(study, manifest, task)
+                states.append((task, state))
+                directory = _directory(study, task)
+                snapshots.append(dict(task_id=task["id"], status=state,
+                                      completion_sha256=sha(directory / "completion.json") if completion else None,
+                                      metadata_sha256=completion.get("metadata_sha256") if completion else None))
     counts = Counter(state for _, state in states)
     unavailable = counts.get("unavailable", 0)
     measured = counts.get("complete", 0)
@@ -384,46 +411,74 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
                                  sqlite=sqlite3.sqlite_version))
     output.mkdir(parents=True, exist_ok=True)
     freeze_manifest(output / "analysis_manifest.json", binding)
+    grouping = (*BOX_FIELDS, "p")
+    group_keys: set[tuple[Any, ...]] = set()
+    statistic_groups = {task["id"]: ("measured", task["p"], task["policy"]) if state == "complete"
+                        else ("unavailable", state) for task, state in states}
     with RowTables(output / "analysis.sqlite", schema_version=ANALYSIS_SCHEMA) as derived:
         for name in TABLES:
             derived.reset(name)
-        for task, state in states:
-            if state != "complete":
-                run_rows = _empty_rows(task, state, channels, horizons, taus, scopes=scopes)
-                run_curves, run_exposures = [], []
-            else:
-                with Reader(_directory(study, task)) as store:
-                    validate_native_collection(store, manifest, task, study=study)
-                    run_rows, run_curves, run_exposures = _measure_task(store, task, horizons, taus, channels, scopes)
-            derived.append("run_metrics", run_rows)
-            derived.append("run_windows", run_exposures)
-            derived.append("survival_curves", run_curves)
-            derived.append("opinion_post", opinion_post_contrasts(run_rows))
-            derived.commit()
-            del run_rows, run_curves, run_exposures
+        with _phase("statistics", identifiers, groups=statistic_groups) as meter:
+            for task, state in states:
+                with _unit(meter, task["id"]):
+                    if state != "complete":
+                        run_rows = _empty_rows(task, state, channels, horizons, taus, scopes=scopes)
+                        run_curves, run_exposures = [], []
+                    else:
+                        with Reader(_directory(study, task)) as store:
+                            validate_native_collection(store, manifest, task, study=study)
+                            run_rows, run_curves, run_exposures = _measure_task(store, task, horizons, taus, channels, scopes)
+                    derived.append("run_metrics", run_rows)
+                    derived.append("run_windows", run_exposures)
+                    derived.append("survival_curves", run_curves)
+                    derived.append("opinion_post", opinion_post_contrasts(run_rows))
+                    group_keys.update(tuple(row.get(key) for key in grouping) for row in run_rows)
+                    derived.commit()
+                    del run_rows, run_curves, run_exposures
         # A group contains at most one record per selected simulation, rather
         # than the millions of records across all windows/channels/entry clocks.
-        grouping = (*BOX_FIELDS, "p")
-        derived.index("run_metrics", grouping)
-        source_rows = derived.rows("run_metrics", order_by=grouping)
-        for _, selected in groupby(source_rows, key=lambda row: tuple(row.get(key) for key in grouping)):
-            block = list(selected)
-            derived.append("box_summaries", summarize_boxes(block, tasks))
-            derived.append("coverage", _coverage(block))
-        for name in ("run_metrics", "box_summaries"):
-            derived.index(name, ("scope", "window_kind", "horizon", "metric", "tau", "weighting", "entry_class"))
-        derived.commit()
-        table_rows = {name: derived.count(name) for name in TABLES}
-        for name in TABLES:
-            derived.export_csv(name, output / f"{name}.csv")
+        group_ids = [f"group:{index+1}" for index in range(len(group_keys))]
+        index_ids = ["index:grouping", "index:run_metrics", "index:box_summaries"]
+        aggregate_ids = [index_ids[0], *group_ids, *index_ids[1:]]
+        aggregate_groups = {identifier: "index" if identifier.startswith("index:") else "group"
+                            for identifier in aggregate_ids}
+        with _phase("aggregate", aggregate_ids, groups=aggregate_groups) as meter:
+            with _unit(meter, index_ids[0]):
+                derived.index("run_metrics", grouping)
+            source_rows = derived.rows("run_metrics", order_by=grouping)
+            processed = 0
+            for index, (_, selected) in enumerate(groupby(source_rows, key=lambda row: tuple(row.get(key) for key in grouping))):
+                with _unit(meter, group_ids[index]):
+                    block = list(selected)
+                    derived.append("box_summaries", summarize_boxes(block, tasks))
+                    derived.append("coverage", _coverage(block))
+                    processed += 1
+            if processed != len(group_keys):
+                raise ValueError("aggregate group coverage differs from the written run grid")
+            for name in ("run_metrics", "box_summaries"):
+                with _unit(meter, "index:" + name):
+                    derived.index(name, ("scope", "window_kind", "horizon", "metric", "tau", "weighting", "entry_class"))
+                    if name == "box_summaries":
+                        derived.commit()
+        table_rows = {}
+        with _phase("export", TABLES) as meter:
+            for name in TABLES:
+                with _unit(meter, name):
+                    table_rows[name] = derived.count(name)
+                    derived.export_csv(name, output / f"{name}.csv")
+    hashed_files = [output / "analysis_manifest.json", *sorted(path for path in output.iterdir() if path.suffix in (".csv", ".sqlite"))]
+    hashes = {}
+    with _phase("hash", [path.name for path in hashed_files]) as meter:
+        for path in hashed_files:
+            with _unit(meter, path.name):
+                hashes[path.name] = sha(path)
     receipt = dict(schema=ANALYSIS_SCHEMA, storage="sqlite-row-tables", status="passed", study_id=manifest["study_id"], preliminary=bool(preliminary),
                    allow_unavailable=bool(allow_unavailable), study_profile=manifest.get("profile"),
                    source_cap=protocol.get("max_step"), measured_runs=measured, unavailable_runs=unavailable,
                    unauthenticated_sources=unauthenticated, partial_source_coverage=partial_source,
                    unresolved_runs=len(tasks)-measured-unavailable,
                    selected_runs=len(tasks), collection_states=dict(counts), table_rows=table_rows,
-                   source_binding_sha256=sha(output / "analysis_manifest.json"),
-                   files={path.name: sha(path) for path in sorted(output.iterdir()) if path.suffix in (".csv", ".sqlite")},
+                   source_binding_sha256=hashes.pop("analysis_manifest.json"), files=hashes,
                    semantics="d/e known reference-domain exposure; f censored RMST, holder-weighted within run; equal cell mixtures; missing is not zero",
                    source_simulations_read=False, new_simulations=False)
     atomic_json(output / "analysis_receipt.json", receipt)
