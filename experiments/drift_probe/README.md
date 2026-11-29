@@ -4,7 +4,7 @@ This standalone temporary study uses the counterfactual probe implemented by `so
 
 See [`RESULTS.md`](RESULTS.md) for the completed run's numerical summary.
 
-The default run covers all 11 records used by `f_mech_map_baseline.py` and `f_supp_mech_map.py`: baseline, PbS, SbP, influence, retweet, opinion recommendation, and phases 1--5.
+The default run covers the 11 archived mechanism records: baseline, PbS, SbP, influence, retweet, opinion recommendation, and phases 1--5. These retain the inputs for the historical mechanism-map analysis and the independent supplementary landscapes. The main-paper `plot_baseline` figure now uses a separate pair of reproducible `p=0.1` examples; it does not use these probe estimates.
 
 The active steps come from the paper's existing definition (`active_threshold=0.98`, `min_inactive_value=0.75`). Each record is evaluated at `t_n = 0.0, 0.1, ..., 1.0`, mapped to the nearest integer simulation step. Both requested and realized normalized times are stored.
 
@@ -68,22 +68,28 @@ F_CF(x, t_n) = f_probe(x, t_n) / alpha
 V_CF(x, t_n) = - integral F_CF(x, t_n) dx.
 ```
 
-## Mechanism-map landscape selection
+## Supplementary mechanism-map landscape selection
 
-Both mechanism-map entry points accept `--landscape {observational,probe}`. This option changes only the potential estimator: the NOD/FOD panels continue to show the original trajectories of all agents. Probe mode uses the total counterfactual force for NOD potential and its neighbor component for FOD potential.
+`experiments.paper.mechanism_cases.plot_supplement` accepts `--landscape {observational,probe}`. This option changes only the potential estimator: its NOD/FOD panels continue to show the original trajectories of all agents. Probe mode uses the total counterfactual force for NOD potential and its neighbor component for FOD potential.
 
-To redraw all paper mechanism maps with probe potentials:
+To redraw the supplementary mechanism maps with probe potentials:
 
 ``` bash
-python -m experiments.paper.mechanism_cases.plot_baseline \
-  --version 0 --landscape probe
-python -m experiments.paper.mechanism_cases.plot_baseline \
-  --version 1 --landscape probe
 python -m experiments.paper.mechanism_cases.plot_supplement \
   --landscape probe
 ```
 
-The outputs replace the corresponding PDF/PNG pairs under `outputs/experiments/paper/mechanism_cases/figures/`. Omit `--landscape probe` (or select `observational`) to reproduce the legacy time-window KDE potentials.
+The outputs replace the corresponding supplementary PDF/PNG pairs under `outputs/experiments/paper/mechanism_cases/figures/`. Omit `--landscape probe` (or select `observational`) to use the observational time-window KDE potentials.
+
+The main-paper network-and-index figure is generated independently:
+
+```bash
+python -m experiments.paper.mechanism_cases.plot_baseline \
+  --workspace RAWROOT \
+  --output OUTPUTDIR
+```
+
+That command recomputes the two selected runs from raw records and writes `f_mech_map_baseline_cmp.pdf`, `f_mech_map_baseline_cmp.png` and `provenance.json`. It has no `--version` or `--landscape` option. See the [mechanism-case figure documentation](../paper/mechanism_cases/README.md) for inputs, simulation seeds, time normalization and deterministic layout.
 
 To draw a standalone comparison from saved NPZ files without rerunning the probe:
 
@@ -95,8 +101,8 @@ python -m experiments.drift_probe.plot \
 
 The landscape programs are separated by scientific role:
 
-- `experiments.paper.mechanism_cases.plot_baseline`: main empirical baseline/network figure;
-- `experiments.paper.mechanism_cases.plot_supplement`: supplementary observational KDE landscapes;
+- `experiments.paper.mechanism_cases.plot_baseline`: main-paper network snapshots, state-index trajectories and observed pathway comparison;
+- `experiments.paper.mechanism_cases.plot_supplement`: supplementary observational KDE or counterfactual-probe landscapes;
 - `theory.force_landscape.plot`: analytic ideal-state landscapes.
 
 The paper figures go to `outputs/experiments/paper/mechanism_cases/figures/`; the analytic figure goes to `outputs/theory/force_landscape/figures/`.
