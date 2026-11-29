@@ -9,7 +9,9 @@ def box_summary(values, weights=None):
     Unweighted quartiles use linear interpolation (NumPy's default/type 7).
     Weighted quartiles are left quantiles of the normalized empirical CDF;
     weights describe the target mixture, not a claim of independent replicates.
-    Whiskers end at observed values inside the 1.5-IQR fences.
+    Whiskers end at observed values inside the 1.5-IQR fences. If rounded
+    interpolated quartiles leave no observation inside those fences, retain
+    the quartiles and use the nearest observations bracketing q1 and q3.
     """
     x = np.asarray(values, dtype=float)
     if x.ndim != 1 or not np.isfinite(x).all():
@@ -36,8 +38,17 @@ def box_summary(values, weights=None):
         mean = float(np.dot(x, w / total))
     spread = q3 - q1
     inside = x[(x >= q1 - 1.5 * spread) & (x <= q3 + 1.5 * spread)]
+    if len(inside):
+        whisker_low, whisker_high = inside.min(), inside.max()
+    else:
+        # Two nearby values can have type-7 quartiles all round to the same
+        # floating-point number between them. The resulting zero-width fence
+        # contains neither observation. Preserve both the quantile convention
+        # and observed whisker support, without widening ordinary fences.
+        whisker_low = x[x <= q1].max()
+        whisker_high = x[x >= q3].min()
     return dict(n=int(len(x)), mean=mean, q1=float(q1), median=float(median), q3=float(q3),
-                whisker_low=float(inside.min()), whisker_high=float(inside.max()),
+                whisker_low=float(whisker_low), whisker_high=float(whisker_high),
                 minimum=float(x.min()), maximum=float(x.max()))
 
 
