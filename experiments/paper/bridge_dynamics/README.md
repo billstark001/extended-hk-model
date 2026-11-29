@@ -39,10 +39,17 @@ The user subsequently completed `bridge-six-point-v2`: **575 native measurements
 and one recorded exclusion**. Its manifest and collections remain usable for
 offline statistics; they do not need reacquisition under v3. Its initial full
 analysis completed all 576 per-run grids, then failed during box aggregation.
-The reusable per-run tables remain in `bridge-six-point-v2/analysis`.
+Aggregation has since been recovered without repeating those calculations.
+The complete published tables are in
+`bridge-six-point-v2/analysis-recovered-20261129`, and the 21 PNG/PDF/SVG exports
+are in `bridge-six-point-v2/figures-recovered-20261129`.
+The superseded failed database in `analysis/` was removed after verification;
+its manifest and source hashes remain as provenance. Plotting and subsequent
+statistical reuse need only the complete published analysis bundle.
 The v3 study remains a metadata-only alternative for a new acquisition.
 
-To recover aggregation from complete per-run statistics, use a new output:
+To recompute aggregation from the complete published per-run statistics, use
+a new output:
 
 ```powershell
 Set-Location 'D:/Research/extended-hk-model'
@@ -51,10 +58,10 @@ $BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v2'
 $BridgeAnalysis = "$BridgeStudy/analysis-reused-new"
 & $BridgePython -m experiments.paper.bridge_dynamics analyze `
   --study $BridgeStudy --output $BridgeAnalysis --allow-unavailable `
-  --reuse-statistics "$BridgeStudy/analysis"
+  --reuse-statistics "$BridgeStudy/analysis-recovered-20261129"
 if ($LASTEXITCODE -ne 0) { throw 'Analysis failed or measurable records remain missing' }
 & $BridgePython -m experiments.paper.bridge_dynamics plot `
-  --analysis $BridgeAnalysis --output "$BridgeStudy/figures"
+  --analysis $BridgeAnalysis --output "$BridgeStudy/figures-reused-new"
 ```
 
 For collection, `--skip-unavailable` acknowledges only immutable preparation failures and starts

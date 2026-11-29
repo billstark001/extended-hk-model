@@ -59,8 +59,8 @@ per-cell figures explicitly mark SMOKE, retain zero and NA, and distinguish
 O/P/U. PNG/PDF/SVG exports and numerical/source checks are part of the local
 validation, not new paper conclusions.
 
-The final schema-2 analysis is `analysis-stream-v2/`, with ordinary SQLite
-rows and bounded CSV exports. Its database is 106,164,224 bytes, compared with
+At this validation checkpoint, the schema-2 analysis was `analysis-stream-v2/`,
+with ordinary SQLite rows and bounded CSV exports. Its database is 106,164,224 bytes, compared with
 232,284,160 bytes for the retired single-document prototype. It contains
 46,080 run metrics, 1,344 window ledgers, 179,760 survival points, 103,680 box
 summaries, 11,520 O/P contrasts and 46,080 coverage rows. Recalculation took
@@ -149,7 +149,8 @@ in **270.25 seconds**, with 575 measured records and the same one unavailable
 slot. The recovered directory is
 `E:/ResearchData/ehk/original/20261129/bridge-six-point-v2/analysis-recovered-20261129`.
 Its receipt explicitly records the unpublished source and original SHA256
-identities; the failed source database and manifest still match those hashes.
+identities; the failed source database and manifest matched those hashes after
+recovery. The superseded database was subsequently removed as recorded below.
 It contains 1,105,920 run metrics, 31,976 window rows, 4,777,424 survival points,
 252,288 box summaries, 276,480 O/P contrasts and 92,160 coverage rows.
 
@@ -166,3 +167,38 @@ Final related checks: **164 model tests passed, 2 Windows symlink skips;
 also compare all six CSV files byte-for-byte with normal analysis while
 forbidding per-run re-estimation. Reader/row-table cleanup preserves the original
 interruption without swallowing genuine SQLite errors.
+
+Rendering the recovered full analysis completed in **407.58 seconds**, producing
+seven figures in PNG/PDF/SVG (21 exports) in
+`E:/ResearchData/ehk/original/20261129/bridge-six-point-v2/figures-recovered-20261129`.
+The d/e/f and combined exports were inspected. The user accepted the current
+plots pending a later unified layout adjustment; no further renderer change
+was made in this follow-up.
+
+## Superseded local cache cleanup
+
+After recovery and rendering passed, the user requested removal of obsolete
+large files. Cleanup removed **2,228 files, 9,077,170,060 bytes (8.454 GiB)**:
+
+* 246 ignored, superseded paper-side `native.json` caches of at least 1 MiB;
+  their `result.json` certificates, CSV exports, small JSON and figures remain.
+* The failed full-analysis SQLite cache, whose raw tables are included in the
+  complete recovered bundle. Its original manifest and recorded hashes remain.
+* SQLite/CSV payloads from the prototype and two superseded smoke analyses;
+  their compact receipts, equivalence proofs and smoke figures remain.
+* Old temporary probe executables, unsuccessful or superseded metadata-only
+  preparations, private build caches and a synthetic renderer fixture.
+
+The exact local retirement inventory is
+`outputs/bridge_dynamics/cleanup-20261129.json`; it records paths, sizes and
+reasons. All targets were ignored/untracked, checked for path containment and
+reparse points, and removed only after bridge processes had exited. Historical
+receipts for retired payloads describe past validation, not files still present.
+
+The raw `F:/pathway-index-scan` sources, all 575 complete native collections,
+the fixed 24 native smoke collections, the v3 preparation, current discovery
+certificates, the complete recovered analysis bundle and all 21 final figures
+were retained. Post-cleanup authentication through `AnalysisTables` verified
+the database, binding and all six CSV hashes and read a row from every table;
+all 21 figure hashes still matched their receipt. No new acquisition,
+per-simulation statistics or plotting was started for this cleanup.
