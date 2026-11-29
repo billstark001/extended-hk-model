@@ -91,7 +91,7 @@ def plot(summary, cutoff, limits, destination):
     plt_save_and_close(fig, str(destination / f"figure5_iw_{cutoff:.1f}"))
 
 
-def write_report(destination, history_scope, database, records, counts, by_cut, changes, gaps, compositions, histories):
+def write_report(destination, history_scope, databases, records, counts, by_cut, changes, gaps, compositions, histories):
     """Describe the selected design using its actual counts and calculated values."""
     original = history_scope == "original-design"
     scope_name = "原设计集合汇总" if original else "零历史辅助限制"
@@ -106,8 +106,10 @@ def write_report(destination, history_scope, database, records, counts, by_cut, 
         return float(comparison(key, cutoff)["relative_percent"])
     def pair(key):
         return " / ".join(f"{pct(key, c):+.2f}%" for c in CUTOFFS)
+    database_options = " ".join(f'--database "{path.resolve().as_posix()}"' for path in databases)
+    database_labels = ", ".join(f"`{path.resolve().as_posix()}`" for path in databases)
     command = (f"{MODEL_ROOT.as_posix()}/.venv/Scripts/python.exe -m experiments.paper.pathway_metrics.figure5 "
-               f"--history-scope {history_scope} --database {database.resolve().as_posix()} --output {destination.resolve().as_posix()}")
+               f'--history-scope {history_scope} {database_options} --output "{destination.resolve().as_posix()}"')
     design_text = (
         "本范围按原设计汇总 StructureM9 的 `k_h=0` 与 OpinionM9 的 `k_h=0,2,6`。Opinion 帖子的历史选择已有自然规则；Structure 若追加历史，需要另选随机、衰减等额外机制，属于新的模型设定。因此这里比较的是原设计的算法机制集合，不需要为这次复核新增 Structure 历史运行。各历史条件的分层同时保留。"
         if original else
@@ -188,7 +190,7 @@ def write_report(destination, history_scope, database, records, counts, by_cut, 
     (destination/"REPORT.md").write_text("\n".join(lines), encoding="utf-8")
     readme = [f"# Figure 5：{scope_name}", "", design_text, "", "从模型仓库运行：", "", "```powershell",
               f"Set-Location {MODEL_ROOT.as_posix()}", command, "```", "",
-              f"数据源：`{database.resolve().as_posix()}`；正式分析 `{ANALYSIS}`；data2+data3；本 scope n={len(records):,}。`--output` 必填。", "",
+              f"数据源：{database_labels}；正式分析 `{ANALYSIS}`；data2+data3；本 scope n={len(records):,}。`--output` 必填。", "",
               "所有运行等权；Op 的历史条件按有效运行数汇总，各高低组实际权重见 `history_groups.csv`。!R 为 p=0，R 汇总三个正转发率。SD 是总体离散度，不是置信区间。两个 scope 共用同一指标核心，不新增状态指标或历史机制。", "",
               "- [中文分析](REPORT.md)", "- [0.6 PDF](figure5_iw_0.6.pdf) · [PNG](figure5_iw_0.6.png)",
               "- [0.7 PDF](figure5_iw_0.7.pdf) · [PNG](figure5_iw_0.7.png)",
@@ -201,40 +203,37 @@ def write_report(destination, history_scope, database, records, counts, by_cut, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=Path("E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite"))
+    parser.add_argument("--database", type=Path, action="append", help="Read-only primary statistics; repeat for multiple files")
     parser.add_argument("--output", type=Path, required=True, help="Explicit directory for Figure 5 exhibits; no source-tree default")
     parser.add_argument("--history-scope", choices=("zero", "original-design"), default="original-design")
     parser.add_argument("--expected-runs", type=int, help="Optional explicit override of the scope's frozen cohort check")
     args = parser.parse_args()
-    from common.storage.documents import DocumentStore, decode_document
+    from experiments.paper.paths import resolve_statistics_databases
+    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
     from experiments.paper.analysis.records import ScenarioStatistics
     from experiments.paper.pathway_index.grouped_summary import history_in_scope, summarize
 
     source_hash = hashlib.sha256()
     records = []
-    with DocumentStore(args.database, readonly=True) as store:
-        store.connection.execute("BEGIN")
-        formal_n = store.connection.execute(
-            "SELECT count(*) FROM documents WHERE namespace=? AND json_extract(body,'$.analysis_id')=?",
-            (NAMESPACE, ANALYSIS)).fetchone()[0]
-        query = """SELECT key,body,updated_ns FROM documents WHERE namespace=?
-                   AND json_extract(body,'$.analysis_id')=?
-                   AND json_extract(body,'$.origin') IN ('original-data2','original-data3')
-                   ORDER BY key"""
-        timestamps = []
-        for key, body, updated in store.connection.execute(query, (NAMESPACE, ANALYSIS)):
-            wire = json.loads(body)
-            if not history_in_scope(wire["recsys_type"], wire["post_retain_count"], args.history_scope):
-                continue
-            source_hash.update(key.encode()+b"\0"+body.encode()+b"\n")
-            row = ScenarioStatistics.from_wire(decode_document(wire))
-            require(row.mode == "gradation" and row.complete and not row.stale, "Incomplete or unrelated source record")
-            require(row.metric_revision == 6 and row.endpoint_complement is True, "Wrong metric convention")
-            require(row.active_step is not None and row.active_step > 0, "Figure 5 timing/AUC require positive activity time")
-            require(row.pathway_integral is not None and math.isfinite(row.pathway_integral), "Nonfinite I_w")
-            require(row.recsys_type in ("StructureM9", "OpinionM9"), "Unsupported recommendation policy")
-            records.append(row)
-            timestamps.append(updated)
+    databases = resolve_statistics_databases(args.database)
+    formal_n = 0
+    timestamps = []
+    for saved in statistics_documents(databases, analysis_id=ANALYSIS):
+        formal_n += 1
+        wire = saved.document
+        if wire["origin"] not in ("original-data2", "original-data3"):
+            continue
+        if not history_in_scope(wire["recsys_type"], wire["post_retain_count"], args.history_scope):
+            continue
+        source_hash.update(saved.key.encode()+b"\0"+saved.body.encode()+b"\n")
+        row = ScenarioStatistics.from_wire(wire)
+        require(row.mode == "gradation" and row.complete and not row.stale, "Incomplete or unrelated source record")
+        require(row.metric_revision == 6 and row.endpoint_complement is True, "Wrong metric convention")
+        require(row.active_step is not None and row.active_step > 0, "Figure 5 timing/AUC require positive activity time")
+        require(row.pathway_integral is not None and math.isfinite(row.pathway_integral), "Nonfinite I_w")
+        require(row.recsys_type in ("StructureM9", "OpinionM9"), "Unsupported recommendation policy")
+        records.append(row)
+        timestamps.append(saved.updated_ns)
     expected = args.expected_runs if args.expected_runs is not None else (12285 if args.history_scope == "zero" else 24566)
     require(len(records) == expected, f"Source cohort changed: expected {expected}, found {len(records)}")
     require(len({(r.origin, r.name) for r in records}) == len(records), "Duplicate source run identity")
@@ -308,8 +307,8 @@ def main():
     source_files = ("experiments/paper/pathway_index/plot.py", "experiments/paper/pathway_index/bar_plot.py",
                     "experiments/paper/pathway_index/grouped_summary.py",
                     "experiments/paper/pathway_index/data_utils.py", "src/common/plotting/core.py",
-                    "src/common/storage/documents.py", "experiments/paper/analysis/records.py")
-    provenance = dict(database=str(args.database.resolve()), analysis_id=ANALYSIS, origins=["original-data2", "original-data3"],
+                    *PRIMARY_READER_SOURCES)
+    provenance = dict(databases=[str(path.resolve()) for path in databases], analysis_id=ANALYSIS, origins=["original-data2", "original-data3"],
                       formal_all_history_runs=formal_n, selected_runs=len(records), history_scope=args.history_scope,
                       policy_histories={"StructureM9": [0], "OpinionM9": [0] if args.history_scope == "zero" else [0, 2, 6]},
                       selected_document_snapshot_sha256=source_hash.hexdigest(), snapshot_max_updated_ns=max(timestamps),
@@ -323,7 +322,7 @@ def main():
                       matplotlib=matplotlib.__version__, pandas=pd.__version__, script_sha256=sha(__file__),
                       source_sha256={p: sha(MODEL_ROOT/p) for p in source_files})
     write_csv(args.output / "provenance.csv", [dict(property=k, value=json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v) for k, v in provenance.items()])
-    write_report(args.output, args.history_scope, args.database, records, cohort_rows, by_cut,
+    write_report(args.output, args.history_scope, databases, records, cohort_rows, by_cut,
                  changes, gaps, compositions, histories)
     print(json.dumps(dict(selected=len(records), history_scope=args.history_scope, cutoffs=list(CUTOFFS), reversed_comparisons=[r for r in changes if r["direction_reversed"]], axis_limits=limits, output=str(args.output.resolve())), ensure_ascii=False, indent=2))
 

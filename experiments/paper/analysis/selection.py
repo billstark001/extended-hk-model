@@ -4,15 +4,30 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable
-from pathlib import Path
+from collections.abc import Callable, Iterable, Sequence
 
 from common.settings import environment_value
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
+from experiments.paper.analysis.models import AnalysisProtocol
 from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.paths import statistics_database
+from experiments.paper.paths import StatisticsDatabases, resolve_statistics_databases
 
 StatisticFilter = Callable[[ScenarioStatistics], bool]
+
+
+def measurement_protocol(protocol: AnalysisProtocol) -> dict[str, object]:
+    """The recorded measurement contract, separate from execution provenance.
+
+    Source hashes and resume predicates remain in each record's full protocol
+    and analysis ID. Formulae, selected statistics (including the extra stage),
+    scientific parameters, package versions and any first-passage probe must
+    agree before pooling runs. Extra-stage names are not mapped to old aliases.
+    """
+    return {name: getattr(protocol, name) for name in (
+        "metrics", "endpoint_complement", "common_statistics", "metric_revision",
+        "metadata_source", "first_passage", "opinion_peak_distance",
+        "active_threshold", "min_inactive_value", "extra_statistics", "versions", "native_probe",
+    )}
 
 
 def recorded_endpoint_complement(row: ScenarioStatistics) -> bool | None:
@@ -33,15 +48,17 @@ def recorded_endpoint_complement(row: ScenarioStatistics) -> bool | None:
 
 
 def read_statistics(
-    database: str | Path | None = None, *, mode: str, origin: str | None = None,
-    origins: Iterable[str] | None = None, analysis_id: str | None = None
+    database: StatisticsDatabases | None = None, *, mode: str, origin: str | None = None,
+    origins: Iterable[str] | None = None, analysis_id: str | Sequence[str] | None = None
 ) -> list[ScenarioStatistics]:
     """Load one mode without pooling incompatible revisions or duplicate raw runs.
 
     ``origins`` or comma-separated ``EHK_STATS_ORIGINS`` explicitly pools named
-    batches. The singular ``origin``/``EHK_STATS_ORIGIN`` remains supported.
+    batches. ``database`` selects one file or a sequence of files.
     Unselected batches are never silently pooled. Every requested batch must
-    exist and share the complete recorded analysis protocol.
+    exist and share the recorded measurement contract. Distinct analysis IDs
+    preserve execution provenance; repeated raw-run identities are ambiguous
+    even when their measurements agree and are never silently deduplicated.
     Reading closes the SQLite connection before plotting begins.
     """
 
@@ -63,10 +80,33 @@ def read_statistics(
         selected = [item.strip() for item in selected]
         if len(selected) != len(set(selected)):
             raise ValueError("duplicate requested origins")
-    analysis_id = analysis_id or environment_value("EHK_ANALYSIS_ID")
-    with StatisticsStore(database or statistics_database(), readonly=True) as store:
-        rows = store.records(origin=selected[0] if selected and len(selected) == 1 else None,
-                             mode=mode, analysis_id=analysis_id)
+    if analysis_id is None:
+        analysis_id = environment_value("EHK_ANALYSIS_ID")
+    analyses = [analysis_id] if isinstance(analysis_id, str) else list(analysis_id) if analysis_id is not None else None
+    if analyses is not None:
+        if not analyses or any(not isinstance(item, str) or not item.strip() for item in analyses):
+            raise ValueError("analysis selection must contain nonempty analysis IDs")
+        if len(analyses) != len(set(analyses)):
+            raise ValueError("duplicate requested analysis IDs")
+    rows = []
+    locations = {}
+    for path in resolve_statistics_databases(database):
+        with StatisticsStore(path, readonly=True) as store:
+            records = store.records(origin=selected[0] if selected and len(selected) == 1 else None,
+                                    mode=mode, analysis_id=analyses[0] if analyses and len(analyses) == 1 else None)
+        for row in records:
+            if selected is not None and row.origin not in selected:
+                continue
+            if analyses is not None and row.analysis_id not in analyses:
+                continue
+            identity = (row.origin, row.name)
+            if identity in locations:
+                raise ValueError(
+                    f"duplicate source identities in statistics selection: {identity!r} in "
+                    f"{locations[identity]} and {path}; select an analysis_id if multiple analysis revisions match"
+                )
+            locations[identity] = path
+            rows.append(row)
     if selected is not None:
         rows = [row for row in rows if row.origin in selected]
         missing = set(selected) - {row.origin for row in rows}
@@ -74,31 +114,35 @@ def read_statistics(
             raise ValueError(f"requested source datasets have no matching statistics: {', '.join(sorted(missing))}")
     if not rows:
         raise ValueError(f"no {mode!r} statistics match the selected dataset and analysis revision")
-    revisions = {row.analysis_id for row in rows}
-    if len(revisions) != 1:
-        raise ValueError("multiple analysis revisions match; select EHK_ANALYSIS_ID before plotting")
-    if len({recorded_endpoint_complement(row) for row in rows}) != 1:
+    if analyses is not None:
+        missing = set(analyses) - {row.analysis_id for row in rows}
+        if missing:
+            raise ValueError(f"requested analysis IDs have no matching statistics: {', '.join(sorted(missing))}")
+    conventions = {recorded_endpoint_complement(row) for row in rows}
+    if len(conventions) != 1:
         raise ValueError("mixed endpoint-complement conventions in the selected analysis revision")
     if selected is None and len({row.origin for row in rows}) != 1:
         raise ValueError("multiple source datasets match; select EHK_STATS_ORIGIN or EHK_STATS_ORIGINS before plotting")
     stale = [row.name for row in rows if row.stale or row.complete is not True]
     if stale:
         raise ValueError(f"stale or incomplete statistics must be reanalyzed before plotting: {', '.join(stale[:5])}")
+    complement = recorded_endpoint_complement(rows[0])
+    if type(complement) is not bool:
+        raise ValueError(f"statistics use an obsolete or missing metric protocol; reanalyze {rows[0].name}")
+    expected_metrics = metric_protocol(endpoint_complement=complement)
+    expected_measurements = measurement_protocol(rows[0].protocol) if rows[0].protocol is not None else None
     for row in rows:
         complement = recorded_endpoint_complement(row)
         if (
             row.metric_revision != METRIC_REVISION
             or type(complement) is not bool
             or row.protocol is None
-            or row.protocol.metrics != metric_protocol(endpoint_complement=complement)
+            or row.protocol.metrics != expected_metrics
         ):
             raise ValueError(f"statistics use an obsolete or missing metric protocol; reanalyze {row.name}")
-        if row.protocol != rows[0].protocol:
+        if measurement_protocol(row.protocol) != expected_measurements:
             raise ValueError("incompatible recorded analysis protocols in the selected cohort")
-    identities = [(row.name, row.origin) for row in rows]
-    if len(identities) != len(set(identities)):
-        raise ValueError("duplicate source identities in statistics selection")
-    return rows
+    return sorted(rows, key=lambda row: (row.origin, row.name, row.analysis_id))
 
 
 def source_counts(records: Iterable[ScenarioStatistics]) -> dict[str, int]:

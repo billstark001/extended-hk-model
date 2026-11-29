@@ -18,6 +18,19 @@ order is a separate diagnostic, not classification ground truth.
 No command reruns the original simulations or recalculates primary `I_w`.
 Preparation, migration, status, plans and reporting never start measurement.
 
+Primary-statistics readers accept repeated `--database PATH` arguments, or
+`EHK_STATS_DATABASES` as a JSON array of paths when no explicit input is given.
+Each input stays read-only; references and audit provenance retain its actual
+path. Selection, analysis identities and the audits' frozen scientific scopes
+still apply. Repeating a run across inputs is an error.
+
+New comparison studies use schema 2 and freeze `primary_databases` as an array,
+including a single input. Schema-1 study manifests are explicitly rejected.
+The collector's source hash has changed with multi-database support: historical
+measurement receipts remain untouched, but an old study cannot resume under
+this collector. Use a new study directory and protocol. Existing derived-report
+`export --database` and the pilot/comparison output databases remain single files.
+
 ## Existing design and saved results
 
 The fixed design contains 512 runs: `8 alpha × 8 q × 4 p × 2 algorithms`,
@@ -40,10 +53,10 @@ Data remain outside Git:
 - Original stopped study: `E:/ResearchData/ehk/original/20261128/iw-pe-comparison/study`.
 - Current experiment directory: `E:/ResearchData/ehk/original/20261128/pathway_metrics`.
 
-## Authenticate the directory relocation
+## Historical schema-1 directory relocation
 
-The collector was moved byte-for-byte from `pathway_index/cutoff_validation.py`
-to `pathway_metrics/collection.py`. Its SHA256 remains
+The collector was originally moved byte-for-byte from `pathway_index/cutoff_validation.py`
+to `pathway_metrics/collection.py`. Its SHA256 at that relocation was
 `cb3d139edb25e08b8497ce7ff699f16f3d9f9def7a2d6de4e02dbbf473f3bd2c`.
 The source-map path changes the implementation protocol identity. The explicit
 `migrate` command proves this is the only protocol difference and records that
@@ -56,10 +69,11 @@ The old Python entry points have been removed. There are no automatic fallback
 readers or compatibility aliases. A local `.gitattributes` keeps experiment
 Python sources in LF form so Git checkout does not change their byte hashes.
 
-## Complete commands for the current experiment
+## Archived commands for the original collector
 
-Run in PowerShell. Repeating the migration authenticates an already prepared
-destination; it does not measure any task.
+These commands document the original schema-1 collector and its stopped study.
+They require that recorded implementation; the current schema-2 collector
+rejects those manifests and does not treat its changed source as a relocation.
 
 ```powershell
 Set-Location D:/Research/extended-hk-model
@@ -120,8 +134,9 @@ $PathwayBatch = "$PathwayOldStudy/supplemental20.json"
 
 ## A new independent study
 
-Use `prepare` for a new design. Use `migrate`, above, to retain the existing
-120 measurements after this directory relocation.
+Use the current `prepare` command for a new design and schema-2 manifest.
+Repeat `--database` to bind additional primary statistics files. The selected
+`--analysis-id` remains explicit; adding an input does not expand the study tasks.
 
 ```powershell
 & $PathwayPython -m experiments.paper.pathway_metrics.study prepare `

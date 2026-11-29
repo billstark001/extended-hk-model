@@ -43,6 +43,7 @@ def test_cli_defaults_to_original_design_and_captures_explicit_cutoff(records, t
         plt.close(figure)
 
     monkeypatch.setattr(plot, "plt_save_and_close", save)
+    (tmp_path / "source.sqlite").touch()
     result = plot.main(["--database", str(tmp_path / "source.sqlite"), "--origin", "raw-a", "--origin", "raw-b",
                         "--analysis-id", "fixture", "--output", str(tmp_path), "--cutoff", ".7"])
     assert result["history_scope"] == "original-design" and result["runs"] == 24
@@ -59,6 +60,9 @@ def test_zero_history_is_a_separate_output_and_environment_cutoff_is_used(record
     monkeypatch.setattr(plot, "read_statistics", lambda *args, **kwargs: records)
     monkeypatch.setattr(plot, "plt_save_and_close", lambda fig, path: plt.close(fig))
     monkeypatch.setenv("EHK_IW_CUTOFF", ".6")
+    monkeypatch.setenv("SIMULATION_STAT_DIR", str(tmp_path))
+    monkeypatch.delenv("EHK_STATS_DATABASES", raising=False)
+    (tmp_path / "stats-v3.sqlite").touch()
     result = plot.main(["--output", str(tmp_path), "--history-scope", "zero"])
     assert result["runs"] == 12 and result["cutoff"] == .6
     assert Path(result["output"]).parent == tmp_path / "zero" / "figures"

@@ -93,7 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-root", type=Path, default=Path("D:/Research/extended-hk-model"))
     parser.add_argument("--pilot-database", type=Path)
-    parser.add_argument("--database", type=Path, default=Path("E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite"))
+    parser.add_argument("--database", type=Path, action="append", help="Read-only current primary statistics; repeat for multiple files")
     parser.add_argument("--diagnostics", type=Path, required=True, help="Frozen recovered 32-run diagnostics CSV")
     parser.add_argument("--output", type=Path, required=True, help="Explicit directory for compact pilot audit exports")
     parser.add_argument("--figure", action="store_true", help="Plot the verified zero-history pilot independently")
@@ -102,6 +102,8 @@ def main():
     sys.path[:0] = [str(args.model_root / "src"), str(args.model_root)]
     from common.storage.documents import DocumentStore
     from ehk.metrics.pathway import FirstPassage
+    from experiments.paper.paths import resolve_statistics_databases
+    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
     with DocumentStore(pilot_database, readonly=True) as store:
         store.connection.execute("BEGIN")
@@ -118,12 +120,12 @@ def main():
 
     names = set(diagnostic)
     current = {}
-    with DocumentStore(args.database, readonly=True) as store:
-        store.connection.execute("BEGIN")
-        for row in store.values(NAMESPACE):
-            if row["analysis_id"] == PRIMARY_ANALYSIS and row["origin"] == "original-data2" and row["name"] in names:
-                require(row["name"] not in current, "Duplicate current run name")
-                current[row["name"]] = row
+    databases = resolve_statistics_databases(args.database)
+    for saved in statistics_documents(databases, analysis_id=PRIMARY_ANALYSIS, origins=["original-data2"]):
+        row = saved.document
+        if row["name"] in names:
+            require(row["name"] not in current, "Duplicate current run name")
+            current[row["name"]] = row
     require(set(current) == names, "Not all historical runs exist in current primary data2")
 
     pairs = []
@@ -174,7 +176,7 @@ def main():
         write_csv(args.output / f"recovered_pilot_{filename}.csv", data)
     provenance = {
         "scope": "parameter-selected pilot only; separate from expanded P/E observations",
-        "pilot_database": str(pilot_database.resolve()), "current_database": str(args.database.resolve()),
+        "pilot_database": str(pilot_database.resolve()), "current_databases": [str(path.resolve()) for path in databases],
         "pilot_analysis_id": PILOT_ANALYSIS, "current_analysis_id": PRIMARY_ANALYSIS,
         "current_origin": "original-data2", "pilot_runs": 32, "kh0_runs": 24,
         "equal_raw_source_objects": 32, "compatible_historical_metadata": 32,
@@ -183,9 +185,10 @@ def main():
         "recalculated_Iw": False, "reran_probe": False,
         "diagnostics_sha256": sha(args.diagnostics), "script_sha256": sha(__file__),
         "pathway_core_sha256": sha(args.model_root / "src/ehk/metrics/pathway.py"),
+        "primary_reader_source_sha256": {name: sha(args.model_root / name) for name in PRIMARY_READER_SOURCES},
         "interpretation": "saved P/E order and I_w tendency are separate process summaries; no accuracy score",
     }
-    write_csv(args.output / "recovered_pilot_provenance.csv", [dict(property=k, value=v) for k, v in provenance.items()])
+    write_csv(args.output / "recovered_pilot_provenance.csv", [dict(property=k, value=json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in provenance.items()])
     if args.figure:
         plot_pilot(pairs, args.output / "recovered_pilot_comparison.png")
     print(json.dumps({"checked_runs": 32, "kh0_runs": 24, "output": str(args.output.resolve()), "same_raw_sources": 32, "probe_rerun": False}, indent=2))

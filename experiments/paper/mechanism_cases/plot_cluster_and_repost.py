@@ -17,7 +17,7 @@ from experiments.paper.analysis.selection import (
     read_statistics,
     select_statistics,
 )
-from experiments.paper.paths import MECHANISM_OUTPUT, statistics_database
+from experiments.paper.paths import MECHANISM_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, history_in_scope
 
 
@@ -259,12 +259,13 @@ def render_cluster_and_repost(records, cutoff, *, history_scope="original-design
     return fig, session, stats_f1, stats_raw
 
 
-def write_caption(stem, records, selected, density, windowed, cutoff, history_scope):
+def write_caption(stem, records, selected, density, windowed, cutoff, history_scope, *, databases=()):
     origins = Counter(row.origin for row in selected)
     histories = Counter((row.recsys_type, row.post_retain_count) for row in selected)
     window_groups = Counter(("low" if row.pathway_integral < cutoff else "high",
                              "p=0" if row.repost_rate == 0 else "p>0") for row in windowed)
     lines = [
+        *[f"statistics_database: {database}" for database in databases],
         f"Input completed trajectories: n={len(records)}; selected: n={len(selected)}.",
         f"History scope: {history_scope}. StructureM9 uses k=0; OpinionM9 uses "
         + ("k=0,2,6." if history_scope == "original-design" else "k=0."),
@@ -284,14 +285,15 @@ def write_caption(stem, records, selected, density, windowed, cutoff, history_sc
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", dest="origins")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--output", type=Path, help="Output root; figures are saved below figures or zero/figures")
     parser.add_argument("--cutoff", type=float, help="Working split; otherwise require EHK_IW_CUTOFF")
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design")
     args = parser.parse_args(argv)
-    records = read_statistics(args.database, mode="gradation", analysis_id=args.analysis_id,
+    databases = resolve_statistics_databases(args.database)
+    records = read_statistics(databases, mode="gradation", analysis_id=args.analysis_id,
                               origins=tuple(args.origins) if args.origins else None)
     cutoff = descriptive_iw_cutoff() if args.cutoff is None else args.cutoff
     fig, selected, density, windowed = render_cluster_and_repost(records, cutoff, history_scope=args.history_scope)
@@ -302,7 +304,8 @@ def main(argv=None):
     figure_dir.mkdir(parents=True, exist_ok=True)
     stem = figure_dir / "f_cluster_and_retweet"
     plt_save_and_close(fig, str(stem))
-    write_caption(stem, records, selected, density, windowed, cutoff, args.history_scope)
+    write_caption(stem, records, selected, density, windowed, cutoff, args.history_scope,
+                  databases=databases)
     return {"runs": len(selected), "history_scope": args.history_scope, "cutoff": cutoff, "output": str(stem)}
 
 

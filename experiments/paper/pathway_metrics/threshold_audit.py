@@ -38,23 +38,24 @@ def write_csv(path, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--database", type=Path, action="append", help="Read-only primary statistics; repeat for multiple files")
     parser.add_argument("--model-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="Explicit directory for compact audit exports")
     args = parser.parse_args()
     sys.path.insert(0, str(args.model_root / "src"))
     sys.path.insert(0, str(args.model_root))
-    from common.storage.documents import DocumentStore
+    from experiments.paper.paths import resolve_statistics_databases
+    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
     from ehk.metrics.trajectory import pathway_index
     from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
 
     args.output.mkdir(parents=True, exist_ok=True)
-    with DocumentStore(args.database, readonly=True) as store:
-        store.connection.execute("BEGIN")
-        records = list(store.values(NAMESPACE))
-        max_update = store.connection.execute(
-            "SELECT max(updated_ns) FROM documents WHERE namespace=?", (NAMESPACE,)
-        ).fetchone()[0]
+    databases = resolve_statistics_databases(args.database)
+    records = []
+    max_update = None
+    for saved in statistics_documents(databases):
+        records.append(saved.document)
+        max_update = max(max_update or 0, saved.updated_ns)
     rows = [d for d in records if d["analysis_id"] == PRIMARY]
     assert len(rows) == 24566, "Source cohort changed: review the audit scope"
     assert all(d["complete"] and not d["stale"] for d in rows)
@@ -211,13 +212,15 @@ def main():
     fig.savefig(args.output / "density_audit.png",dpi=160)
     plt.close(fig)
 
-    with args.database.open("rb") as stream:
-        database_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    database_shas = {}
+    for path in databases:
+        with path.open("rb") as stream:
+            database_shas[str(path.resolve())] = hashlib.file_digest(stream, "sha256").hexdigest()
     facts = [
-        dict(item="database", value=str(args.database.resolve())),
+        dict(item="databases", value=json.dumps([str(path.resolve()) for path in databases])),
         dict(item="namespace", value=NAMESPACE),
         dict(item="analysis_id", value=PRIMARY),
-        dict(item="database_sha256", value=database_sha),
+        dict(item="database_sha256", value=json.dumps(database_shas, sort_keys=True)),
         dict(item="maximum_updated_ns", value=max_update),
         dict(item="documents_in_namespace", value=len(records)),
         dict(item="selected_documents", value=len(rows)),
@@ -225,6 +228,9 @@ def main():
         dict(item="matched_kh0", value=int(matched.sum())),
         dict(item="missing_first_passage_labels", value=sum(d["pathway_label"] is None for d in rows)),
         dict(item="analysis_source_checks", value=json.dumps(source_checks, sort_keys=True)),
+        dict(item="primary_reader_source_sha256", value=json.dumps({
+            name: hashlib.sha256((args.model_root / name).read_bytes()).hexdigest()
+            for name in PRIMARY_READER_SOURCES}, sort_keys=True)),
         dict(item="nonexecuted_source_binding", value="src/ehk/domain.py is recorded but is not imported or used to regenerate states by this saved-array audit"),
         dict(item="audit_script_sha256", value=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()),
         dict(item="python",value=sys.version.split()[0]),

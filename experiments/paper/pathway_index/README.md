@@ -75,10 +75,66 @@ Source selection is explicit: repeat `--origin` or set
 `EHK_STATS_ORIGINS=original-data2,original-data3`. A single source can still use
 `EHK_STATS_ORIGIN`. Set only one environment selector; CLI selection takes
 precedence. Unselected batches are not automatically merged. Missing requested
-sources, mixed analysis IDs/protocols, obsolete metrics and incomplete/stale
-records cause an error. Captions retain each source and its count. A default
+sources, incompatible scientific protocols, obsolete metrics and incomplete or
+stale records cause an error. Captions retain each source and its count. A default
 database uses `SIMULATION_STAT_DIR/stats-v3.sqlite`; explicit `--database` is
 recommended. `--cutoff` takes precedence over `EHK_IW_CUTOFF`.
+
+## Read separate statistics databases
+
+All original figure entries and `pathway_index.grouped_summary` accept repeated
+`--database` arguments. For the separate data1 and data2/data3 databases, select
+the physical inputs and the three origins explicitly:
+
+```powershell
+$OriginalDatabases = @(
+  'E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite',
+  'E:/ResearchData/ehk/original/20261127/data1/stats-v3.sqlite'
+)
+$OriginalRevisions = @(
+  '--analysis-id', 'e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e',
+  '--analysis-id', '877fd174178964f17d50daa03bb075e82405ae38ed09496013cab5769abe9edd',
+  '--analysis-id', 'e32a24899e6bb8f6c098bb1ad4fca71dcb31fde2af34a78fe0e76f390417094f'
+)
+$OriginalSelection = @('--origin', 'original-data1', '--origin', 'original-data2',
+                       '--origin', 'original-data3') + $OriginalRevisions
+foreach ($OriginalDatabase in $OriginalDatabases) {
+  $OriginalSelection += @('--database', $OriginalDatabase)
+}
+& $FigurePython -m experiments.paper.pathway_index.grouped_summary @OriginalSelection `
+  --cutoff 0.6 --history-scope original-design --output "$FigureOutput/all-original-summary"
+if ($LASTEXITCODE -ne 0) { throw 'combined-source summary failed' }
+```
+
+The same selection arguments apply to the formal plotting commands above.
+Each database is opened read-only and closed before rendering. No merged SQLite
+file is created. The summary receipt lists the resolved input database paths,
+analysis identities and per-origin counts; per-run CSV rows retain their origin
+and analysis identity. Duplicate source records are rejected rather than
+counted twice. Separate analysis identities are permitted when their scientific
+protocols agree. Multiple revisions of the same origin/run are ambiguous and
+require an explicit selection rather than an automatic latest-revision choice.
+The primary database contains eight data2 records from an older revision whose
+origin/run identities also occur in the selected formal revision. The explicit
+three-revision list above excludes those older copies. This reads 36,854 selected
+statistics records: data1 12,288, data2 12,279 and data3 12,287; it does not assert
+that the simulation design is complete.
+
+For environment configuration, set `EHK_STATS_DATABASES` to a JSON array of
+paths. This avoids using path separators that also occur in Windows paths:
+
+```powershell
+$env:EHK_STATS_DATABASES = ConvertTo-Json -InputObject $OriginalDatabases -Compress
+$env:EHK_STATS_ORIGINS = 'original-data1,original-data2,original-data3'
+```
+
+An explicit `--database` list takes precedence over `EHK_STATS_DATABASES`.
+Without either, the existing `SIMULATION_STAT_DIR/stats-v3.sqlite` input is
+used. The environment setting is only an input list; it does not choose origins
+or authorize pooling incompatible analyses. Use an explicit `--analysis-id`
+for each requested revision, as in `$OriginalRevisions` above. All eight entries
+accept repeated revision arguments. `EHK_ANALYSIS_ID` remains a single revision
+selector; an explicit CLI revision list takes precedence.
 
 ## Computation, display and audit
 

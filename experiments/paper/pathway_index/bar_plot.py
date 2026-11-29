@@ -182,7 +182,9 @@ def figure5_summary_details(summary) -> list[str]:
     return lines
 
 
-def write_figure5_caption(stem: Path, records, data, summary, cutoff: float, *, history_scope: str) -> None:
+def write_figure5_caption(
+    stem: Path, records, data, summary, cutoff: float, *, history_scope: str, databases: tuple[Path, ...] = (),
+) -> None:
     """Record the actual design, configuration weights and metric counts outside artwork."""
     if history_scope not in HISTORY_SCOPES:
         raise ValueError(f"unknown history scope: {history_scope}")
@@ -210,4 +212,5 @@ def write_figure5_caption(stem: Path, records, data, summary, cutoff: float, *, 
     configuration_lines = [f"{policy}, kh={kh}, p={p:g}: n={n}"
                            for (policy, kh, p), n in sorted(configurations.items())]
     stem.with_name(stem.name + "_caption.txt").write_text(
-        header + "\n".join(configuration_lines + figure5_summary_details(summary)) + "\n", encoding="utf-8")
+        "".join(f"statistics_database: {database}\n" for database in databases)
+        + header + "\n".join(configuration_lines + figure5_summary_details(summary)) + "\n", encoding="utf-8")

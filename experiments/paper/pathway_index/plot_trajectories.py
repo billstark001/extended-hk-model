@@ -12,7 +12,7 @@ import experiments.paper.scenarios as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.analysis.selection import read_statistics, select_statistics, source_counts
-from experiments.paper.paths import PATHWAY_OUTPUT, statistics_database
+from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
 
 retweet_groups: List[float] = list(cfg.REPOST_AXIS)
 rs_groups: List[Tuple[str, int]] = [(rs, int(retain)) for rs, retain in cfg.GRADATION_RECOMMENDATIONS.values()]
@@ -242,10 +242,13 @@ def plot_p_h_index_trajectories(session: Sequence[ScenarioStatistics]) -> Figure
     return fig
 
 
-def write_trajectory_caption(stem: Path, session: Sequence[ScenarioStatistics]) -> None:
+def write_trajectory_caption(
+    stem: Path, session: Sequence[ScenarioStatistics], *, databases: tuple[Path, ...] = (),
+) -> None:
     selected = select_statistics(session, lambda row: row.name.startswith("s_grad"))
     groups = _group_data(selected)
     lines = [
+        *[f"statistics_database: {database}" for database in databases],
         f"Available completed trajectories: n={len(session)}.",
         "Panels pool rewiring/influence settings; each n counts valid trajectories in that repost/policy/history group.",
         "Density uses saved adaptive samples; cluster backbones are medians after resampling to a shared point-index grid.",
@@ -263,17 +266,19 @@ def write_trajectory_caption(stem: Path, session: Sequence[ScenarioStatistics]) 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Render the original policy/history trajectory facets.")
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve())
     args = parser.parse_args(argv)
+    databases = resolve_statistics_databases(args.database)
     figure_dir = args.output / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
-    session = read_statistics(args.database, mode="gradation", origins=args.origin, analysis_id=args.analysis_id)
+    session = read_statistics(databases, mode="gradation", origins=args.origin, analysis_id=args.analysis_id)
     fig = plot_p_h_index_trajectories(session)
     plt_save_and_close(fig, str(figure_dir / "f_p_h_index_trajectory"), jpg=True)
-    write_trajectory_caption(figure_dir / "f_p_h_index_trajectory", session)
+    write_trajectory_caption(figure_dir / "f_p_h_index_trajectory", session,
+                             databases=databases)
 
 
 if __name__ == "__main__":

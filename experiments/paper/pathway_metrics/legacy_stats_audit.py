@@ -26,6 +26,9 @@ import numpy as np
 from common.storage.documents import DocumentStore, DocumentWrite
 from ehk.metrics.trajectory import pathway_index
 from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
+from experiments.paper.paths import resolve_statistics_databases
+
+from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
 ROOT = Path(__file__).resolve().parents[3]
 PRIMARY = "e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e"
@@ -89,17 +92,14 @@ def read_primary(database):
               "event_count", "event_step_mean", "triads", "last_opinion_peak_count",
               "x_indices", "h_index", "p_index", "g_index")
     rows = []
-    with DocumentStore(database, readonly=True) as store:
-        store.connection.execute("BEGIN")
-        for doc in store.values("ehk-paper-statistics-v3"):
-            if doc["analysis_id"] != PRIMARY:
-                continue
-            require(doc["complete"] and not doc["stale"] and doc["metric_revision"] == 6
-                    and doc["endpoint_complement"], "Unexpected primary convention")
-            row = {name: doc[name] for name in fields}
-            row.update(policy=doc["recsys_type"], kh=doc["post_retain_count"],
-                       p=doc["repost_rate"], Iw=doc["pathway_integral"])
-            rows.append(row)
+    for saved in statistics_documents(database, analysis_id=PRIMARY, origins=ORIGINS.values()):
+        doc = saved.document
+        require(doc["complete"] and not doc["stale"] and doc["metric_revision"] == 6
+                and doc["endpoint_complement"], "Unexpected primary convention")
+        row = {name: doc[name] for name in fields}
+        row.update(policy=doc["recsys_type"], kh=doc["post_retain_count"],
+                   p=doc["repost_rate"], Iw=doc["pathway_integral"])
+        rows.append(row)
     require(len(rows) == 24566, "Primary cohort size changed")
     require(set(r["origin"] for r in rows) == set(ORIGINS.values()), "Unexpected primary origins")
     return rows
@@ -183,10 +183,12 @@ def optional_mean_bounds(fixed, optional):
 
 
 def analyze(legacy_database, database, output):
-    legacy_database, database, output = map(lambda p: Path(p).resolve(), (legacy_database, database, output))
-    require(output / "analysis.sqlite" not in (legacy_database, database), "Output overlaps source")
-    before = {str(p): sha(p) for p in (legacy_database, database)}
-    old, new = read_legacy(legacy_database), read_primary(database)
+    legacy_database, output = map(lambda p: Path(p).resolve(), (legacy_database, output))
+    databases = resolve_statistics_databases(database)
+    inputs = (legacy_database, *(path.resolve() for path in databases))
+    require(output / "analysis.sqlite" not in inputs, "Output overlaps source")
+    before = {str(p): sha(p) for p in inputs}
+    old, new = read_legacy(legacy_database), read_primary(databases)
     old_index = {(r["origin"], r["name"]): r for r in old}
     pairs = [(old_index[next(k for k, v in ORIGINS.items() if v == r["origin"]), r["name"]], r) for r in new]
     invariants = ("name", "tolerance", "decay", "rewiring", "policy", "kh", "p", "step",
@@ -267,7 +269,7 @@ def analyze(legacy_database, database, output):
     baseline_contrast = [100*(bounds['OpinionM9'][0]/bounds['StructureM9'][1]-1),
                          100*(bounds['OpinionM9'][1]/bounds['StructureM9'][0]-1)]
     require(all(sha(Path(p)) == expected for p, expected in before.items()), "Input database changed during audit")
-    receipt = dict(schema=1, legacy_database=str(legacy_database), primary_database=str(database),
+    receipt = dict(schema=2, legacy_database=str(legacy_database), primary_databases=[str(path.resolve()) for path in databases],
         input_sha256=before, primary_analysis_id=PRIMARY, legacy_rows=len(old), primary_rows=len(new),
         legacy_null_Iw=sum(not finite_iw(r) for r in old), matched_kh0_old_finite=len(common),
         historical_plot_commit=git('rev-parse', HISTORICAL).decode().strip(), historical_auc_source_sha256=auc_source_sha,
@@ -275,7 +277,7 @@ def analyze(legacy_database, database, output):
         script_sha256=sha(__file__), archived_Iw_max_integration_residual=max_old_iw_residual,
         analysis_source_sha256={name: sha(ROOT/name) for name in (
             'src/ehk/metrics/trajectory.py', 'src/common/numerics/arrays.py',
-            'src/common/storage/documents.py', 'experiments/paper/pathway_index/data_utils.py')},
+            'experiments/paper/pathway_index/data_utils.py', *PRIMARY_READER_SOURCES)},
         python_version=sys.version.split()[0], numpy_version=np.__version__,
         baseline_only_high_Op_vs_St_triads_percent_bounds=baseline_contrast,
         interpretation='Sequential descriptive bridge, order-dependent; not causal contribution shares. Baseline bounds retain clipping uncertainty. Archived DB has no frozen execution-source or raw hashes.')
@@ -350,7 +352,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     build = commands.add_parser('analyze')
     build.add_argument('--legacy-database', type=Path, required=True)
-    build.add_argument('--database', type=Path, required=True)
+    build.add_argument('--database', type=Path, action='append', help='Read-only primary statistics; repeat for multiple files')
     build.add_argument('--output', type=Path, required=True)
     build.add_argument('--export-directory', type=Path)
     render = commands.add_parser('export')

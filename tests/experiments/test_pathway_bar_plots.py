@@ -91,6 +91,9 @@ def test_raw_bar_entry_point_keeps_outside_historical_ranges_visible(tmp_path, m
     monkeypatch.setattr(selection, "read_statistics", lambda *args, **kwargs: records)
     monkeypatch.setattr(selection, "descriptive_iw_cutoff", lambda: .6)
     monkeypatch.setenv("EHK_PATHWAY_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("SIMULATION_STAT_DIR", str(tmp_path))
+    monkeypatch.delenv("EHK_STATS_DATABASES", raising=False)
+    (tmp_path / "stats-v3.sqlite").touch()
     saved = []
 
     def save(figure, path):
@@ -150,13 +153,15 @@ def test_formal_entry_point_selects_declared_design_and_keeps_all_error_endpoint
     monkeypatch.setattr(plot, "read_statistics", read)
     monkeypatch.setattr(plot, "plt_save_and_close", save)
     monkeypatch.setattr(plot, "descriptive_iw_cutoff", lambda: pytest.fail("explicit cutoff read environment"))
-    args = ["--database", "fixture.sqlite", "--output", str(tmp_path), "--cutoff", ".6",
+    database = tmp_path / "fixture.sqlite"
+    database.touch()
+    args = ["--database", str(database), "--output", str(tmp_path), "--cutoff", ".6",
             "--analysis-id", "fixture", "--origin", "source-a", "--origin", "source-b"]
     if scope:
         args += ["--history-scope", scope]
     result = plot.main(args)
     assert result["runs"] == expected
-    assert reads[0][1] == dict(mode="gradation", analysis_id="fixture", origins=("source-a", "source-b"))
+    assert reads[0][1] == dict(mode="gradation", analysis_id=["fixture"], origins=("source-a", "source-b"))
     assert len(reads) == len(saved) == 1
     assert Path(saved[0][0]).name == "f_grad_index_interpret"
     output = (tmp_path / "zero" if scope == "zero" else tmp_path) / "figures"

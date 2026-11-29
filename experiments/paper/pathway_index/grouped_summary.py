@@ -12,7 +12,7 @@ import pandas as pd
 from common.io.json import atomic_json
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.analysis.selection import read_statistics, recorded_endpoint_complement, source_counts
-from experiments.paper.paths import PATHWAY_OUTPUT, statistics_database
+from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
 
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
@@ -152,7 +152,8 @@ def summarize(rows: list[ScenarioStatistics], cutoff: float, *, history_scope="z
 
 
 def analyze(database, output, *, cutoff, origin=None, origins=None, analysis_id=None, history_scope="zero"):
-    rows = read_statistics(database, mode="gradation", origin=origin, origins=origins, analysis_id=analysis_id)
+    databases = resolve_statistics_databases(database)
+    rows = read_statistics(databases, mode="gradation", origin=origin, origins=origins, analysis_id=analysis_id)
     data, summary, contrasts = summarize(rows, cutoff, history_scope=history_scope)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -162,8 +163,9 @@ def analyze(database, output, *, cutoff, origin=None, origins=None, analysis_id=
     atomic_json(
         output / "grouped_summary_receipt.json",
         {
-            "schema": 2,
-            "analysis_id": rows[0].analysis_id,
+            "schema": 3,
+            "databases": [str(path) for path in databases],
+            "analysis_ids": sorted({row.analysis_id for row in rows}),
             "origins": source_counts(rows),
             "selected_origins": data.groupby("origin").size().to_dict(),
             "endpoint_complement": recorded_endpoint_complement(rows[0]),
@@ -183,13 +185,13 @@ def analyze(database, output, *, cutoff, origin=None, origins=None, analysis_id=
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve() / "revision")
     parser.add_argument(
         "--cutoff", type=float, required=True, help="Explicit descriptive split; historical value was 0.6."
     )
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design")
     args = parser.parse_args(argv)
     return analyze(args.database, args.output, cutoff=args.cutoff, origins=args.origin,

@@ -154,10 +154,55 @@ pathway_index.plot_raw, pathway_index.plot_trajectories,
 mechanism_cases.plot_cluster_and_repost, epsilon_scan.plot and replicate.plot
 under experiments.paper. Set SIMULATION_STAT_DIR to the selected database's
 containing directory and select EHK_STATS_ORIGIN/EHK_ANALYSIS_ID explicitly,
-or EHK_STATS_ORIGINS for a declared compatible batch union. The main-scan,
-pathway and cluster/repost entries also accept explicit --database, repeated
---origin, --analysis-id and --output arguments. Their main scope is the original
-design; --history-scope zero keeps auxiliary figures in a separate subdirectory.
+or EHK_STATS_ORIGINS for a declared compatible batch union. All seven figure
+entries and pathway_index.grouped_summary accept repeated --database, repeated
+--origin, repeated --analysis-id and --output arguments. Main-scan, pathway and
+cluster/repost plots use the original design as their main scope;
+--history-scope zero keeps auxiliary figures in a separate subdirectory.
 The registered original-figure filename is stats-v3.sqlite; an explicitly named
 database used elsewhere does not change it. Grouped plots additionally require
 EHK_IW_CUTOFF. Missing or obsolete protocols cause a clear error, never a fallback.
+
+Separate statistics databases can be read together without creating or changing
+a database. For the original data, data2/data3 live in
+`E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite` and data1 lives in
+`E:/ResearchData/ehk/original/20261127/data1/stats-v3.sqlite`. Repeat `--database`
+for those two files and `--origin` for `original-data1`, `original-data2` and
+`original-data3`. The shared reader checks the complete selected cohort and
+rejects duplicate source identities. Grouped summary receipts retain all input
+database paths and analysis identities, and their CSVs retain each run's origin.
+Different analysis identities are allowed when the scientific protocol agrees.
+Multiple revisions of one origin/run remain an error; there is no automatic
+latest-revision selection. The primary database contains eight older data2
+records whose origin/run identities recur in the formal revision, so select
+the three intended identities explicitly with repeated `--analysis-id`:
+
+```powershell
+$OriginalRevisions = @(
+  '--analysis-id', 'e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e',
+  '--analysis-id', '877fd174178964f17d50daa03bb075e82405ae38ed09496013cab5769abe9edd',
+  '--analysis-id', 'e32a24899e6bb8f6c098bb1ad4fca71dcb31fde2af34a78fe0e76f390417094f'
+)
+```
+
+These select 36,854 statistics records: data1 12,288, data2 12,279 and data3
+12,287. Reading that selected cohort does not assert complete simulation-design
+coverage. `EHK_ANALYSIS_ID` remains a single-value selector; repeated CLI revision
+arguments take precedence over it.
+
+Alternatively, set `EHK_STATS_DATABASES` to a JSON array of input paths, for
+example in PowerShell:
+
+```powershell
+$env:EHK_STATS_DATABASES = ConvertTo-Json -Compress -InputObject @(
+  'E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite',
+  'E:/ResearchData/ehk/original/20261127/data1/stats-v3.sqlite'
+)
+$env:EHK_STATS_ORIGINS = 'original-data1,original-data2,original-data3'
+```
+
+Explicit `--database` arguments override this environment list. If neither is
+provided, the existing `SIMULATION_STAT_DIR/stats-v3.sqlite` input is used.
+Every source database is opened read-only. Origin selection and scientific
+protocol validation still apply across the combined records; the path list
+does not silently select batches or resolve ambiguous revisions.

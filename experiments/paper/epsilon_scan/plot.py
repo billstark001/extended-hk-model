@@ -1,3 +1,5 @@
+import argparse
+from pathlib import Path
 from typing import Iterable, TypeVar
 
 import numpy as np
@@ -6,14 +8,12 @@ import experiments.paper.scenarios as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.analysis.selection import read_statistics, select_statistics
-from experiments.paper.paths import EPSILON_SCAN_OUTPUT, statistics_database
+from experiments.paper.paths import EPSILON_SCAN_OUTPUT
 
 T = TypeVar("T")
 T1 = TypeVar("T1")
 T2 = TypeVar("T2")
 
-
-stats_db_path = str(statistics_database())
 
 rs_keys = list(cfg.GRADATION_RECOMMENDATIONS)
 tw_keys = list(cfg.REPOST_AXIS)
@@ -52,8 +52,14 @@ def get_random_stats(
     return list(full_data_selector)
 
 
-if __name__ == "__main__":
-    stats_session = read_statistics(stats_db_path, mode="epsilon")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Render the original tolerance scan.")
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
+    parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
+    parser.add_argument("--output", type=Path, default=EPSILON_SCAN_OUTPUT.resolve())
+    args = parser.parse_args(argv)
+    stats_session = read_statistics(args.database, mode="epsilon", origins=args.origin, analysis_id=args.analysis_id)
 
     stats = get_random_stats(stats_session)
 
@@ -86,6 +92,10 @@ if __name__ == "__main__":
     ax2.set_title(r"(b) #community (Leiden)", loc="left")
     ax3.set_title(r"(c) #peaks", loc="left")
 
-    figure_dir = EPSILON_SCAN_OUTPUT.resolve() / "figures"
+    figure_dir = args.output / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
     plt_save_and_close(fig, str(figure_dir / "f_eps_select"))
+
+
+if __name__ == "__main__":
+    main()

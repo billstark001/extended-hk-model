@@ -45,12 +45,14 @@ def test_zero_scope_limits_main_bars_but_keeps_opinion_history_control(tmp_path,
     monkeypatch.setattr(plot_raw, "read_statistics", read)
     monkeypatch.setattr(plot_raw, "plt_save_and_close", save)
     monkeypatch.setattr(plot_raw, "descriptive_iw_cutoff", lambda: pytest.fail("explicit cutoff must take precedence"))
-    plot_raw.main(["--database", "fixture.sqlite", "--origin", "source", "--analysis-id", "fixture",
+    database = tmp_path / "fixture.sqlite"
+    database.touch()
+    plot_raw.main(["--database", str(database), "--origin", "source", "--analysis-id", "fixture",
                    "--output", str(tmp_path), "--cutoff", ".6", "--history-scope", "zero"])
 
     assert len(reads) == len(saved) == 1
-    assert reads[0][0] == (Path("fixture.sqlite"),)
-    assert reads[0][1] == {"mode": "gradation", "origins": ["source"], "analysis_id": "fixture"}
+    assert reads[0][0] == ((database,),)
+    assert reads[0][1] == {"mode": "gradation", "origins": ["source"], "analysis_id": ["fixture"]}
     output = tmp_path / "zero" / "figures"
     assert saved[0][0] == output / "f_grad_index_interpret_raw"
     assert not (tmp_path / "figures").exists()

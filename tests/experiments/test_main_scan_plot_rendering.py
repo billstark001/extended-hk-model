@@ -62,6 +62,9 @@ def test_main_uses_one_read_and_renders_when_consensus_subset_is_empty(tmp_path,
         return [_row()]
 
     monkeypatch.setenv("EHK_MAIN_SCAN_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("SIMULATION_STAT_DIR", str(tmp_path))
+    monkeypatch.delenv("EHK_STATS_DATABASES", raising=False)
+    (tmp_path / "stats-v3.sqlite").touch()
     monkeypatch.setattr(plot, "read_statistics", read)
     saved = []
     rendered_scales = []
@@ -87,7 +90,7 @@ def test_main_uses_one_read_and_renders_when_consensus_subset_is_empty(tmp_path,
     assert summary.count("n=0; no matching finite observations") == 2
     assert summary.strip() == capsys.readouterr().out.strip()
     combined_caption = (tmp_path / "figures" / "f_grad_and_pol_trad_index_caption.txt").read_text(encoding="utf-8")
-    assert "analysis_id: revision-fixture" in combined_caption
+    assert "analysis_ids: revision-fixture" in combined_caption
     assert "origins: raw-fixture" in combined_caption
     assert "source raw-fixture: snapshot n=1; selected history scope n=1" in combined_caption
     assert "history_scope: original-design" in combined_caption
@@ -127,6 +130,7 @@ def test_cli_applies_one_scope_to_heatmaps_summary_and_captions(
 ):
     rows = [_row(value=.2, peaks=1), _row(value=.5, peaks=1, history=2, origin="other-source", active=99),
             _row(value=.8, peaks=1, history=6, origin="other-source", active=999)]
+    rows[1].analysis_id = rows[2].analysis_id = "revision-other"
     reads = []
 
     def read(*args, **kwargs):
@@ -143,13 +147,17 @@ def test_cli_applies_one_scope_to_heatmaps_summary_and_captions(
 
     monkeypatch.setattr(plot, "plt_save_and_close", save)
     database = tmp_path / "stats-v3.sqlite"
-    arguments = ["--database", str(database), "--origin", "raw-fixture", "--origin", "other-source",
+    database.touch()
+    other_database = tmp_path / "data1.sqlite"
+    other_database.touch()
+    arguments = ["--database", str(database), "--database", str(other_database),
+                 "--origin", "raw-fixture", "--origin", "other-source",
                  "--analysis-id", "revision-fixture", "--output", str(tmp_path)]
     if scope == "zero":
         arguments.extend(["--history-scope", scope])
     plot.main(arguments)
-    assert reads == [((database,), {"mode": "gradation", "origins": ("raw-fixture", "other-source"),
-                                   "analysis_id": "revision-fixture"})]
+    assert reads == [(((database, other_database),), {"mode": "gradation", "origins": ("raw-fixture", "other-source"),
+                                   "analysis_id": ["revision-fixture"]})]
     figure_dir = tmp_path / directory / "figures"
     assert saved[str(figure_dir / "f_grad_and_pol_trad_index")][1][0, 0] == pytest.approx(expected_iw)
     assert saved[str(figure_dir / "f_p_active_step")][1][0, 0] == pytest.approx(expected_active)
@@ -157,6 +165,9 @@ def test_cli_applies_one_scope_to_heatmaps_summary_and_captions(
     assert f"p_index_op: n={expected_n}," in summary
     for stem in ("f_grad_and_pol_trad_index", "f_p_active_step"):
         caption = (figure_dir / f"{stem}_caption.txt").read_text(encoding="utf-8")
+        assert "analysis_ids: revision-fixture, revision-other" in caption
+        assert f"statistics_database: {database.resolve()}" in caption
+        assert f"statistics_database: {other_database.resolve()}" in caption
         assert "origins: other-source, raw-fixture" in caption
         assert "source raw-fixture: snapshot n=1; selected history scope n=1" in caption
         assert f"source other-source: snapshot n=2; selected history scope n={expected_n - 1}" in caption

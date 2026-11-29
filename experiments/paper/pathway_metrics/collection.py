@@ -31,6 +31,9 @@ from ehk.metrics.pathway import (
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 from experiments.paper.analysis.records import StatisticsStore
 from experiments.paper.analysis.statistics import source_identity
+from experiments.paper.paths import resolve_statistics_databases
+
+from .primary_sources import PRIMARY_READER_SOURCES, primary_database_paths
 
 NAMESPACE = "ehk-iw-pe-comparison-v1"
 PLAN_NAMESPACE = "ehk-iw-pe-comparison-plans-v1"
@@ -116,8 +119,8 @@ def make_protocol(binary: Path) -> ComparisonProtocol:
     binding = Path(smp_bindings.__file__).resolve().parent
     root = Path(__file__).resolve().parents[3]
     files = [Path(__file__), root / "src/ehk/metrics/pathway.py",
-             root / "experiments/paper/analysis/statistics.py",
-             root / "src/common/storage/documents.py"]
+             root / "experiments/paper/analysis/statistics.py"]
+    files.extend(root / name for name in PRIMARY_READER_SOURCES)
     files.extend(binding / name for name in
                  ("record.py", "probe.py", "domain.py", "model_state.py", "events_db.py", "trajectory.py", "process.py"))
     return ComparisonProtocol(
@@ -141,28 +144,39 @@ def load_selection(path: Path) -> list[RunIdentity]:
     return tasks
 
 
-def load_primary(database: Path, analysis_id: str, tasks: list[RunIdentity]) -> list[PrimaryReference]:
+def load_primary(database, analysis_id: str, tasks: list[RunIdentity]) -> list[PrimaryReference]:
+    selected = {}
+    for path in resolve_statistics_databases(database):
+        with StatisticsStore(path, readonly=True) as store:
+            store.documents.connection.execute("BEGIN")
+            for identity in tasks:
+                row = store.get(identity.name, identity.origin, analysis_id)
+                if row is not None:
+                    if identity in selected:
+                        raise ValueError(f"duplicate source identities in primary statistics selection: {identity}")
+                    selected[identity] = (path.resolve(), row)
     records = []
-    with StatisticsStore(database, readonly=True) as store:
-        for identity in tasks:
-            row = store.get(identity.name, identity.origin, analysis_id)
-            if row is None or not row.complete or row.stale:
-                raise ValueError(f"missing or incomplete primary statistics: {identity}")
-            if (row.mode != "gradation" or row.metric_revision != METRIC_REVISION
-                    or row.protocol is None or row.protocol.metrics != metric_protocol(endpoint_complement=True)
-                    or row.endpoint_complement is not True):
-                raise ValueError(f"primary statistics do not use the adopted completed-index protocol: {identity}")
-            if row.metadata is None or row.source is None or row.step is None:
-                raise ValueError(f"primary statistics lack metadata/source/terminal step: {identity}")
-            if row.pathway_integral is None or not math.isfinite(row.pathway_integral):
-                raise ValueError(f"primary I_w is nonfinite: {identity}")
-            records.append(PrimaryReference(
-                identity, analysis_id, str(database), row.source.fingerprint, row.source.directory,
-                row.metadata, row.metadata_provenance, row.rng_provenance, row.step,
-                row.pathway_integral, True, row.metric_revision,
-                float(row.p_index[-1]), float(row.g_index[-1]), float(row.h_index[-1]),
-                row.last_opinion_peak_count,
-            ))
+    for identity in tasks:
+        path, row = selected.get(identity, (None, None))
+        if row is None or not row.complete or row.stale:
+            raise ValueError(f"missing or incomplete primary statistics: {identity}")
+        if (row.mode != "gradation" or row.metric_revision != METRIC_REVISION
+                or row.protocol is None or row.protocol.metrics != metric_protocol(endpoint_complement=True)
+                or row.endpoint_complement is not True):
+            raise ValueError(f"primary statistics do not use the adopted completed-index protocol: {identity}")
+        if row.metadata is None or row.source is None or row.step is None:
+            raise ValueError(f"primary statistics lack metadata/source/terminal step: {identity}")
+        if row.pathway_integral is None or not math.isfinite(row.pathway_integral):
+            raise ValueError(f"primary I_w is nonfinite: {identity}")
+        records.append(PrimaryReference(
+            identity, analysis_id, str(path), row.source.fingerprint, row.source.directory,
+            row.metadata, row.metadata_provenance, row.rng_provenance, row.step,
+            row.pathway_integral, True, row.metric_revision,
+            float(row.p_index[-1]), float(row.g_index[-1]), float(row.h_index[-1]),
+            row.last_opinion_peak_count,
+        ))
+    if any(row.protocol != next(iter(selected.values()))[1].protocol for _, row in selected.values()):
+        raise ValueError("incompatible recorded analysis protocols in primary statistics selection")
     return records
 
 
@@ -270,13 +284,14 @@ def measure(reference: PrimaryReference, protocol: ComparisonProtocol, protocol_
 
 
 def analyze(database, analysis_id, selection, output_db, probe, *, workers=2, limit=None):
-    database, selection, output_db, probe = (Path(path).resolve() for path in (database, selection, output_db, probe))
-    if database == output_db:
+    databases = resolve_statistics_databases(database)
+    selection, output_db, probe = (Path(path).resolve() for path in (selection, output_db, probe))
+    if output_db in {path.resolve() for path in databases}:
         raise ValueError("comparison output must be separate from the read-only primary database")
     if workers < 1 or (limit is not None and limit < 1):
         raise ValueError("workers and limit must be positive")
     tasks = load_selection(selection)
-    references = load_primary(database, analysis_id, tasks)
+    references = load_primary(databases, analysis_id, tasks)
     protocol = make_protocol(probe)
     protocol_id = fingerprint(protocol)
     plan_id = fingerprint((analysis_id, tasks, protocol_id))
@@ -284,7 +299,7 @@ def analyze(database, analysis_id, selection, output_db, probe, *, workers=2, li
     completed = failed = cached = 0
     with DocumentStore(output_db) as store:
         store.put(PLAN_NAMESPACE, plan_id, {
-            "schema": 1, "primary_database": str(database), "analysis_id": analysis_id,
+            "schema": 2, "primary_databases": primary_database_paths(databases), "analysis_id": analysis_id,
             "selection": str(selection), "selection_sha256": sha(selection), "tasks": tasks,
             "protocol_id": protocol_id, "protocol": protocol,
         })
@@ -322,7 +337,7 @@ def analyze(database, analysis_id, selection, output_db, probe, *, workers=2, li
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, required=True, help="Existing primary statistics, opened read-only")
+    parser.add_argument("--database", type=Path, action="append", help="Existing primary statistics, opened read-only; repeat for multiple files")
     parser.add_argument("--analysis-id", required=True)
     parser.add_argument("--selection", type=Path, required=True)
     parser.add_argument("--output-db", type=Path, required=True)

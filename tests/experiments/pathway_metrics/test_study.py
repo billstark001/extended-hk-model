@@ -27,6 +27,8 @@ def prepared(tmp_path, monkeypatch):
     probe = tmp_path / "probe.exe"
     probe.write_bytes(b"fixed probe identity; never executed")
     primary = tmp_path / "primary.sqlite"
+    with DocumentStore(primary):
+        pass
     identity = core.RunIdentity("batch", "one")
     reference = core.PrimaryReference(
         identity, "analysis", str(primary), core.source_identity(raw).fingerprint,
@@ -39,8 +41,45 @@ def prepared(tmp_path, monkeypatch):
     selection.write_text(json.dumps({"schema": 1, "tasks": [{"origin": "batch", "name": "one"}]}))
     directory, database = tmp_path / "study", tmp_path / "comparison.sqlite"
     study.prepare(directory, primary, "analysis", selection, database, probe, expected_runs=1)
-    return SimpleNamespace(directory=directory, database=database, reference=reference,
+    return SimpleNamespace(directory=directory, database=database, primary=primary, selection=selection, reference=reference,
                            current=current, raw=raw, probe=probe)
+
+
+def test_prepared_study_freezes_every_primary_database_and_passes_them_to_collection(prepared, monkeypatch):
+    additional = prepared.directory.parent / "additional.sqlite"
+    with DocumentStore(additional):
+        pass
+    directory = prepared.directory.parent / "multi-study"
+    study.prepare(directory, [prepared.primary, additional], "analysis", prepared.selection,
+                  prepared.database, prepared.probe, expected_runs=1)
+    manifest = study.load_manifest(directory)
+    expected = (str(prepared.primary.resolve()), str(additional.resolve()))
+    assert manifest.primary_databases == expected
+    assert json.loads((directory / "study.json").read_text())["primary_databases"] == list(expected)
+    calls = []
+    monkeypatch.setattr(core, "analyze", lambda *args, **kwargs: calls.append(args))
+    study.collect(directory, resume=True)
+    assert calls[0][0] == expected
+
+
+def test_comparison_output_cannot_overlap_any_primary_database(prepared):
+    additional = prepared.directory.parent / "additional.sqlite"
+    with DocumentStore(additional):
+        pass
+    with pytest.raises(ValueError, match="separate from primary"):
+        study.prepare(prepared.directory.parent / "overlap", [prepared.primary, additional],
+                      "analysis", prepared.selection, additional, prepared.probe, expected_runs=1)
+
+
+def test_old_single_database_manifest_schema_is_explicitly_rejected(prepared):
+    path = prepared.directory / "study.json"
+    value = json.loads(path.read_text())
+    value["schema"] = 1
+    value["primary_database"] = value.pop("primary_databases")[0]
+    value["manifest_sha256"] = fingerprint({key: item for key, item in value.items() if key != "manifest_sha256"})
+    atomic_json(path, value)
+    with pytest.raises(ValueError, match="unsupported comparison study schema"):
+        study.load_manifest(prepared.directory)
 
 
 def commit_receipt(prepared, *, protocol_id=None, reference=None):

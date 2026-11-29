@@ -6,6 +6,13 @@ copies have been removed. These commands read existing SQLite results and do
 not start simulations or P/E measurement. Explicit output directories prevent
 exports from being written beside experiment source files.
 
+Primary statistics inputs may be supplied with repeated `--database PATH`, or
+with `EHK_STATS_DATABASES` set to a JSON array when that option is omitted. Each
+source is opened read-only, and provenance lists all source paths. These audits
+retain their stated formal analysis and data2/data3 scopes when additional files
+are supplied. `--pilot-database`, `--legacy-database`, and a derived report's
+`export --database` continue to identify one distinct file each.
+
 Run in PowerShell from the model repository:
 
 ```powershell

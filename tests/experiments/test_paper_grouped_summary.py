@@ -2,7 +2,9 @@
 
 import numpy as np
 import json
+import hashlib
 from dataclasses import replace
+import pandas as pd
 import pytest
 
 from experiments.paper.analysis.records import ScenarioStatistics
@@ -28,9 +30,62 @@ def test_combined_source_receipt_distinguishes_available_and_selected_counts(tmp
                      analysis_id="fixture", history_scope="zero")
     assert result["runs"] == 1
     receipt = json.loads((tmp_path / "groups/grouped_summary_receipt.json").read_text())
-    assert receipt["schema"] == 2
+    assert receipt["schema"] == 3
+    assert receipt["databases"] == [str(database.resolve())]
+    assert receipt["analysis_ids"] == ["fixture"]
     assert receipt["origins"] == {"raw-a": 1, "raw-b": 1}
     assert receipt["selected_origins"] == {"raw-b": 1}
+
+
+@pytest.mark.parametrize("use_environment", [False, True])
+def test_separate_database_summary_receipt_records_all_inputs_and_origins(tmp_path, monkeypatch, use_environment):
+    from experiments.paper.analysis.models import AnalysisProtocol
+    from experiments.paper.analysis.records import StatisticsStore
+    from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
+    from experiments.paper.pathway_index.grouped_summary import analyze
+
+    databases = [tmp_path / "primary.sqlite", tmp_path / "data1.sqlite"]
+    for database, origin, value in zip(databases, ("original-data2", "original-data1"), (20, 10)):
+        with StatisticsStore(database) as store:
+            store.put(ScenarioStatistics(
+                name="s_grad_same_name", origin=origin, recsys_type="OpinionM9",
+                post_retain_count=0, pathway_integral=.8, repost_rate=0,
+                triads=value, event_count=value, complete=True,
+                metric_revision=METRIC_REVISION, endpoint_complement=True),
+                mode="gradation", analysis_id=f"fixture-{origin}", protocol=AnalysisProtocol(metrics=metric_protocol()))
+            if origin == "original-data2":
+                store.put(ScenarioStatistics(
+                    name="s_grad_same_name", origin=origin, recsys_type="OpinionM9",
+                    post_retain_count=0, pathway_integral=.8, repost_rate=0,
+                    triads=999, event_count=999, complete=True,
+                    metric_revision=METRIC_REVISION, endpoint_complement=True),
+                    mode="gradation", analysis_id="obsolete-fixture", protocol=AnalysisProtocol(metrics=metric_protocol()))
+    before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in databases]
+    if use_environment:
+        monkeypatch.setenv("EHK_STATS_DATABASES", json.dumps([str(path) for path in databases]))
+        from experiments.paper.pathway_index import grouped_summary
+        reader = grouped_summary.read_statistics
+
+        def read_then_change_environment(database, **options):
+            rows = reader(database, **options)
+            monkeypatch.setenv("EHK_STATS_DATABASES", json.dumps([str(tmp_path / "different-input.sqlite")]))
+            return rows
+
+        monkeypatch.setattr(grouped_summary, "read_statistics", read_then_change_environment)
+    result = analyze(None if use_environment else databases, tmp_path / "summary", cutoff=.6,
+                     origins=("original-data1", "original-data2"),
+                     analysis_id=["fixture-original-data1", "fixture-original-data2"])
+    assert result["runs"] == 2
+    receipt = json.loads((tmp_path / "summary/grouped_summary_receipt.json").read_text())
+    assert receipt["databases"] == [str(path.resolve()) for path in databases]
+    assert receipt["schema"] == 3
+    assert receipt["analysis_ids"] == ["fixture-original-data1", "fixture-original-data2"]
+    assert receipt["origins"] == {"original-data1": 1, "original-data2": 1}
+    data = pd.read_csv(tmp_path / "summary/grouped_run_metrics.csv")
+    assert set(data.origin) == {"original-data1", "original-data2"}
+    assert set(data.analysis_id) == {"fixture-original-data1", "fixture-original-data2"}
+    assert data.rewiring_events.mean() == 15
+    assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in databases] == before
 
 
 def test_zero_scope_percentages_use_reference_means():

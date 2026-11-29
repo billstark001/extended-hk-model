@@ -54,7 +54,7 @@ class RelocationEvidence:
 class StudyManifest:
     schema: int
     study_id: str
-    primary_database: str
+    primary_databases: tuple[str, ...]
     analysis_id: str
     comparison_database: str
     selection_file: str
@@ -77,9 +77,9 @@ def load_manifest(directory) -> StudyManifest:
     expected = value.get("manifest_sha256")
     if fingerprint({key: item for key, item in value.items() if key != "manifest_sha256"}) != expected:
         raise ValueError("frozen study manifest content/hash mismatch")
-    manifest = parse_dataclass(StudyManifest, value)
-    if manifest.schema != 1:
+    if value.get("schema") != 2:
         raise ValueError("unsupported comparison study schema")
+    manifest = parse_dataclass(StudyManifest, value)
     if manifest.migration is not None:
         certificate = directory / manifest.migration.source_manifest_file
         if (certificate.resolve().parent != directory
@@ -114,7 +114,7 @@ def validate_binding(manifest: StudyManifest, *, verify_sources=False):
             raise ValueError("collector relocation does not reconstruct the actual original protocol")
         allowed_protocols.add(evidence.source_protocol_id)
     identities = [task.identity for task in manifest.tasks]
-    references = core.load_primary(Path(manifest.primary_database), manifest.analysis_id, identities)
+    references = core.load_primary(manifest.primary_databases, manifest.analysis_id, identities)
     if len(references) != len(manifest.tasks):
         raise ValueError("primary selection coverage changed")
     for task, reference in zip(manifest.tasks, references, strict=True):
@@ -192,9 +192,11 @@ def status(directory, *, verify_sources=False):
 
 
 def prepare(directory, database, analysis_id, selection, comparison_database, probe, *, expected_runs=512):
-    directory, database, selection, comparison_database, probe = (
-        Path(path).resolve() for path in (directory, database, selection, comparison_database, probe))
-    if database == comparison_database:
+    databases = core.resolve_statistics_databases(database)
+    primary_paths = core.primary_database_paths(databases)
+    directory, selection, comparison_database, probe = (
+        Path(path).resolve() for path in (directory, selection, comparison_database, probe))
+    if comparison_database in {path.resolve() for path in databases}:
         raise ValueError("comparison results must be separate from primary statistics")
     selected = json.loads(selection.read_text(encoding="utf-8"))
     identities = core.load_selection(selection)
@@ -203,14 +205,14 @@ def prepare(directory, database, analysis_id, selection, comparison_database, pr
     manifest_path = directory / "study.json"
     if manifest_path.exists():
         existing = load_manifest(directory)
-        if (existing.primary_database != str(database) or existing.analysis_id != analysis_id
+        if (existing.primary_databases != primary_paths or existing.analysis_id != analysis_id
                 or existing.comparison_database != str(comparison_database)
                 or existing.protocol.probe_binary != str(probe)
                 or identities != [task.identity for task in existing.tasks]
                 or fingerprint(selected) != fingerprint(json.loads((directory / existing.selection_file).read_text(encoding="utf-8")))):
             raise ValueError("prepared study inputs changed; use a new study directory")
         return status(directory, verify_sources=True)
-    references = core.load_primary(database, analysis_id, identities)
+    references = core.load_primary(databases, analysis_id, identities)
     protocol = core.make_protocol(probe)
     protocol_id = fingerprint(protocol)
     tasks = []
@@ -228,7 +230,7 @@ def prepare(directory, database, analysis_id, selection, comparison_database, pr
                                  reference.terminal_step, expected_points, steps))
     selection_path = directory / "selection.json"
     freeze_manifest(selection_path, selected)
-    design = {"schema": 1, "primary_database": str(database), "analysis_id": analysis_id,
+    design = {"schema": 2, "primary_databases": primary_paths, "analysis_id": analysis_id,
               "comparison_database": str(comparison_database), "selection_file": "selection.json",
               "selection_sha256": sha(selection_path), "selection_source": str(selection),
               "selection_source_sha256": sha(selection), "protocol_id": protocol_id, "protocol": protocol,
@@ -280,7 +282,7 @@ def migrate(source_directory, directory):
     protocol_id = fingerprint(current)
     old_path, new_path, digest = _authenticate_relocation(previous.protocol, current)
     identities = [task.identity for task in previous.tasks]
-    references = core.load_primary(Path(previous.primary_database), previous.analysis_id, identities)
+    references = core.load_primary(previous.primary_databases, previous.analysis_id, identities)
     if len(references) != len(previous.tasks):
         raise ValueError("primary selection coverage changed")
     for task, reference in zip(previous.tasks, references, strict=True):
@@ -311,7 +313,7 @@ def migrate(source_directory, directory):
     )
     frozen_selection = directory / "selection.json"
     freeze_manifest(frozen_selection, json.loads((source_directory / previous.selection_file).read_text(encoding="utf-8")))
-    design = {"schema": 1, "primary_database": previous.primary_database, "analysis_id": previous.analysis_id,
+    design = {"schema": 2, "primary_databases": previous.primary_databases, "analysis_id": previous.analysis_id,
               "comparison_database": previous.comparison_database, "selection_file": "selection.json",
               "selection_sha256": sha(frozen_selection), "selection_source": str(source_directory / previous.selection_file),
               "selection_source_sha256": sha(source_directory / previous.selection_file),
@@ -402,7 +404,7 @@ def collect(directory, *, resume=False, plan_only=False, workers=4, limit=None, 
                     execution_id = fingerprint(execution)
                     selection_path = directory / "runtime/executions" / execution_id[:20] / "selection.json"
                     freeze_manifest(selection_path, execution)
-                core.analyze(manifest.primary_database, manifest.analysis_id, selection_path,
+                core.analyze(manifest.primary_databases, manifest.analysis_id, selection_path,
                              manifest.comparison_database, manifest.protocol.probe_binary, workers=workers, limit=limit)
             result = status(directory)
             if batch_selection is not None:
@@ -426,7 +428,7 @@ def main():
     migrate_parser.add_argument("--study", type=Path, required=True)
     prepare_parser = commands.add_parser("prepare", help="Freeze inputs and adopt authentic existing receipts; no measurement")
     prepare_parser.add_argument("--study", type=Path, required=True)
-    prepare_parser.add_argument("--database", type=Path, required=True)
+    prepare_parser.add_argument("--database", type=Path, action="append", help="Read-only primary statistics; repeat for multiple files")
     prepare_parser.add_argument("--analysis-id", required=True)
     prepare_parser.add_argument("--selection", type=Path, required=True)
     prepare_parser.add_argument("--comparison-database", type=Path, required=True)

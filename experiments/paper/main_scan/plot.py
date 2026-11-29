@@ -14,7 +14,7 @@ import experiments.paper.scenarios as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from experiments.paper.analysis.records import ScenarioStatistics
 from experiments.paper.analysis.selection import read_statistics, select_statistics
-from experiments.paper.paths import MAIN_SCAN_OUTPUT, statistics_database
+from experiments.paper.paths import MAIN_SCAN_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, history_in_scope
 
 
@@ -61,18 +61,20 @@ class CaptionGroup:
 
 @dataclass(frozen=True, slots=True)
 class HeatmapCaption:
-    analysis_id: str
+    analysis_ids: tuple[str, ...]
     origin_counts: tuple[tuple[str, int], ...]
     available_completed: int
     history_scope: str
     scope_origin_counts: tuple[tuple[str, int], ...]
     history_counts: tuple[tuple[str, int, int], ...]
     groups: tuple[CaptionGroup, ...]
+    databases: tuple[Path, ...]
 
     def write(self, path: Path):
         lines = [
             "Original-scan heatmaps from the selected completed trajectories.",
-            f"analysis_id: {self.analysis_id}",
+            "analysis_ids: " + ", ".join(self.analysis_ids),
+            *[f"statistics_database: {database}" for database in self.databases],
             "origins: " + ", ".join(origin for origin, _ in self.origin_counts),
             f"Available completed trajectories in the selected snapshot: n={self.available_completed}.",
             *[f"source {origin}: snapshot n={count}; selected history scope n={dict(self.scope_origin_counts).get(origin, 0)}."
@@ -172,7 +174,7 @@ def create_heatmap_evaluator_retweet(
 
 def write_heatmap_caption(
     path: Path, session: Sequence[ScenarioStatistics], metrics: Sequence[HeatmapMetric], *, by_retweet=False,
-    history_scope: str = "original-design",
+    history_scope: str = "original-design", databases: tuple[Path, ...] = (),
 ):
     if not session:
         raise ValueError("cannot caption an empty statistics snapshot")
@@ -196,10 +198,10 @@ def write_heatmap_caption(
     scope_origins = Counter(row.origin for row in scoped)
     histories = Counter((row.recsys_type, row.post_retain_count) for row in scoped)
     HeatmapCaption(
-        session[0].analysis_id, tuple(sorted(origins.items())), len(session), history_scope,
+        tuple(sorted({row.analysis_id for row in session})), tuple(sorted(origins.items())), len(session), history_scope,
         tuple(sorted(scope_origins.items())),
         tuple((policy, history, count) for (policy, history), count in sorted(histories.items())),
-        tuple(groups),
+        tuple(groups), databases,
     ).write(path)
 
 
@@ -301,16 +303,17 @@ def _format_summary(label: str, values: Iterable[float]) -> str:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Source origin; repeat to explicitly pool sources.")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--output", type=Path, default=MAIN_SCAN_OUTPUT.resolve(),
                         help="Output root; figures use figures/, or zero/figures/ for the auxiliary scope.")
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design",
                         help="Original design by default; zero restricts both algorithms to k=0.")
     args = parser.parse_args(argv)
+    databases = resolve_statistics_databases(args.database)
     setup_paper_params()
-    session = read_statistics(args.database, mode="gradation", origins=tuple(args.origin) if args.origin else None,
+    session = read_statistics(databases, mode="gradation", origins=tuple(args.origin) if args.origin else None,
                               analysis_id=args.analysis_id)
     output = args.output / "zero" if args.history_scope == "zero" else args.output
     figure_dir = output / "figures"
@@ -333,7 +336,7 @@ def main(argv=None):
     plt_save_and_close(plot_combined_heatmaps(session, metrics, with_std=False, history_scope=args.history_scope),
                        str(figure_dir / "f_grad_and_pol_trad_index"))
     write_heatmap_caption(figure_dir / "f_grad_and_pol_trad_index_caption.txt", session, metrics,
-                          history_scope=args.history_scope)
+                          history_scope=args.history_scope, databases=databases)
 
     summaries = []
     for strategy, label in (("OpinionM9", "p_index_op"), ("StructureM9", "p_index_st")):
@@ -347,7 +350,7 @@ def main(argv=None):
     plt_save_and_close(plot_heatmap_by_retweet(session, active_metric, history_scope=args.history_scope),
                        str(figure_dir / "f_p_active_step"))
     write_heatmap_caption(figure_dir / "f_p_active_step_caption.txt", session, [active_metric], by_retweet=True,
-                          history_scope=args.history_scope)
+                          history_scope=args.history_scope, databases=databases)
 
 
 if __name__ == "__main__":

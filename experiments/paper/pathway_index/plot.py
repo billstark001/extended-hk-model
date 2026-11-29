@@ -7,7 +7,7 @@ from pathlib import Path
 
 from common.plotting import plt_save_and_close
 from experiments.paper.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import PATHWAY_OUTPUT, statistics_database
+from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.bar_plot import (
     figure5_summary_details, render_figure5, write_figure5_caption,
 )
@@ -34,16 +34,17 @@ k_labels_retweet = ["!R", "R"]
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--output", type=Path,
                         help="Output root; figures/ for the main scope, zero/figures/ for zero scope")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--origin", action="append", dest="origins",
                         help="Explicit source to include; repeat to select multiple sources")
     parser.add_argument("--cutoff", type=float, help="Descriptive I_w split; otherwise require EHK_IW_CUTOFF")
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design")
     args = parser.parse_args(argv)
-    records = read_statistics(args.database, mode="gradation", analysis_id=args.analysis_id,
+    databases = resolve_statistics_databases(args.database)
+    records = read_statistics(databases, mode="gradation", analysis_id=args.analysis_id,
                               origins=tuple(args.origins) if args.origins else None)
     cutoff = descriptive_iw_cutoff() if args.cutoff is None else args.cutoff
     data, summary, contrasts = summarize(records, cutoff, history_scope=args.history_scope)
@@ -57,8 +58,9 @@ def main(argv=None):
     plt_save_and_close(figure, str(stem))
     summary.to_csv(stem.with_name(stem.name + "_summary.csv"), index=False)
     contrasts.to_csv(stem.with_name(stem.name + "_contrasts.csv"), index=False)
-    write_figure5_caption(stem, records, data, summary, cutoff, history_scope=args.history_scope)
-    details = [f"Available runs: {len(records)}; selected runs: {len(data)}; "
+    write_figure5_caption(stem, records, data, summary, cutoff, history_scope=args.history_scope, databases=databases)
+    details = [*[f"statistics_database: {path}" for path in databases],
+               f"Available runs: {len(records)}; selected runs: {len(data)}; "
                f"history scope: {args.history_scope}; descriptive I_w cutoff: {cutoff:g}; counts=low/high"]
     stem.with_name(stem.name + "_data.txt").write_text(
         "\n".join(details + figure5_summary_details(summary)) + "\n", encoding="utf-8")

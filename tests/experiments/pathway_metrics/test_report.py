@@ -61,7 +61,7 @@ def freeze_study(tmp_path, *, completed=8):
     selection = dict(schema=1, design=design, tasks=identities)
     selection_path = study_dir / "selection.json"
     selection_path.write_text(json.dumps(selection), encoding="utf-8")
-    study = dict(schema=1, study_id="fixture-study", primary_database="not-read", comparison_database=str(source), analysis_id="adopted-primary",
+    study = dict(schema=2, study_id="fixture-study", primary_databases=["not-read"], comparison_database=str(source), analysis_id="adopted-primary",
                  selection_file="selection.json", selection_sha256=sha(selection_path),
                  selection_source=str(selection_path), selection_source_sha256=sha(selection_path),
                  protocol_id=protocol_id, protocol=protocol, plan_id="fixture-plan", tasks=tasks,

@@ -9,7 +9,7 @@ import pandas as pd
 
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from experiments.paper.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import PATHWAY_OUTPUT, statistics_database
+from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
 from experiments.paper.pathway_index.bar_plot import figure5_axis_limits, plot_grouped_bars, summarize_bar, write_bar_caption
 from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, _metrics, history_in_scope
 
@@ -65,14 +65,15 @@ k_labels_2 = ["k=0, !R", "k=2", "k=6", "k=0, R", "k=2", "k=6"]
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=statistics_database())
+    parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
-    parser.add_argument("--analysis-id")
+    parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
     parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve())
     parser.add_argument("--cutoff", type=float)
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design")
     args = parser.parse_args(argv)
-    session = read_statistics(args.database, mode="gradation", origins=args.origin, analysis_id=args.analysis_id)
+    databases = resolve_statistics_databases(args.database)
+    session = read_statistics(databases, mode="gradation", origins=args.origin, analysis_id=args.analysis_id)
     cutoff = descriptive_iw_cutoff() if args.cutoff is None else args.cutoff
     scoped = [row for row in session if history_in_scope(row.recsys_type, row.post_retain_count, args.history_scope)]
     # The fifth panel is a history control, including when the other panels use zero.
@@ -149,7 +150,8 @@ def main(argv=None):
     figure_dir = output / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
     plt_save_and_close(fig, str(figure_dir / "f_grad_index_interpret_raw"))
-    details = [f"Panels a-d history scope: {args.history_scope}; selected n={len(scoped)}. "
+    details = [*[f"statistics_database: {path}" for path in databases],
+               f"Panels a-d history scope: {args.history_scope}; selected n={len(scoped)}. "
                "StructureM9 kh=0; OpinionM9 kh=0" + (",2,6." if args.history_scope == "original-design" else "."),
                "Panel e always shows separate OpinionM9 kh=0/2/6 history controls from the available sources.",
                "Each run has weight one; pooled conditions follow observed counts. Comparisons are design-set means, not paired effects.",
