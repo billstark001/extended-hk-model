@@ -1,7 +1,9 @@
 # Bounded validation on saved data
 
-2026-11-29. No new simulation was generated. Full acquisition of the 576-slot
-study was not launched; its final-configuration smoke measured one record.
+2026-11-29. No new simulation was generated. During the initial implementation
+validation, full acquisition of the 576-slot study was not launched; its
+final-configuration smoke measured one record. Later user-run collection and
+recovery are recorded separately below.
 
 The `smoke` design authenticated and measured all 24 selected data2 records:
 six fixed points, both policies, p=0/.5, original repeat sim0. Source observations
@@ -44,7 +46,8 @@ long tail. No source index or Go code was modified.
 The final formal configuration was separately exercised on one authenticated
 record in `E:/ResearchData/ehk/original/20261129/bridge-six-point-v2`, including
 the explicit frozen-unavailable control. Its strong source/payload verification
-passed. Current formal status is **1 measured, 574 missing, 1 unavailable**;
+passed. At that validation checkpoint the formal status was
+**1 measured, 574 missing, 1 unavailable**;
 the excluded slot is described in the README. This repeat of a smoke source
 does not increase the number of independent source records.
 
@@ -98,7 +101,8 @@ default study is `E:/ResearchData/ehk/original/20261129/bridge-six-point-v3`, ID
 It freezes the resolved data2 run root, database, analysis ID, origin and
 namespace, authenticating 575 of the same 576 fixed slots. The same one missing
 primary reference remains explicitly failed preparation; no bridge collection
-was started for v3. The v2 manifest and its one measurement remain unchanged.
+was started for v3. The v2 manifest and its initial measurement were preserved
+during that source-selection follow-up.
 
 ## Shared progress and ETA follow-up
 
@@ -125,3 +129,40 @@ skips**, including the pilot-freeze idempotency case rerun separately after
 source files were quiescent. Mypy passed for 21 bridge, shared progress and
 lifted operational source files. All runtime validation used temporary fake
 records or existing native bridge collections; no full acquisition was run.
+
+## User-run full collection and aggregation recovery
+
+The user subsequently completed the v2 native collection: **575 complete,
+1 unavailable primary reference, 0 unresolved**. The first full analysis completed
+all 576 per-run grids in 20m19s, then failed in aggregate group 2611. Two RMST
+values separated by two floating-point ULPs had type-7 quartiles that all rounded
+to the unobserved midpoint; the zero-width fence contained no data. The fix
+preserves the quartiles and uses the nearest bracketing observations only for
+an empty fence. Normal fences and actual zero-IQR outliers are unchanged.
+
+The running process was allowed to exit before source edits. Its unpublished
+database and manifest were preserved. Using `--reuse-statistics`, recovery
+validated the complete unique grids, frozen source/window snapshot, supported
+producer and unchanged numeric dependencies, then copied a read-only snapshot.
+No per-simulation estimator or native acquisition was called. Recovery completed
+in **270.25 seconds**, with 575 measured records and the same one unavailable
+slot. The recovered directory is
+`E:/ResearchData/ehk/original/20261129/bridge-six-point-v2/analysis-recovered-20261129`.
+Its receipt explicitly records the unpublished source and original SHA256
+identities; the failed source database and manifest still match those hashes.
+It contains 1,105,920 run metrics, 31,976 window rows, 4,777,424 survival points,
+252,288 box summaries, 276,480 O/P contrasts and 92,160 coverage rows.
+
+ETA no longer requires every remaining group to have its own sample. After four
+successful timings, unknown/evicted groups borrow labelled parent/global priors;
+unsupported active tails use labelled age-based heuristics. True cold starts
+and the domain-facing strict unknown API remain explicit. The actual recovered
+15,363-unit aggregation reported numeric ETA with two prior-imputed index costs
+after their original sample left the timing window. A deterministic 576-task
+regression covers the late unavailable group at slot 413.
+
+Final related checks: **164 model tests passed, 2 Windows symlink skips;
+25 paper API tests passed; mypy passed for 19 source files**. Recovery fixtures
+also compare all six CSV files byte-for-byte with normal analysis while
+forbidding per-run re-estimation. Reader/row-table cleanup preserves the original
+interruption without swallowing genuine SQLite errors.

@@ -37,6 +37,14 @@ BOX_FIELDS = ("policy", "channel", "scope", "window_kind", "horizon", "tau", "we
 PRIMARY_METRICS = ("mean_count", "loss_intensity", "regeneration_intensity", "rmst")
 ANALYSIS_SCHEMA = 2
 TABLES = ("run_metrics", "run_windows", "survival_curves", "box_summaries", "opinion_post", "coverage")
+# Bump this when per-run selection, status semantics or numerical generation
+# changes. Reporting, storage resource fixes and aggregate boxes do not change it.
+RAW_STATISTICS_VERSION = 1
+LEGACY_RAW_PRODUCERS = {"46b98fe65acaa14a7070403e8240f800c813b574bfdb4e93ec3fd99b9b42396f"}
+RAW_DEPENDENCIES = ("src/common/survival.py", "src/ehk/bridges/episodes.py",
+                    "src/ehk/bridges/statistics.py", "src/ehk/bridges/types.py",
+                    "src/ehk/micro/bridge_collection.py", "experiments/paper/bridge_dynamics/study.py")
+METRIC_DIMENSIONS = ("channel", "scope", "window_kind", "horizon", "tau", "weighting", "entry_class", "metric")
 
 
 def _analysis_sources() -> dict[str, str]:
@@ -352,12 +360,219 @@ def _coverage(rows):
             for key, block in groups.items()]
 
 
-def analyze(study_directory, output_directory, *, preliminary=False, allow_unavailable=False):
+def _validate_metric_run(rows, task, state, channels, horizons, taus, scopes):
+    """Check the declared per-run grid without rerunning any numerical estimator."""
+    expected = {tuple(row.get(field) for field in METRIC_DIMENSIONS)
+                for row in _empty_rows(task, state, channels, horizons, taus, scopes=scopes)}
+    observed = set()
+    group_keys = set()
+    identity = _identity(task)
+    unavailable = {"no_core_pair", "unavailable_channel_side"}
+    missing_fields = ("value", "lower", "upper", "start", "end", "observed_native_rounds", "epoch",
+                      "group_ids", "side", "termination_reason", "unknown_holder_rounds", "n_episodes",
+                      "n_holders", "n_events", "n_censored", "n_left_censored", "support")
+    for row in rows:
+        key = tuple(row.get(field) for field in METRIC_DIMENSIONS)
+        if key not in expected or key in observed:
+            raise ValueError("reused run metrics contain extra or duplicate grid rows: " + task["id"])
+        observed.add(key)
+        group_keys.add(tuple(row.get(field) for field in (*BOX_FIELDS, "p")))
+        if any(row.get(field) != value for field, value in identity.items()):
+            raise ValueError("reused run metric identity differs from the frozen task: " + task["id"])
+        side_u = row["scope"] in ("side0", "side1") and row["channel"] == "U"
+        collection_status, status = row.get("collection_status"), row.get("status")
+        if state != "complete":
+            allowed_status = "unavailable_channel_side" if side_u else state
+            if collection_status != state or status != allowed_status:
+                raise ValueError("reused unavailable status differs from fresh authentication: " + task["id"])
+        elif collection_status not in ("complete", "no_core_pair"):
+            raise ValueError("reused completed run has an invalid collection status: " + task["id"])
+        elif side_u and status != "unavailable_channel_side":
+            raise ValueError("reused U side must retain its unsupported status: " + task["id"])
+        elif collection_status == "no_core_pair" and status not in unavailable:
+            raise ValueError("reused no-domain run has a numerical status: " + task["id"])
+        if (status == "unavailable_channel_side" and not side_u
+                or status == "no_core_pair" and collection_status != "no_core_pair"):
+            raise ValueError("reused unavailability status disagrees with its domain/channel: " + task["id"])
+        if state != "complete" or status in unavailable:
+            if any(row.get(field) is not None for field in missing_fields):
+                raise ValueError("reused unavailable statistics must remain NA: " + task["id"])
+            continue
+        allowed = ({"estimated", "no_episodes", "insufficient_followup"} if row["metric"] == "rmst"
+                   else {"estimated", "unknown_exposure", "no_exposure", "zero_risk"})
+        if status not in allowed:
+            raise ValueError("reused statistics have an unknown numerical status: " + task["id"])
+        value = row.get("value")
+        if (status == "estimated" and (not _finite(value) or value < 0)
+                or status != "estimated" and value is not None):
+            raise ValueError("reused value disagrees with its estimated/NA status: " + task["id"])
+        expected_side = int(row["scope"][-1]) if row["scope"] in ("side0", "side1") else None
+        if row.get("side") != expected_side:
+            raise ValueError("reused statistics have an inconsistent directional scope: " + task["id"])
+        if (row["metric"] == "rmst" and value is not None and value > row["tau"]
+                and not math.isclose(value, row["tau"], rel_tol=1e-12, abs_tol=1e-12)):
+            raise ValueError("reused RMST exceeds its restriction horizon: " + task["id"])
+    if observed != expected:
+        raise ValueError("reused run metrics have an incomplete grid: " + task["id"])
+    return group_keys
+
+
+def _validate_reused_auxiliary(store, selected):
+    required = {
+        "run_windows": ("channel", "scope", "window_kind", "horizon", "start", "end", "epoch",
+                        "observed_native_rounds", "active_holder_rounds", "unknown_holder_rounds"),
+        "survival_curves": ("channel", "scope", "window_kind", "horizon", "weighting", "entry_class",
+                            "time", "risk_weight", "event_weight", "censor_weight", "survival"),
+        "opinion_post": ("scope", "window_kind", "horizon", "tau", "weighting", "entry_class", "metric",
+                         "opinion_value", "post_value", "opinion_status", "post_status"),
+    }
+    present = {row[0] for row in store.connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    with _phase("reuse-auxiliary", list(required)) as meter:
+        for name, fields in required.items():
+            with _unit(meter, name):
+                if name not in present:
+                    raise ValueError("reused statistics omit an auxiliary table: " + name)
+                # Empty requested products have only their primary-key column.
+                if not store.count(name):
+                    continue
+                if not set((*IDENTITY_FIELDS, *fields)).issubset(store.columns(name)):
+                    raise ValueError("reused auxiliary table has an incompatible schema: " + name)
+                identifiers = {row[0] for row in store.connection.execute(f'SELECT DISTINCT id FROM "{name}"')}
+                if not identifiers.issubset(selected):
+                    raise ValueError("reused auxiliary table contains an unknown task: " + name)
+
+
+def _quiescent_source(source):
+    for suffix in ("-wal", "-journal"):
+        sidecar = source / ("analysis.sqlite" + suffix)
+        if sidecar.exists() and sidecar.stat().st_size:
+            raise ValueError("reused statistics require a quiescent SQLite source without a live journal")
+
+
+def _validate_reuse(source, binding, states, channels, horizons, taus, scopes):
+    """Adopt explicitly local, hash-identified raw statistics, never an unsigned receipt."""
+    _quiescent_source(source)
+    filenames = ("analysis_manifest.json", "analysis.sqlite")
+    hashes = {}
+    with _phase("reuse-source-hash", filenames) as meter:
+        for name in filenames:
+            with _unit(meter, name):
+                hashes[name] = sha(source / name)
+    original = json.loads((source / "analysis_manifest.json").read_text(encoding="utf-8"))
+    if original.get("schema") != ANALYSIS_SCHEMA or original.get("storage") != "sqlite-row-tables":
+        raise ValueError("reused statistics require derived row-table schema 2")
+    fields = ("study_sha256", "study_id", "source_snapshot", "horizons", "taus", "channels", "analysis_scopes",
+              "preliminary", "allow_unavailable")
+    if any(fingerprint(original.get(field)) != fingerprint(binding.get(field)) for field in fields):
+        raise ValueError("reused statistics differ from the freshly authenticated study/window snapshot")
+    producer = original.get("source_sha256", {}).get("experiments/paper/bridge_dynamics/analysis.py")
+    version = original.get("raw_statistics_version")
+    if version is None:
+        if producer not in LEGACY_RAW_PRODUCERS:
+            raise ValueError("reused statistics have an unrecognized legacy raw producer")
+    elif type(version) is not int or version != RAW_STATISTICS_VERSION:
+        raise ValueError("reused statistics use an incompatible raw-statistics contract")
+    if not isinstance(producer, str) or len(producer) != 64 or any(character not in "0123456789abcdef" for character in producer):
+        raise ValueError("reused statistics have no inspectable producer identity")
+    old_sources, new_sources = original.get("source_sha256", {}), binding["source_sha256"]
+    if any(not isinstance(old_sources.get(name), str) or old_sources[name] != new_sources.get(name)
+           for name in RAW_DEPENDENCIES):
+        raise ValueError("reused numerical generator dependencies differ from the current raw-statistics contract")
+    receipt_path = source / "analysis_receipt.json"
+    receipt_status = "absent_unpublished_local"
+    if receipt_path.exists():
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        read_analysis_binding(source, receipt)
+        if receipt.get("status") != "passed" or receipt.get("files", {}).get("analysis.sqlite") != hashes["analysis.sqlite"]:
+            raise ValueError("reused statistics differ from their published receipt")
+        receipt_status = "passed_receipt_authenticated"
+    group_keys: set[tuple[Any, ...]] = set()
+    planned = {task["id"]: (task, state) for task, state in states}
+    seen = set()
+    with RowTables(source / "analysis.sqlite", readonly=True, schema_version=ANALYSIS_SCHEMA) as store:
+        required = set((*IDENTITY_FIELDS, *METRIC_DIMENSIONS, "collection_status", "status", "value", "lower", "upper",
+                        "start", "end", "epoch", "group_ids", "side", "observed_native_rounds", "unknown_holder_rounds"))
+        if not required.issubset(store.columns("run_metrics")):
+            raise ValueError("reused run metrics have an incompatible schema")
+        with _phase("reuse-validation", list(planned)) as meter:
+            for identifier, selected in groupby(store.rows("run_metrics", order_by=("id",)), key=lambda row: row["id"]):
+                if identifier not in planned:
+                    raise ValueError("reused run metrics contain an unknown task")
+                with _unit(meter, identifier):
+                    task, state = planned[identifier]
+                    group_keys.update(_validate_metric_run(selected, task, state, channels, horizons, taus, scopes))
+                    seen.add(identifier)
+            if seen != planned.keys():
+                raise ValueError("reused run metrics omit selected tasks")
+        _validate_reused_auxiliary(store, set(planned))
+    provenance = dict(source_directory=str(source), manifest_sha256=hashes["analysis_manifest.json"],
+                      sqlite_sha256=hashes["analysis.sqlite"], raw_producer_sha256=producer,
+                      raw_statistics_version=RAW_STATISTICS_VERSION, legacy_producer=version is None,
+                      source_receipt=receipt_status, source_software=original.get("software"),
+                      validation="fresh study/snapshot and numerical dependencies; complete unique per-run metric grid; auxiliary schemas/task IDs; quiescent source hashes before/after backup",
+                      other_changed_sources=sorted(name for name in old_sources.keys() | new_sources.keys()
+                                                   if name not in RAW_DEPENDENCIES and old_sources.get(name) != new_sources.get(name)),
+                      numerical_dependencies={name: old_sources[name] for name in RAW_DEPENDENCIES})
+    return provenance, group_keys
+
+
+def _finish_analysis(output, tasks, group_keys):
+    """One aggregate/export/hash tail for measured and explicitly reused statistics."""
+    grouping = (*BOX_FIELDS, "p")
+    with RowTables(output / "analysis.sqlite", schema_version=ANALYSIS_SCHEMA) as derived:
+        for name in ("box_summaries", "coverage"):
+            derived.reset(name)
+        group_ids = [f"group:{index+1}" for index in range(len(group_keys))]
+        index_ids = ["index:grouping", "index:run_metrics", "index:box_summaries"]
+        aggregate_ids = [index_ids[0], *group_ids, *index_ids[1:]]
+        aggregate_groups = {identifier: "index" if identifier.startswith("index:") else "group"
+                            for identifier in aggregate_ids}
+        with _phase("aggregate", aggregate_ids, groups=aggregate_groups) as meter:
+            with _unit(meter, index_ids[0]):
+                derived.index("run_metrics", grouping)
+            source_rows = derived.rows("run_metrics", order_by=grouping)
+            processed = 0
+            for index, (_, selected) in enumerate(groupby(source_rows, key=lambda row: tuple(row.get(key) for key in grouping))):
+                with _unit(meter, group_ids[index]):
+                    block = list(selected)
+                    derived.append("box_summaries", summarize_boxes(block, tasks))
+                    derived.append("coverage", _coverage(block))
+                    processed += 1
+            if processed != len(group_keys):
+                raise ValueError("aggregate group coverage differs from the written run grid")
+            for name in ("run_metrics", "box_summaries"):
+                with _unit(meter, "index:" + name):
+                    derived.index(name, ("scope", "window_kind", "horizon", "metric", "tau", "weighting", "entry_class"))
+                    if name == "box_summaries":
+                        derived.commit()
+        table_rows = {}
+        with _phase("export", TABLES) as meter:
+            for name in TABLES:
+                with _unit(meter, name):
+                    table_rows[name] = derived.count(name)
+                    derived.export_csv(name, output / f"{name}.csv")
+    hashed_files = [output / "analysis_manifest.json", *sorted(path for path in output.iterdir() if path.suffix in (".csv", ".sqlite"))]
+    hashes = {}
+    with _phase("hash", [path.name for path in hashed_files]) as meter:
+        for path in hashed_files:
+            with _unit(meter, path.name):
+                hashes[path.name] = sha(path)
+    return table_rows, hashes
+
+
+def analyze(study_directory, output_directory, *, preliminary=False, allow_unavailable=False,
+            reuse_statistics: Path | None = None):
     """Export a frozen collection snapshot; incomplete designs need an explicit flag."""
     from ehk.bridges import Reader
     from .study import validate_native_collection
 
     study, output = Path(study_directory).resolve(), Path(output_directory).resolve()
+    source = Path(reuse_statistics).resolve() if reuse_statistics is not None else None
+    source_paths = path_variants(reuse_statistics) if reuse_statistics is not None else ()
+    if source is not None:
+        reject_output_overlap(output_directory, source_paths)
+        if output.exists():
+            raise ValueError("statistics reuse requires a new output directory")
     if any(parent.is_relative_to(candidate) for parent in path_variants(study_directory)
            for candidate in path_variants(output_directory)):
         raise ValueError("analysis output must not equal or contain its study")
@@ -405,73 +620,54 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
                    source_snapshot=snapshots, horizons=horizons, taus=taus, channels=channels, analysis_scopes=scopes,
                    preliminary=bool(preliminary), allow_unavailable=bool(allow_unavailable),
                    study_profile=manifest.get("profile"), source_cap=protocol.get("max_step"),
+                   raw_statistics_version=RAW_STATISTICS_VERSION,
                    source_sha256=_analysis_sources(),
                    protected_inputs=protected,
                    software=dict(python=platform.python_version(), numpy=np.__version__,
                                  sqlite=sqlite3.sqlite_version))
-    output.mkdir(parents=True, exist_ok=True)
-    freeze_manifest(output / "analysis_manifest.json", binding)
     grouping = (*BOX_FIELDS, "p")
     group_keys: set[tuple[Any, ...]] = set()
-    statistic_groups = {task["id"]: ("measured", task["p"], task["policy"]) if state == "complete"
-                        else ("unavailable", state) for task, state in states}
-    with RowTables(output / "analysis.sqlite", schema_version=ANALYSIS_SCHEMA) as derived:
-        for name in TABLES:
-            derived.reset(name)
-        with _phase("statistics", identifiers, groups=statistic_groups) as meter:
-            for task, state in states:
-                with _unit(meter, task["id"]):
-                    if state != "complete":
-                        run_rows = _empty_rows(task, state, channels, horizons, taus, scopes=scopes)
-                        run_curves, run_exposures = [], []
-                    else:
-                        with Reader(_directory(study, task)) as store:
-                            validate_native_collection(store, manifest, task, study=study)
-                            run_rows, run_curves, run_exposures = _measure_task(store, task, horizons, taus, channels, scopes)
-                    derived.append("run_metrics", run_rows)
-                    derived.append("run_windows", run_exposures)
-                    derived.append("survival_curves", run_curves)
-                    derived.append("opinion_post", opinion_post_contrasts(run_rows))
-                    group_keys.update(tuple(row.get(key) for key in grouping) for row in run_rows)
-                    derived.commit()
-                    del run_rows, run_curves, run_exposures
-        # A group contains at most one record per selected simulation, rather
-        # than the millions of records across all windows/channels/entry clocks.
-        group_ids = [f"group:{index+1}" for index in range(len(group_keys))]
-        index_ids = ["index:grouping", "index:run_metrics", "index:box_summaries"]
-        aggregate_ids = [index_ids[0], *group_ids, *index_ids[1:]]
-        aggregate_groups = {identifier: "index" if identifier.startswith("index:") else "group"
-                            for identifier in aggregate_ids}
-        with _phase("aggregate", aggregate_ids, groups=aggregate_groups) as meter:
-            with _unit(meter, index_ids[0]):
-                derived.index("run_metrics", grouping)
-            source_rows = derived.rows("run_metrics", order_by=grouping)
-            processed = 0
-            for index, (_, selected) in enumerate(groupby(source_rows, key=lambda row: tuple(row.get(key) for key in grouping))):
-                with _unit(meter, group_ids[index]):
-                    block = list(selected)
-                    derived.append("box_summaries", summarize_boxes(block, tasks))
-                    derived.append("coverage", _coverage(block))
-                    processed += 1
-            if processed != len(group_keys):
-                raise ValueError("aggregate group coverage differs from the written run grid")
-            for name in ("run_metrics", "box_summaries"):
-                with _unit(meter, "index:" + name):
-                    derived.index(name, ("scope", "window_kind", "horizon", "metric", "tau", "weighting", "entry_class"))
-                    if name == "box_summaries":
-                        derived.commit()
-        table_rows = {}
-        with _phase("export", TABLES) as meter:
+    provenance = None
+    if source is not None:
+        provenance, group_keys = _validate_reuse(source, binding, states, channels, horizons, taus, scopes)
+        binding["reused_statistics"] = provenance
+        protected.extend(dict(path=str(path), kind="directory", reason="reused_statistics_source")
+                         for path in source_paths)
+    output.mkdir(parents=True, exist_ok=True)
+    freeze_manifest(output / "analysis_manifest.json", binding)
+    if source is not None:
+        assert provenance is not None
+        with _phase("reuse-copy", ["analysis.sqlite"]) as meter, _unit(meter, "analysis.sqlite"):
+            with RowTables(source / "analysis.sqlite", readonly=True, schema_version=ANALYSIS_SCHEMA) as original:
+                original.backup(output / "analysis.sqlite")
+            _quiescent_source(source)
+            if (sha(source / "analysis_manifest.json") != provenance["manifest_sha256"]
+                    or sha(source / "analysis.sqlite") != provenance["sqlite_sha256"]):
+                raise ValueError("reused statistics source changed during validation or backup")
+    else:
+        statistic_groups = {task["id"]: ("measured", task["p"], task["policy"]) if state == "complete"
+                            else ("unavailable", state) for task, state in states}
+        with RowTables(output / "analysis.sqlite", schema_version=ANALYSIS_SCHEMA) as derived:
             for name in TABLES:
-                with _unit(meter, name):
-                    table_rows[name] = derived.count(name)
-                    derived.export_csv(name, output / f"{name}.csv")
-    hashed_files = [output / "analysis_manifest.json", *sorted(path for path in output.iterdir() if path.suffix in (".csv", ".sqlite"))]
-    hashes = {}
-    with _phase("hash", [path.name for path in hashed_files]) as meter:
-        for path in hashed_files:
-            with _unit(meter, path.name):
-                hashes[path.name] = sha(path)
+                derived.reset(name)
+            with _phase("statistics", identifiers, groups=statistic_groups) as meter:
+                for task, state in states:
+                    with _unit(meter, task["id"]):
+                        if state != "complete":
+                            run_rows = _empty_rows(task, state, channels, horizons, taus, scopes=scopes)
+                            run_curves, run_exposures = [], []
+                        else:
+                            with Reader(_directory(study, task)) as store:
+                                validate_native_collection(store, manifest, task, study=study)
+                                run_rows, run_curves, run_exposures = _measure_task(store, task, horizons, taus, channels, scopes)
+                        derived.append("run_metrics", run_rows)
+                        derived.append("run_windows", run_exposures)
+                        derived.append("survival_curves", run_curves)
+                        derived.append("opinion_post", opinion_post_contrasts(run_rows))
+                        group_keys.update(tuple(row.get(key) for key in grouping) for row in run_rows)
+                        derived.commit()
+                        del run_rows, run_curves, run_exposures
+    table_rows, hashes = _finish_analysis(output, tasks, group_keys)
     receipt = dict(schema=ANALYSIS_SCHEMA, storage="sqlite-row-tables", status="passed", study_id=manifest["study_id"], preliminary=bool(preliminary),
                    allow_unavailable=bool(allow_unavailable), study_profile=manifest.get("profile"),
                    source_cap=protocol.get("max_step"), measured_runs=measured, unavailable_runs=unavailable,
@@ -479,6 +675,7 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
                    unresolved_runs=len(tasks)-measured-unavailable,
                    selected_runs=len(tasks), collection_states=dict(counts), table_rows=table_rows,
                    source_binding_sha256=hashes.pop("analysis_manifest.json"), files=hashes,
+                   statistics_reused=source is not None, reused_statistics=provenance,
                    semantics="d/e known reference-domain exposure; f censored RMST, holder-weighted within run; equal cell mixtures; missing is not zero",
                    source_simulations_read=False, new_simulations=False)
     atomic_json(output / "analysis_receipt.json", receipt)

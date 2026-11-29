@@ -24,7 +24,7 @@ observed through at most native step 512. A smoke is integration evidence,
 not the completed formal experiment. Equal repeat IDs do not certify paired
 initial conditions or random streams.
 
-## Prepared data2 study on this machine
+## Existing data2 collection on this machine
 
 `E:/ResearchData/ehk/original/20261129/bridge-six-point-v3` is prepared with the
 configurable-source entry point. It explicitly freezes `dataset=data2` and the
@@ -35,26 +35,29 @@ primary reference: `data2/s_grad_sim4_rw4_dc4_rt2_op0`
 primary database has no completed certification for it. It is not replaced by
 another repeat or batch, and no I_w or bridge result is invented.
 
-The earlier `bridge-six-point-v2` has one measured record and one recorded
-exclusion. It remains an immutable validation dataset; this source-selection
-revision requires a new frozen study rather than rewriting its code identity.
-The new v3 study has no bridge measurements yet. To start acquisition explicitly:
+The user subsequently completed `bridge-six-point-v2`: **575 native measurements
+and one recorded exclusion**. Its manifest and collections remain usable for
+offline statistics; they do not need reacquisition under v3. Its initial full
+analysis completed all 576 per-run grids, then failed during box aggregation.
+The reusable per-run tables remain in `bridge-six-point-v2/analysis`.
+The v3 study remains a metadata-only alternative for a new acquisition.
+
+To recover aggregation from complete per-run statistics, use a new output:
 
 ```powershell
 Set-Location 'D:/Research/extended-hk-model'
 $BridgePython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
-$BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v3'
-& $BridgePython -m experiments.paper.bridge_dynamics collect `
-  --study $BridgeStudy --workers 4 --resume --skip-unavailable
-if ($LASTEXITCODE -ne 0) { throw 'Collection failed; inspect the error before analysis' }
+$BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v2'
+$BridgeAnalysis = "$BridgeStudy/analysis-reused-new"
 & $BridgePython -m experiments.paper.bridge_dynamics analyze `
-  --study $BridgeStudy --output "$BridgeStudy/analysis" --allow-unavailable
+  --study $BridgeStudy --output $BridgeAnalysis --allow-unavailable `
+  --reuse-statistics "$BridgeStudy/analysis"
 if ($LASTEXITCODE -ne 0) { throw 'Analysis failed or measurable records remain missing' }
 & $BridgePython -m experiments.paper.bridge_dynamics plot `
-  --analysis "$BridgeStudy/analysis" --output "$BridgeStudy/figures"
+  --analysis $BridgeAnalysis --output "$BridgeStudy/figures"
 ```
 
-`--skip-unavailable` acknowledges only immutable preparation failures and starts
+For collection, `--skip-unavailable` acknowledges only immutable preparation failures and starts
 no native measurement for them. `--allow-unavailable` accepts only the matching
 recorded exclusion in the analysis. Neither option suppresses newly missing
 records, changed inputs, runtime errors or mismatched evidence. Figures and
@@ -149,9 +152,11 @@ prints a heartbeat every 10 seconds during long units and throttles intervening
 updates. Estimates are pending or rough when there are too few comparable
 completed units; they are not estimates of the remaining whole workflow.
 Measured simulations and missing/unavailable records have separate cost groups.
-Writing an NA record is completed analysis work. An existing native completion
-does not constitute a cached statistical result: analysis recomputes its derived
-tables. CLI stdout remains the final JSON receipt, so it can be redirected or
+Writing an NA record is completed analysis work. By default, an existing native
+completion does not constitute a cached statistical result: analysis recomputes
+its derived tables. Explicit `--reuse-statistics` instead imports validated,
+complete per-run tables and recomputes their aggregation and exports.
+CLI stdout remains the final JSON receipt, so it can be redirected or
 parsed independently of progress messages. These phases read the saved native
 collections and do not start new collection or source simulations.
 
@@ -159,11 +164,15 @@ Collection and analysis use the same shared ETA implementation. It learns
 successful service times, excluding cache/failure/deferred latency; combines
 recent and bounded historical means; uses declared cost groups when available;
 and requires at least three consistent cycles before forecasting recurring
-fast/slow phases. Remaining jobs are assigned to worker slots, so a final long
-job is not divided by idle workers. An active job beyond the supported timing
-tail keeps ETA pending. Batch starts that include unknown queue wait use a
-separate, explicitly rough throughput estimate. These heuristics cannot predict
-an unseen slow class before comparable timings exist.
+fast/slow phases. After four successful timing samples, an unseen or evicted
+group borrows the nearest supported tuple parent or global prior and explicitly
+reports imputed costs. Remaining jobs are assigned to worker slots, so a final
+long job is not divided by idle workers. Active jobs first borrow comparable
+empirical tails; beyond all timing support, a labelled age-based heuristic keeps
+a positive, updating estimate. These are rough operational estimates, not
+confidence bounds. Genuine cold starts remain pending. Batch starts with unknown
+queue wait use a separate rough throughput estimate. An unseen slow class can
+still take longer than its borrowed prior predicts.
 
 For a bounded integration run, substitute `--profile smoke` and a **new** study
 directory. Full-result analysis refuses incomplete coverage unless
@@ -233,6 +242,15 @@ outputs are preserved under `retired_attempts/`; a completed native output can
 be authenticated and adopted after an interrupted Python publication.
 Source data are read-only, and output aliases or source/output overlap are
 rejected before writing.
+
+`--reuse-statistics <analysis-directory>` preserves the source directory and
+requires a disjoint output. It verifies the frozen study, native-completion
+snapshot, numeric producer compatibility and complete unique per-run grids,
+then copies a read-only SQLite snapshot and records its manifest/database
+hashes. Incomplete grids or changed inputs are rejected. Unpublished local
+tables from the supported earlier producer are identified explicitly as
+recovery input, rather than presented as an already authenticated final export.
+This avoids repeating per-simulation calculations after an aggregation failure.
 
 `analyze` streams per-run metrics and coverage, O/P contrasts, censoring and
 survival curves, per-cell boxes, equal-cell mixtures and an analysis SQLite

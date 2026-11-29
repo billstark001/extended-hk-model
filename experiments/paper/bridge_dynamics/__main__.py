@@ -45,6 +45,7 @@ def main(argv=None) -> int:
     analyze_parser.add_argument('--output', type=Path, required=True)
     analyze_parser.add_argument('--preliminary', action='store_true')
     analyze_parser.add_argument('--allow-unavailable', action='store_true', help='Allow only acknowledged frozen source exclusions; other missing runs remain errors')
+    analyze_parser.add_argument('--reuse-statistics', type=Path, help='Validate and copy complete per-run statistics from an existing analysis into a new output; skip per-run estimation')
     plot_parser = commands.add_parser('plot', help='Render authenticated portable analysis tables only')
     plot_parser.add_argument('--analysis', type=Path, required=True)
     plot_parser.add_argument('--output', type=Path, required=True)
@@ -67,7 +68,8 @@ def main(argv=None) -> int:
         result = status(args.study, verify_source=args.verify_sources, verify_payloads=args.verify_payloads)
     elif args.action == 'analyze':
         from .analysis import analyze
-        result = analyze(args.study, args.output, preliminary=args.preliminary, allow_unavailable=args.allow_unavailable)
+        result = analyze(args.study, args.output, preliminary=args.preliminary, allow_unavailable=args.allow_unavailable,
+                         reuse_statistics=args.reuse_statistics)
     else:
         from .figures import render
         result = render(args.analysis, args.output)
