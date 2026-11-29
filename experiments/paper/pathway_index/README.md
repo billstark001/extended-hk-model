@@ -188,3 +188,19 @@ error ranges and the moving-band grid:
 ```powershell
 & $FigurePython -m pytest tests/experiments/test_paper_document_figures.py tests/experiments/test_paper_grouped_summary.py tests/experiments/test_pathway_bar_plots.py tests/experiments/test_main_scan_plot_rendering.py tests/experiments/test_pathway_trajectory_bounds.py tests/experiments/test_iw_endpoint_exports.py tests/experiments/test_mechanism_scope.py tests/experiments/test_pathway_raw_scope.py tests/experiments/pathway_metrics -q
 ```
+
+## Primary statistics cleanup on 2026-11-29
+
+The verification hash above describes the pre-cleanup input. Eight duplicate
+early-validation records under analysis `14deaf1d…` were removed; all 24,566
+formal documents under `e499b1ab…`, including their keys, bodies and timestamps,
+were retained exactly. The current database SHA256 is
+`955d741f19931c4bf6b2fb9447fafb590d2c5f073527f1beb2e29a3be7f08491`.
+Historical receipts retain their original hashes as dated evidence.
+
+The local [cleanup audit](E:/ResearchData/ehk/original/20261127/primary/retirements/20261129-duplicate-analysis-14deaf1d/cleanup.json)
+records the old-to-formal key mappings, both body hashes and compact provenance
+deltas sufficient to reconstruct the retired documents without a database copy.
+The adjacent [validation receipt](E:/ResearchData/ehk/original/20261127/primary/retirements/20261129-duplicate-analysis-14deaf1d/validation.json)
+records unchanged bridge references and identical pre/post-cleanup scientific
+CSV exports. New analysis and figure receipts use the new database hash.
