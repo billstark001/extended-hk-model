@@ -1,0 +1,301 @@
+"""Render an additional six-panel Figure 4 without replacing the original.
+
+The lower row reserves line plots for the planned six-point bridge study.
+``--preview`` draws an explicitly incomplete layout without reading a database.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import csv
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import PercentFormatter
+import numpy as np
+
+from common.plotting import setup_paper_params
+from experiments.paper.analysis.selection import read_statistics
+from experiments.paper.mechanism_cases.plot_cluster_and_repost import _moving_curve, fit_uncertainty_limits
+from experiments.paper.paths import MECHANISM_OUTPUT, resolve_statistics_databases
+from experiments.paper.pathway_index.grouped_summary import history_in_scope
+
+
+POLICIES = ("StructureM9", "OpinionM9")
+GROUPS = (("PbS", False), ("PbS", True), ("SbP", False), ("SbP", True))
+PEAK_COLORS = ("tab:blue", "tab:orange", "tab:green")
+REPOST_COLORS = ("tab:blue", "tab:orange")
+ACTIVITY_COLORS = ("tab:blue", "tab:cyan", "tab:red", "tab:orange")
+STEM = "f_cluster_and_retweet_revised"
+
+
+def select_cohort(records):
+    """Pool the original design's complete history support, keeping run weights."""
+    rows = [row for row in records if row.name.startswith("s_grad")
+            and row.recsys_type in POLICIES
+            and history_in_scope(row.recsys_type, row.post_retain_count, "original-design")
+            and row.pathway_integral is not None and math.isfinite(row.pathway_integral)]
+    if not rows:
+        raise ValueError("no finite gradation trajectories in the original history design")
+    for row in rows:
+        if row.repost_rate is None or not math.isfinite(row.repost_rate) or row.repost_rate < 0:
+            raise ValueError(f"invalid repost rate: {row.origin}/{row.name}")
+    return rows
+
+
+def terminal_counts(rows, cutoff):
+    """Count runs in terminal 1/2/3+ peak categories, never sum peak labels."""
+    output = []
+    for pathway, repost in GROUPS:
+        for policy in POLICIES:
+            subset = [row for row in rows if row.recsys_type == policy
+                      and (row.pathway_integral < cutoff) == (pathway == "PbS")
+                      and (row.repost_rate > 0) == repost]
+            observed = [row for row in subset if row.last_opinion_peak_count is not None]
+            for row in observed:
+                peak = row.last_opinion_peak_count
+                if not math.isfinite(peak) or peak < 1 or int(peak) != peak:
+                    raise ValueError(f"invalid terminal peak count: {row.origin}/{row.name}")
+            counts = Counter(min(int(row.last_opinion_peak_count), 3) for row in observed)
+            output.append(dict(pathway=pathway, repost=repost, policy=policy,
+                               n_selected=len(subset), n_observed=len(observed),
+                               **{f"peaks_{k}": counts[k] for k in (1, 2, 3)},
+                               **{f"share_peaks_{k}": counts[k]/len(observed) if observed else None
+                                  for k in (1, 2, 3)}))
+    return output
+
+
+def window_cohort(rows):
+    output = []
+    for row in rows:
+        if row.opinion_diff_seg_mean is None or row.opinion_diff_seg_std is None:
+            continue
+        mean = np.asarray(row.opinion_diff_seg_mean, dtype=float)
+        spread = np.asarray(row.opinion_diff_seg_std, dtype=float)
+        if (mean.shape != (5,) or spread.shape != (5,) or not np.isfinite(mean).all()
+                or not np.isfinite(spread).all() or np.any(spread < 0) or np.any(mean < 0)):
+            raise ValueError(f"invalid five-window opinion statistics: {row.origin}/{row.name}")
+        output.append(row)
+    if not output:
+        raise ValueError("no valid five-window opinion statistics")
+    return output
+
+
+def merged_windows(rows, cutoff=.6):
+    """Keep pathway/repost groups, sum late displacements and run-mean SDs.
+
+    Saved marginal SDs do not identify the covariance between late windows,
+    so they cannot supply the SD of their sum.
+    """
+    output = []
+    for pathway, repost in GROUPS:
+        subset = [row for row in rows if (row.repost_rate > 0) == repost
+                  and (row.pathway_integral < cutoff) == (pathway == "PbS")]
+        values = np.array([[row.opinion_diff_seg_mean[0], row.opinion_diff_seg_mean[1],
+                            sum(float(value) for value in row.opinion_diff_seg_mean[2:])]
+                           for row in subset], dtype=float)
+        for index, interval in enumerate(("0-0.2", "0.2-0.4", "0.4-1.0")):
+            output.append(dict(pathway=pathway, repost=repost, interval=interval, n=len(subset),
+                mean=float(values[:, index].mean()) if len(subset) else None,
+                between_run_sd=float(values[:, index].std(ddof=0)) if len(subset) else None))
+    return output
+
+
+def pending(ax, text, *, yscale_unknown=True):
+    ax.text(.5, .55, "Data pending", ha="center", va="center", transform=ax.transAxes,
+            color="0.4", fontsize=12)
+    ax.text(.5, .40, text, ha="center", va="center", transform=ax.transAxes,
+            color="0.4", fontsize=9, linespacing=1.5)
+    if yscale_unknown:
+        ax.set_yticks([])
+
+
+def render_revised(records=None, cutoff=.6, *, sample_label=None):
+    if not math.isfinite(cutoff):
+        raise ValueError("cutoff must be finite")
+    rows = select_cohort(records) if records is not None else None
+    peaks = terminal_counts(rows, cutoff) if rows is not None else []
+    windows = window_cohort(rows) if rows is not None else None
+    activity = merged_windows(windows, cutoff) if windows is not None else []
+    setup_paper_params()
+    fig, axes = plt.subplots(2, 3, figsize=(13.8, 7.5), layout="constrained")
+    fig.set_constrained_layout_pads(w_pad=.07, h_pad=.10, wspace=.06, hspace=.13)
+    if sample_label:
+        fig.suptitle(sample_label, fontsize=10, color=".35")
+    a, b, c, d, e, f = axes.flat
+
+    a.set_title("(a) Terminal opinion peaks", loc="left", pad=28)
+    a.set_ylabel("Terminal peak composition")
+    a.set_xticks(range(4), ["PbS, !R", "PbS, R", "SbP, !R", "SbP, R"])
+    a.set_xlim(-.55, 3.55)
+    a.set_xlabel("Left: structure   Right: opinion")
+    a.legend(handles=[Patch(facecolor=color, label=label) for color, label in
+             zip(PEAK_COLORS, ("1 peak", "2 peaks", r"$\geq 3$ peaks"))],
+             loc="lower left", bbox_to_anchor=(0, 1.005), ncol=3, fontsize=9,
+             handlelength=1, columnspacing=.8, framealpha=1.)
+    a.set_ylim(0, 1)
+    a.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+    if rows is None:
+        a.set_ylim(0, 1)
+        for x in range(4):
+            for offset in (-.18, .18):
+                a.add_patch(plt.Rectangle((x+offset-.15, .02), .30, .23,
+                                         facecolor="none", edgecolor=".8", linestyle=":"))
+        pending(a, r"Full statistics required"+"\n"+r"$I_w < 0.6$: PbS; $I_w \geq 0.6$: SbP".replace("0.6", f"{cutoff:g}"))
+    else:
+        for group_index in range(4):
+            for policy_index in range(2):
+                record = peaks[2*group_index+policy_index]
+                x = group_index + (-.18 if policy_index == 0 else .18)
+                if record["n_observed"] == 0:
+                    a.text(x, 0, "NA", ha="center", va="bottom", fontsize=8)
+                    continue
+                bottom = 0
+                for category, color in zip((1, 2, 3), PEAK_COLORS):
+                    value = record[f"share_peaks_{category}"]
+                    a.bar(x, value, .30, bottom=bottom, color=color, edgecolor="white", linewidth=.5)
+                    bottom += value
+
+    b.set_title("(b) Mean opinion change", loc="left", pad=28)
+    b.set_ylabel("Mean cumulative opinion change")
+    b.set_xlabel(r"Normalized time interval $t_n$")
+    b.set_xticks(range(3), ["0-0.2", "0.2-0.4", "0.4-1.0"])
+    b.set_xlim(-.5, 2.5)
+    if rows is None:
+        pending(b, "PbS / SbP shown separately\nLast three windows summed")
+        handles = [Patch(facecolor=color, edgecolor="black", alpha=.5,
+                         label=pathway+(", R" if repost else ", !R"))
+                   for (pathway, repost), color in zip(GROUPS, ACTIVITY_COLORS)]
+        b.legend(handles=handles, loc="upper right", ncol=2, fontsize=9)
+    else:
+        for index, ((pathway, repost), color) in enumerate(zip(GROUPS, ACTIVITY_COLORS)):
+            group = [item for item in activity if item["repost"] == repost and item["pathway"] == pathway]
+            if group[0]["n"] == 0:
+                continue
+            mean = np.array([item["mean"] for item in group])
+            spread = np.array([item["between_run_sd"] for item in group])
+            b.bar(np.arange(3)+(index-1.5)*.17, mean, .17, yerr=spread,
+                  color=color, edgecolor="black", alpha=.5, capsize=4,
+                  label=pathway+(", R" if repost else ", !R"))
+        b.legend(loc="upper right", ncol=2, fontsize=9)
+    b.set_ylim(0, .5)
+
+    c.set_title(r"(c) Mean op. diff. ($t_n \in [0.2,0.4)$)", loc="left", pad=28)
+    c.set_xlabel(r"$I_w$")
+    if windows is None:
+        pending(c, "Original panel (f)\nRetained from the source PDF")
+    else:
+        density = [row.pathway_integral for row in rows if row.last_opinion_peak_count is not None]
+        if not density:
+            raise ValueError("no terminal opinion-peak observations")
+        lo, hi = min(density)-.1, max(density)+.1
+        means, spreads = [], []
+        for repost, color, label in zip((False, True), REPOST_COLORS, ("!R", "R")):
+            x, mean, spread = _moving_curve(windows, repost, lo, hi)
+            c.plot(x, mean, color=color, label=label)
+            c.fill_between(x, mean-spread, mean+spread, color=color, alpha=.1)
+            means.extend(mean)
+            spreads.extend(spread)
+        fit_uncertainty_limits(c, means, spreads)
+        c.legend()
+
+    specifications = (
+        (d, "(d) Mean bridge count", "Time-averaged bridge holders", "Mean count: A / W"),
+        (e, "(e) Loss and regeneration", "Events / 1,000 at-risk holder-rounds", "Loss: 1,000 L / A\nRegeneration: 1,000 R / I"),
+        (f, "(f) Continuous qualification", r"RMST$_{16}$ (native rounds)", "Continuous active episodes\nRestricted mean through 16 rounds"),
+    )
+    for ax, title, ylabel, note in specifications:
+        ax.set_title(title, loc="left")
+        ax.set_xlabel(r"Repost probability $p$")
+        ax.set_ylabel(ylabel)
+        ax.set_xticks([0, .1, .25, .5], ["0", "0.1", "0.25", "0.5"])
+        ax.set_xlim(-.025, .525)
+        ax.set_ylim(0, 1)
+        pending(ax, "Line plots; policies pooled\n"+note)
+    f.set_ylim(0, 16)
+    f.set_yticks([0, 8, 16])
+    d.legend(handles=[Line2D([], [], color=color, marker=marker, label=label) for color, marker, label in
+             (("tab:blue", "o", "O"), ("tab:orange", "s", "P"), ("tab:green", "^", "U"))],
+             ncol=3, loc="lower center", fontsize=9)
+    for ax in axes.flat:
+        ax.grid(True, alpha=.3)
+        ax.set_axisbelow(True)
+    return fig, dict(rows=rows, peaks=peaks, windows=windows, activity=activity)
+
+
+def write_csv(path, records):
+    if not records:
+        return
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(records[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(records)
+
+
+def sha(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024*1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", type=Path, action="append")
+    parser.add_argument("--origin", action="append", dest="origins")
+    parser.add_argument("--analysis-id", action="append")
+    parser.add_argument("--cutoff", type=float, default=.6)
+    parser.add_argument("--sample-label", help="Sample-scope label printed above the figure")
+    parser.add_argument("--output", type=Path, help="Directory for the additional PDF/PNG and source tables")
+    parser.add_argument("--preview", action="store_true", help="Explicitly draw missing-data panels; read no statistics")
+    args = parser.parse_args(argv)
+    if args.preview and (args.database or args.origins or args.analysis_id):
+        parser.error("--preview cannot be combined with statistics selections")
+    databases = () if args.preview else resolve_statistics_databases(args.database)
+    records = None if args.preview else read_statistics(databases, mode="gradation", analysis_id=args.analysis_id,
+                                   origins=tuple(args.origins) if args.origins else None)
+    fig, data = render_revised(records, args.cutoff, sample_label=args.sample_label)
+    output = args.output if args.output is not None else MECHANISM_OUTPUT.resolve()/"figures/revised"
+    output.mkdir(parents=True, exist_ok=True)
+    stem = output/STEM
+    fig.canvas.draw()
+    # Coordinates allow an external PDF compositor to transplant original (f)
+    # as vector graphics when only the historical figure is available locally.
+    box = fig.axes[2].get_position()
+    receipt = dict(preview=args.preview, cutoff=args.cutoff, sample_label=args.sample_label,
+        databases=[str(path) for path in databases],
+        database_sha256={str(path):sha(path) for path in databases},
+        renderer_sha256=sha(__file__),
+        analysis_ids=sorted({row.analysis_id for row in data["rows"]}) if data["rows"] is not None else [],
+        selected_runs=len(data["rows"]) if data["rows"] is not None else None,
+        figure_size_inches=list(fig.get_size_inches()), panel_c_axes_fraction=list(box.bounds),
+        lower_panels="Data pending: planned six-point study, 576 runs; line plots, policies pooled",
+        history_scope="Structure k_h=0; Opinion k_h=0,2,6; all saved runs equally weighted",
+        terminal_axis="Each policy/pathway/repost bar normalized to 100%; terminal peaks 1, 2, >=3",
+        intervals=[[0,.2],[.2,.4],[.4,1]], late_interval="Sum of saved per-run means at indices 2:5",
+        activity_spread="Population SD between merged per-run means; not within-agent SD or confidence intervals",
+        activity_groups="PbS,!R / PbS,R / SbP,!R / SbP,R; policies pooled within each group",
+        activity_y_limits=list(fig.axes[1].get_ylim()),
+        panel_c="Original moving-curve algorithm, second normalized-time window; unchanged smoothing and band",
+        source_counts=dict(Counter(row.origin for row in data["rows"])) if data["rows"] is not None else {})
+    # Fixed canvas bounds make PDF transplantation coordinates deterministic.
+    for suffix in (".pdf", ".png"):
+        fig.savefig(str(stem)+suffix, dpi=220, bbox_inches=None)
+    plt.close(fig)
+    write_csv(output/(STEM+"_terminal_counts.csv"), data["peaks"])
+    write_csv(output/(STEM+"_activity.csv"), data["activity"])
+    (output/(STEM+"_receipt.json")).write_text(json.dumps(receipt, indent=2)+"\n", encoding="utf-8")
+    print(json.dumps(dict(output=str(stem), **receipt), indent=2))
+    return receipt
+
+
+if __name__ == "__main__":
+    main()
