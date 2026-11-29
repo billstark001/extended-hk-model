@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import re
 from typing import Any, cast
 import json
 
@@ -13,13 +14,15 @@ from common.experiments.registry import TaskRegistry
 from common.io.json import fingerprint, sha
 from common.storage.documents import DocumentStore
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from .types import StudyManifest, StudyTask
+from .types import SourceSelection, StudyManifest, StudyTask
 
 POINTS = ((.03, .01), (.03, .03), (.03, .1), (.1, .03), (.1, .1), (.1, .3))
 AXIS = (.005, .01, .03, .05, .1, .3, .5, 1.)
 POST_RATES = (0., .1, .25, .5)
 POLICIES = (('OpinionM9', 'op0'), ('StructureM9', 'st'))
 PRIMARY_NAMESPACE = 'ehk-paper-statistics-v3'
+DEFAULT_DATASET = 'data2'
+DEFAULT_DATA_ROOT = Path('F:/pathway-index-scan')
 DEFAULT_PRIMARY = Path('E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite')
 DEFAULT_ANALYSIS_ID = 'e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e'
 MODEL_ROOT = Path(__file__).resolve().parents[3]
@@ -36,7 +39,33 @@ DESIGNS = TaskRegistry({'six_point': Design(tuple(range(12)), POST_RATES, None),
                         'smoke': Design((0,), (0., .5), 512)})
 
 
-def coordinates(profile: str) -> list[dict[str, Any]]:
+def _component(value: str, label: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', value):
+        raise ValueError(f'{label} must be a safe single path component')
+    return value
+
+
+def _reference_label(value: str, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f'{label} must be nonempty')
+    return value.strip()
+
+
+def source_selection(data_root: Path, primary_database: Path, analysis_id: str, *,
+                     dataset: str = DEFAULT_DATASET, run_root: Path | None = None,
+                     source_origin: str | None = None, primary_namespace: str = PRIMARY_NAMESPACE) -> SourceSelection:
+    """Resolve source layout and database keys independently of the fixed design."""
+    dataset = _component(dataset, 'dataset')
+    root = run_root if run_root is not None else data_root / dataset / 'run'
+    return dict(dataset=dataset, run_root=str(root.resolve()), primary_database=str(primary_database.resolve()),
+                analysis_id=_reference_label(analysis_id, 'analysis_id'),
+                source_origin=_reference_label('original-' + dataset if source_origin is None else source_origin,
+                                               'source_origin'),
+                primary_namespace=_reference_label(primary_namespace, 'primary_namespace'))
+
+
+def coordinates(profile: str, *, dataset: str = DEFAULT_DATASET) -> list[dict[str, Any]]:
+    dataset = _component(dataset, 'dataset')
     selected = DESIGNS.select(profile)[0]
     tasks = []
     for alpha, q in POINTS:
@@ -44,7 +73,7 @@ def coordinates(profile: str) -> list[dict[str, Any]]:
             for p in selected.reposts:
                 for replicate in selected.replicates:
                     name = f's_grad_sim{replicate}_rw{AXIS.index(q)}_dc{AXIS.index(alpha)}_rt{POST_RATES.index(p)}_{suffix}'
-                    tasks.append(dict(id='data2__' + name, run_id=name, dataset='data2', replicate=replicate,
+                    tasks.append(dict(id=dataset + '__' + name, run_id=name, dataset=dataset, replicate=replicate,
                                       alpha=alpha, q=q, p=p, policy=policy, history=0,
                                       parameter_cell=f'a{alpha:g}_q{q:g}',
                                       region='balanced' if alpha == q else 'influence' if alpha > q else 'rewiring'))
@@ -78,12 +107,18 @@ def observed_source(source: Path) -> list[dict[str, Any]]:
 
 
 def authenticate_task(task: dict[str, Any], data_root: Path, primary: DocumentStore,
-                      analysis_id: str, primary_database: Path) -> StudyTask:
-    source = (data_root / task['dataset'] / 'run' / task['run_id']).resolve()
-    origin = 'original-' + task['dataset']
-    row = primary.get(PRIMARY_NAMESPACE, fingerprint([analysis_id, origin, task['run_id']]))
+                      analysis_id: str, primary_database: Path, *, run_root: Path | None = None,
+                      source_origin: str | None = None, primary_namespace: str = PRIMARY_NAMESPACE) -> StudyTask:
+    selection = source_selection(data_root, primary_database, analysis_id, dataset=task['dataset'],
+                                 run_root=run_root, source_origin=source_origin, primary_namespace=primary_namespace)
+    source = (Path(selection['run_root']) / _component(task['run_id'], 'run_id')).resolve()
+    origin, analysis_id = selection['source_origin'], selection['analysis_id']
+    primary_namespace = selection['primary_namespace']
+    row = primary.get(primary_namespace, fingerprint([analysis_id, origin, task['run_id']]))
     if row is None or row.get('complete') is not True or row.get('stale'):
         raise ValueError(f'Missing or incomplete primary reference: {task["id"]}')
+    if row.get('name') != task['run_id'] or row.get('origin') != origin or row.get('analysis_id') != analysis_id:
+        raise ValueError(f'Primary reference identity differs from selected source: {task["id"]}')
     if (row.get('mode') != 'gradation' or row.get('metric_revision') != METRIC_REVISION
             or row.get('endpoint_complement') is not True
             or fingerprint(row.get('protocol', {}).get('metrics')) != fingerprint(metric_protocol(endpoint_complement=True))):
@@ -115,7 +150,7 @@ def authenticate_task(task: dict[str, Any], data_root: Path, primary: DocumentSt
     iw = row.get('pathway_integral')
     if isinstance(iw, bool) or not isinstance(iw, (float, int)) or not math.isfinite(iw):
         raise ValueError('Primary completed I_w is missing or nonfinite')
-    reference = dict(database=str(primary_database.resolve()), namespace=PRIMARY_NAMESPACE,
+    reference = dict(database=selection['primary_database'], namespace=primary_namespace,
                      analysis_id=analysis_id, origin=origin, I_w=iw, metric_revision=METRIC_REVISION,
                      terminal_step=terminal, source_fingerprint=identity['fingerprint'], metadata=metadata,
                      metric_protocol=fingerprint(row['protocol']['metrics']))
@@ -125,7 +160,7 @@ def authenticate_task(task: dict[str, Any], data_root: Path, primary: DocumentSt
                                primary_reference=dict(reference, fingerprint=fingerprint(reference))))
 
 
-def protocol(profile: str, options: dict[str, Any]) -> dict[str, Any]:
+def protocol(profile: str, options: dict[str, Any], *, dataset: str = DEFAULT_DATASET) -> dict[str, Any]:
     return dict(definition_version=2, branch_ledger_version=1, epsilon=.45, history=0, population=500,
                 source_compatibility='legacy_header_actor',
                 horizons=[64, 128, 256], taus=[8, 16, 32], primary_horizon=128, primary_tau=16,
@@ -136,7 +171,7 @@ def protocol(profile: str, options: dict[str, Any]) -> dict[str, Any]:
                 acquisition=dict(method='first_union_epoch_prefix', initial_end=512, discovery_scopes=['union', 'pair'],
                                  max_epoch_age=256, closure_lookahead=1),
                 max_step=DESIGNS.select(profile)[0].max_step, observation_stride=1,
-                selection='data2 complete original replicate IDs 0..11; no outcome selection',
+                selection=f'{dataset} fixed replicate IDs {list(DESIGNS.select(profile)[0].replicates)}; no outcome selection',
                 interpretation='Conditional descriptive pathways; equal IDs do not certify paired initial states')
 
 

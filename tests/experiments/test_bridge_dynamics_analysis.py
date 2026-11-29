@@ -306,6 +306,33 @@ class AnalysisExportTests(unittest.TestCase):
             analysis.analyze(study, alias / "analysis")
         self.assertEqual(list(source.iterdir()), [])
 
+    def test_failed_sources_still_protect_the_frozen_database_and_run_root(self):
+        run_root = self.root / "custom-runs"
+        run_root.mkdir()
+        primary = self.root / "primary" / "statistics.sqlite"
+        primary.parent.mkdir()
+        primary.write_bytes(b"keep original database")
+        identity = dict(task("missing", "A"), source=str(run_root / "missing"),
+                        source_fingerprint="", preparation_status="failed", preparation_error="missing reference",
+                        primary_reference={})
+        study = write_study(self.root / "study", [identity])
+        path = study / "study.json"
+        manifest = json.loads(path.read_text())
+        manifest["source_selection"] = dict(run_root=str(run_root), primary_database=str(primary))
+        manifest["manifest_sha256"] = fingerprint({key: value for key, value in manifest.items()
+                                                   if key != "manifest_sha256"})
+        path.write_text(json.dumps(manifest))
+        for output in (run_root / "analysis", primary.parent):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, "overlaps"):
+                analysis.analyze(study, output, preliminary=True)
+        output = study / "analysis"
+        analysis.analyze(study, output, preliminary=True)
+        with analysis.AnalysisTables(output) as tables:
+            protected = {row["path"] for row in tables.binding["protected_inputs"]}
+            self.assertIn(str(primary.resolve()), protected)
+            self.assertIn(str(run_root.resolve()), protected)
+        self.assertEqual(primary.read_bytes(), b"keep original database")
+
     def test_renderer_protects_portable_inputs_and_rejects_binding_tampering(self):
         source = self.root / "raw-source"
         source.mkdir()

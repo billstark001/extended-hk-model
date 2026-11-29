@@ -4,6 +4,15 @@ from typing import Any, TypedDict
 from typing_extensions import NotRequired
 
 
+class SourceSelection(TypedDict):
+    dataset: str
+    run_root: str
+    primary_database: str
+    analysis_id: str
+    source_origin: str
+    primary_namespace: str
+
+
 class StudyTask(TypedDict):
     id: str
     run_id: str
@@ -36,3 +45,4 @@ class StudyManifest(TypedDict):
     runtime: dict[str, Any]
     source_sha256: dict[str, str]
     manifest_sha256: str
+    source_selection: NotRequired[SourceSelection]

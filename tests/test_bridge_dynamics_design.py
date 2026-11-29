@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,10 +11,29 @@ from unittest.mock import patch
 
 import msgpack
 
-from common.io.json import atomic_json, fingerprint
+from common.io.json import atomic_json, canonical, fingerprint
 from common.storage.documents import DocumentStore
 from ehk.metrics.protocol import metric_protocol
 from experiments.paper.bridge_dynamics import design, study
+
+
+def certified_source(task, source, *, origin=None, analysis_id='analysis'):
+    """Small real archive and adopted-protocol primary record, without native work."""
+    source.mkdir(parents=True)
+    (source / 'snapshot-1.msgpack').write_bytes(msgpack.packb(dict(DynamicsType='HK',
+        Data=msgpack.packb(dict(CurStep=4, Opinions=[0.] * 500)))))
+    (source / 'finished-1.msgpack').write_bytes(msgpack.packb(True))
+    files = design.observed_source(source)
+    metadata = dict(UniqueName=task['run_id'], DynamicsType='HK', NodeCount=500,
+        RecsysFactoryType=task['policy'], PostRetainCount=0,
+        HKParams=dict(Tolerance=.45, Influence=task['alpha'], RewiringRate=task['q'], RepostRate=task['p']))
+    return dict(complete=True, stale=False, mode='gradation', metric_revision=6,
+                name=task['run_id'], origin='original-' + task['dataset'] if origin is None else origin,
+                analysis_id=analysis_id,
+                endpoint_complement=True,
+                protocol=dict(metrics=json.loads(canonical(metric_protocol(endpoint_complement=True)))),
+                metadata=metadata, step=3, pathway_integral=.7,
+                source=dict(files=files, fingerprint=fingerprint(files)))
 
 
 class DesignTests(unittest.TestCase):
@@ -29,26 +49,30 @@ class DesignTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             design.coordinates('unregistered')
 
+    def test_default_dataset_is_unchanged_and_other_archives_have_independent_ids(self):
+        default = design.coordinates('six_point')
+        self.assertEqual(default, design.coordinates('six_point', dataset='data2'))
+        expected_names = {row['run_id'] for row in default}
+        identities = {row['id'] for row in default}
+        for dataset in ('data1', 'data3', 'archive-2026.v2'):
+            with self.subTest(dataset=dataset):
+                rows = design.coordinates('six_point', dataset=dataset)
+                self.assertEqual(len(rows), 576)
+                self.assertEqual({row['run_id'] for row in rows}, expected_names)
+                self.assertEqual({row['dataset'] for row in rows}, {dataset})
+                self.assertTrue(all(row['id'] == dataset + '__' + row['run_id'] for row in rows))
+                self.assertFalse(identities & {row['id'] for row in rows})
+                identities.update(row['id'] for row in rows)
+        for dataset in ('', ' ', '../data2', '.', '..', '/absolute', 'C:/archive', 'a/b', 'a\\b', 'a:b', 'trailing '):
+            with self.subTest(dataset=dataset), self.assertRaises((ValueError, TypeError)):
+                design.coordinates('smoke', dataset=dataset)
+
     def test_source_certification_checks_params_completion_and_changed_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             task = design.coordinates('smoke')[0]
             source = root / 'data/data2/run' / task['run_id']
-            source.mkdir(parents=True)
-            (source / 'snapshot-1.msgpack').write_bytes(msgpack.packb(dict(DynamicsType='HK',
-                Data=msgpack.packb(dict(CurStep=4, Opinions=[0.] * 500)))))
-            (source / 'finished-1.msgpack').write_bytes(msgpack.packb(True))
-            files = design.observed_source(source)
-            metadata = dict(UniqueName=task['run_id'], DynamicsType='HK', NodeCount=500,
-                RecsysFactoryType=task['policy'], PostRetainCount=0,
-                HKParams=dict(Tolerance=.45, Influence=task['alpha'], RewiringRate=task['q'], RepostRate=task['p']))
-            row = dict(complete=True, stale=False, mode='gradation', metric_revision=6,
-                       endpoint_complement=True, protocol=dict(metrics={}),
-                       metadata=metadata, step=3, pathway_integral=.7,
-                       source=dict(files=files, fingerprint=fingerprint(files)))
-            # Canonical serialization owns dataclass wire details.
-            from common.io.json import canonical
-            row['protocol']['metrics'] = json.loads(canonical(metric_protocol(endpoint_complement=True)))
+            row = certified_source(task, source)
             database = root / 'primary.sqlite'
             with DocumentStore(database) as store:
                 key = fingerprint(['analysis', 'original-data2', task['run_id']])
@@ -64,6 +88,116 @@ class DesignTests(unittest.TestCase):
                 store.put(design.PRIMARY_NAMESPACE, key, row)
                 with self.assertRaisesRegex(ValueError, 'parameters differ'):
                     design.authenticate_task(task, root / 'data', store, 'analysis', database)
+
+    def test_default_physical_layout_and_origin_follow_each_selected_dataset(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / 'primary.sqlite'
+            with DocumentStore(database) as store:
+                for dataset in ('data1', 'data3', 'archive-2026'):
+                    task = design.coordinates('smoke', dataset=dataset)[0]
+                    source = root / 'data' / dataset / 'run' / task['run_id']
+                    row = certified_source(task, source)
+                    store.put(design.PRIMARY_NAMESPACE,
+                              fingerprint(['analysis', 'original-' + dataset, task['run_id']]), row)
+                    authenticated = design.authenticate_task(task, root / 'data', store, 'analysis', database)
+                    self.assertEqual(authenticated['source'], str(source.resolve()))
+                    self.assertEqual(authenticated['primary_reference']['origin'], 'original-' + dataset)
+                    self.assertEqual(authenticated['dataset'], dataset)
+
+    def test_custom_root_primary_origin_and_namespace_use_real_authenticated_input(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            task = design.coordinates('smoke', dataset='archive-2026')[0]
+            run_root = root / 'flat-archive'
+            source = run_root / task['run_id']
+            row = certified_source(task, source, origin='published-archive', analysis_id='custom-analysis')
+            database = root / 'custom-certificates' / 'custom.sqlite'
+            with DocumentStore(database) as store:
+                store.put('custom-primary', fingerprint(['custom-analysis', 'published-archive', task['run_id']]), row)
+                authenticated = design.authenticate_task(task, root / 'unused-data-root', store, 'custom-analysis', database,
+                    run_root=run_root, source_origin=' published-archive ', primary_namespace=' custom-primary ')
+                self.assertEqual(authenticated['source'], str(source.resolve()))
+                self.assertEqual(authenticated['primary_reference']['database'], str(database.resolve()))
+                self.assertEqual(authenticated['primary_reference']['analysis_id'], 'custom-analysis')
+                self.assertEqual(authenticated['primary_reference']['origin'], 'published-archive')
+                self.assertEqual(authenticated['primary_reference']['namespace'], 'custom-primary')
+                self.assertEqual(authenticated['pathway'], 'SbP')
+                key = fingerprint(['custom-analysis', 'published-archive', task['run_id']])
+                for field in ('name', 'origin', 'analysis_id'):
+                    changed = dict(row, **{field: 'wrong-' + field})
+                    store.put('custom-primary', key, changed)
+                    with self.subTest(identity_field=field), self.assertRaisesRegex(ValueError, 'identity|key|reference'):
+                        design.authenticate_task(task, root / 'unused-data-root', store, 'custom-analysis', database,
+                            run_root=run_root, source_origin='published-archive', primary_namespace='custom-primary')
+                store.put('custom-primary', key, row)
+                for invalid in ('', ' \t '):
+                    with self.subTest(origin=invalid), self.assertRaisesRegex(ValueError, 'empty|blank|origin'):
+                        design.authenticate_task(task, root / 'unused', store, 'custom-analysis', database,
+                            run_root=run_root, source_origin=invalid, primary_namespace='custom-primary')
+                    with self.subTest(namespace=invalid), self.assertRaisesRegex(ValueError, 'empty|blank|namespace'):
+                        design.authenticate_task(task, root / 'unused', store, 'custom-analysis', database,
+                            run_root=run_root, source_origin='published-archive', primary_namespace=invalid)
+
+    def test_failed_preparation_freezes_custom_source_configuration_and_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            task = design.coordinates('smoke', dataset='archive-2026')[0]
+            run_root = root / 'flat-archive'
+            database = root / 'custom-primary.sqlite'
+            with DocumentStore(database):
+                pass
+            options = dict(groups={}, bridges=dict(stop_at_contact=False))
+            with patch.object(study, 'probe_binding', return_value=dict(binary='not-executed')), \
+                 patch.object(study, 'native_options', return_value=options), \
+                 patch.object(study, 'coordinates', return_value=[task]), \
+                 patch.object(design, 'observed_source', side_effect=AssertionError('missing primary must not probe raw input')):
+                manifest = study.prepare(root / 'study', data_root=root / 'unused-data', primary_database=database,
+                    analysis_id='custom-analysis', micro_root=root / 'unused-model', profile='smoke',
+                    dataset='archive-2026', run_root=run_root, source_origin=' published-archive ',
+                    primary_namespace=' custom-primary ')
+            selected = manifest['tasks'][0]
+            self.assertEqual(selected['id'], task['id'])
+            self.assertEqual(selected['dataset'], 'archive-2026')
+            self.assertEqual(selected['source'], str((run_root / task['run_id']).resolve()))
+            self.assertEqual(selected['preparation_status'], 'failed')
+            self.assertEqual(selected['source_fingerprint'], '')
+            binding = manifest['source_selection']
+            self.assertEqual(binding['dataset'], 'archive-2026')
+            self.assertEqual(binding['run_root'], str(run_root.resolve()))
+            self.assertEqual(binding['source_origin'], 'published-archive')
+            self.assertEqual(binding['primary_namespace'], 'custom-primary')
+            self.assertEqual(binding['primary_database'], str(database.resolve()))
+            self.assertEqual(binding['analysis_id'], 'custom-analysis')
+
+    def test_prepare_cli_forwards_custom_source_flags_and_preserves_defaults(self):
+        from experiments.paper.bridge_dynamics import __main__ as cli
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            common = ['prepare', '--study', str(root / 'study'), '--profile', 'smoke']
+            result = dict(study_id='mock', tasks=[{}])
+            with patch('common.runtime.environment.runtime_environment', return_value={}), \
+                 patch.object(study, 'prepare', return_value=result) as prepare, patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(cli.main(common), 0)
+                self.assertEqual(prepare.call_args.kwargs['dataset'], 'data2')
+                self.assertIsNone(prepare.call_args.kwargs['run_root'])
+                self.assertIsNone(prepare.call_args.kwargs['source_origin'])
+                self.assertEqual(prepare.call_args.kwargs['primary_namespace'], design.PRIMARY_NAMESPACE)
+                self.assertEqual(cli.main(common + ['--dataset', 'archive-2026', '--run-root', str(root / 'flat'),
+                    '--source-origin', 'published-archive', '--primary-namespace', 'custom-primary',
+                    '--primary-database', str(root / 'custom.sqlite'), '--analysis-id', 'custom-analysis']), 0)
+                actual = prepare.call_args.kwargs
+                self.assertEqual(actual['dataset'], 'archive-2026')
+                self.assertEqual(actual['run_root'], root / 'flat')
+                self.assertEqual(actual['source_origin'], 'published-archive')
+                self.assertEqual(actual['primary_namespace'], 'custom-primary')
+                self.assertEqual(actual['primary_database'], root / 'custom.sqlite')
+                self.assertEqual(actual['analysis_id'], 'custom-analysis')
+                prepare.reset_mock()
+                with patch('sys.stderr', new_callable=io.StringIO), self.assertRaises(SystemExit) as rejected:
+                    cli.main(common + ['--data-root', str(root / 'archive-parent'), '--run-root', str(root / 'flat')])
+                self.assertEqual(rejected.exception.code, 2)
+                prepare.assert_not_called()
 
     def test_manifest_tampering_and_output_overlap_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

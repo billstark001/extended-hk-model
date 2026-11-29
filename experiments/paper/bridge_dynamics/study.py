@@ -19,8 +19,8 @@ from common.storage.documents import DocumentStore
 from ehk.micro.bridge_collection import (
     assert_collection_idle, collection_client, collect_saved_run, native_options, probe_binding,
 )
-from .design import (DESIGNS, authenticate_task, code_identity, coordinates, load_manifest,
-                     observed_source, protocol)
+from .design import (DEFAULT_DATASET, DEFAULT_DATA_ROOT, PRIMARY_NAMESPACE, DESIGNS, authenticate_task,
+                     code_identity, coordinates, load_manifest, observed_source, protocol, source_selection)
 from .types import StudyManifest, StudyTask
 
 
@@ -45,11 +45,15 @@ def _owned_directory(study: Path, component: str) -> Path:
     return path
 
 
-def prepare(study: Path, *, data_root: Path, primary_database: Path, analysis_id: str,
+def prepare(study: Path, *, data_root: Path = DEFAULT_DATA_ROOT, primary_database: Path, analysis_id: str,
             micro_root: Path, binary: Path | None = None, profile: str = 'six_point',
-            stop_at_contact: bool = False) -> StudyManifest:
+            stop_at_contact: bool = False, dataset: str = DEFAULT_DATASET, run_root: Path | None = None,
+            source_origin: str | None = None, primary_namespace: str = PRIMARY_NAMESPACE) -> StudyManifest:
     study, data_root = study.resolve(), data_root.resolve()
-    _separate(study, data_root)
+    selection = source_selection(data_root, primary_database, analysis_id, dataset=dataset, run_root=run_root,
+                                 source_origin=source_origin, primary_namespace=primary_namespace)
+    selected_root = Path(selection['run_root'])
+    _separate(study, selected_root)
     _separate(study, primary_database.resolve())
     DESIGNS.select(profile)
     with session_lock(_owned_directory(study, 'control')):
@@ -61,16 +65,19 @@ def prepare(study: Path, *, data_root: Path, primary_database: Path, analysis_id
         with DocumentStore(primary_database, readonly=True) as database:
             # One consistent read snapshot even if another study appends statistics.
             database.connection.execute('BEGIN')
-            for coordinate in coordinates(profile):
+            for coordinate in coordinates(profile, dataset=selection['dataset']):
                 try:
-                    selected.append(authenticate_task(coordinate, data_root, database, analysis_id, primary_database))
+                    selected.append(authenticate_task(coordinate, data_root, database, selection['analysis_id'], primary_database,
+                        run_root=selected_root, source_origin=selection['source_origin'],
+                        primary_namespace=selection['primary_namespace']))
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     errors.append(dict(id=coordinate['id'], error=str(error)))
                     selected.append(cast(StudyTask, dict(coordinate,
-                        source=str(data_root / 'data2/run' / coordinate['run_id']), pathway='Unknown',
+                        source=str(selected_root / coordinate['run_id']), pathway='Unknown',
                         source_fingerprint='', source_files=[], metadata={}, terminal_step=0,
                         primary_reference={}, preparation_status='failed', preparation_error=str(error))))
-        body = dict(profile=profile, protocol=protocol(profile, options), tasks=selected,
+        body = dict(profile=profile, protocol=protocol(profile, options, dataset=selection['dataset']),
+                    source_selection=selection, tasks=selected,
                     runtime=runtime, source_sha256=code_identity())
         content = dict(schema=1, study_id=fingerprint(body), **body)
         manifest = cast(StudyManifest, dict(content, manifest_sha256=fingerprint(content)))

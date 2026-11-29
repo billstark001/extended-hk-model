@@ -67,7 +67,8 @@ def _identity(task: Mapping[str, Any]) -> dict[str, Any]:
     return {field: task.get(field, "Unknown" if field == "pathway" else None) for field in IDENTITY_FIELDS}
 
 
-def _protected_inputs(study: Path, tasks: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+def _protected_inputs(study: Path, tasks: Iterable[Mapping[str, Any]],
+                      selection: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
     """Carry write-protection policy into a portable, offline analysis binding."""
     records: dict[tuple[str, str], dict[str, str]] = {}
     def remember(value: Any, kind: str, reason: str) -> None:
@@ -78,6 +79,11 @@ def _protected_inputs(study: Path, tasks: Iterable[Mapping[str, Any]]) -> list[d
             records[key] = dict(path=str(path), kind=kind, reason=reason)
     for name in ("runs", "discovery", "runtime", "control", "retired_attempts"):
         remember(study / name, "directory", "owned_collection_" + name)
+    if selection is not None:
+        if not isinstance(selection, Mapping):
+            raise ValueError("invalid frozen source selection")
+        remember(selection.get("run_root"), "directory", "selected_run_root")
+        remember(selection.get("primary_database"), "file", "primary_statistics_database")
     for task in tasks:
         remember(task["source"], "directory", "simulation_source")
         primary = task.get("primary_reference", {})
@@ -340,7 +346,7 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
     tasks = manifest["tasks"]
     if len({task["id"] for task in tasks}) != len(tasks):
         raise ValueError("duplicate selected task identities")
-    protected = _protected_inputs(study, tasks)
+    protected = _protected_inputs(study, tasks, manifest.get("source_selection"))
     reject_output_overlap(output_directory, (entry["path"] for entry in protected))
     protocol = manifest.get("protocol", {})
     horizons = tuple(protocol.get("horizons", (64, 128, 256)))

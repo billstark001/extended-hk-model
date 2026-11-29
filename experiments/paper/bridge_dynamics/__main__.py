@@ -10,16 +10,23 @@ from pathlib import Path
 def main(argv=None) -> int:
     from common.runtime.environment import runtime_environment
     os.environ.update(runtime_environment())
-    from .design import DEFAULT_ANALYSIS_ID, DEFAULT_PRIMARY, DESIGNS
+    from .design import DEFAULT_ANALYSIS_ID, DEFAULT_DATASET, DEFAULT_DATA_ROOT, DEFAULT_PRIMARY, PRIMARY_NAMESPACE, DESIGNS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     prepare_parser = commands.add_parser('prepare', help='Freeze selection and authenticate metadata; no collection')
     prepare_parser.add_argument('--study', type=Path, required=True)
     prepare_parser.add_argument('--profile', choices=DESIGNS.names, default='six_point')
-    prepare_parser.add_argument('--data-root', type=Path, default=Path('F:/pathway-index-scan'))
+    prepare_parser.add_argument('--dataset', default=DEFAULT_DATASET, help='Source batch label; default: data2')
+    source_paths = prepare_parser.add_mutually_exclusive_group()
+    source_paths.add_argument('--data-root', type=Path, default=DEFAULT_DATA_ROOT,
+                              help='Archive parent; runs are under <data-root>/<dataset>/run')
+    source_paths.add_argument('--run-root', type=Path, help='Directory directly containing saved runs')
     prepare_parser.add_argument('--primary-database', type=Path, default=DEFAULT_PRIMARY)
     prepare_parser.add_argument('--analysis-id', default=DEFAULT_ANALYSIS_ID)
+    prepare_parser.add_argument('--source-origin', help='Exact primary-record origin; default: original-<dataset>')
+    prepare_parser.add_argument('--primary-namespace', default=PRIMARY_NAMESPACE,
+                                help='Primary document namespace; completed pathway protocol is still required')
     prepare_parser.add_argument('--micro-root', type=Path, default=Path(__file__).resolve().parents[4] / 'social-media-models')
     prepare_parser.add_argument('--probe', type=Path)
     prepare_parser.add_argument('--stop-at-contact', action='store_true', help='Separate sensitivity protocol; default is marker only')
@@ -46,8 +53,10 @@ def main(argv=None) -> int:
         from .study import prepare
         manifest = prepare(args.study, data_root=args.data_root, primary_database=args.primary_database,
                            analysis_id=args.analysis_id, micro_root=args.micro_root, binary=args.probe,
-                           profile=args.profile, stop_at_contact=args.stop_at_contact)
+                           profile=args.profile, stop_at_contact=args.stop_at_contact, dataset=args.dataset,
+                           run_root=args.run_root, source_origin=args.source_origin, primary_namespace=args.primary_namespace)
         result = dict(study_id=manifest['study_id'], planned=len(manifest['tasks']),
+                      source_selection=manifest.get('source_selection'),
                       unauthenticated=sum(t.get('preparation_status') == 'failed' for t in manifest['tasks']))
     elif args.action == 'collect':
         from .study import collect

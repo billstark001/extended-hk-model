@@ -14,8 +14,9 @@ No paper-side Python implementation is imported.
 | Slower | alpha=.03, q=.01 | alpha=.03, q=.03 | alpha=.03, q=.1 |
 | Faster | alpha=.1, q=.03 | alpha=.1, q=.1 | alpha=.1, q=.3 |
 
-`six_point` uses all **data2 sim0..sim11** original repeat IDs, both M9
+`six_point` uses all **sim0..sim11** original repeat IDs from one selected batch, both M9
 recommenders, p=0/.1/.25/.5, history=0, N=500 and epsilon=.45: **576 records**.
+The default batch is `data2`; it is a source choice, not a measurement requirement.
 The earlier draft's sim1..sim12 was a numbering error, corrected after checking
 the source directory; neither the six points nor the number of repeats changed.
 `smoke` uses the same six points, both policies, p=0/.5 and sim0: 24 records,
@@ -25,21 +26,24 @@ initial conditions or random streams.
 
 ## Prepared data2 study on this machine
 
-`E:/ResearchData/ehk/original/20261129/bridge-six-point-v2` is already prepared.
+`E:/ResearchData/ehk/original/20261129/bridge-six-point-v3` is prepared with the
+configurable-source entry point. It explicitly freezes `dataset=data2` and the
+resolved source directory/database keys.
 Its 576 fixed slots contain 575 authenticated sources and one unavailable
 primary reference: `data2/s_grad_sim4_rw4_dc4_rt2_op0`
 (alpha=.1, q=.1, p=.25, OpinionM9). The physical run exists, but the adopted
 primary database has no completed certification for it. It is not replaced by
 another repeat or batch, and no I_w or bridge result is invented.
 
-One authenticated record has been measured with the final formal configuration
-as a smoke; 574 remain unmeasured. The excluded slot is recorded as unavailable.
-To start the remaining acquisition explicitly:
+The earlier `bridge-six-point-v2` has one measured record and one recorded
+exclusion. It remains an immutable validation dataset; this source-selection
+revision requires a new frozen study rather than rewriting its code identity.
+The new v3 study has no bridge measurements yet. To start acquisition explicitly:
 
 ```powershell
 Set-Location 'D:/Research/extended-hk-model'
 $BridgePython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
-$BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v2'
+$BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v3'
 & $BridgePython -m experiments.paper.bridge_dynamics collect `
   --study $BridgeStudy --workers 4 --resume --skip-unavailable
 if ($LASTEXITCODE -ne 0) { throw 'Collection failed; inspect the error before analysis' }
@@ -60,9 +64,47 @@ explicit flags, the incomplete source design is rejected.
 ## Preparing a new study
 
 Run from the model checkout with its installed environment and local Go.
-Defaults select the existing revision-6 primary database and raw data root;
-use `--primary-database`, `--analysis-id`, `--data-root` and `--micro-root`
-when these inputs live elsewhere. Preparation reads metadata, completion and
+Defaults select the existing revision-6 primary database, data2 and raw data root.
+Source batches and database files are configurable independently:
+
+| Option | Meaning and default |
+|---|---|
+| `--dataset` | Batch label and task-ID prefix; default `data2` |
+| `--data-root` | Archive parent; runs at `<root>/<dataset>/run` |
+| `--run-root` | Alternative directory directly containing saved runs; mutually exclusive with `--data-root` |
+| `--primary-database` / `--analysis-id` | SQLite file and adopted completed analysis to authenticate |
+| `--source-origin` | Exact primary-record origin; default `original-<dataset>` |
+| `--primary-namespace` | Document namespace; default `ehk-paper-statistics-v3` |
+
+For example, select another archive batch with the same conventions:
+
+```powershell
+& $BridgePython -m experiments.paper.bridge_dynamics prepare `
+  --profile six_point --study 'E:/ResearchData/ehk/bridge-data3-new' `
+  --dataset data3 --data-root 'F:/pathway-index-scan'
+```
+
+For a differently located archive and matching primary database:
+
+```powershell
+& $BridgePython -m experiments.paper.bridge_dynamics prepare `
+  --profile six_point --study 'E:/ResearchData/ehk/bridge-custom-new' `
+  --dataset batch-a --run-root 'G:/saved-model-runs' `
+  --primary-database 'G:/statistics/stats-v3.sqlite' `
+  --analysis-id '<completed-analysis-id>' --source-origin '<exact-database-origin>'
+```
+
+`dataset` is a safe single-component label; it need not be data1/data2/data3.
+Origins may contain paths or punctuation and are not inferred by searching other
+sources. Origin, analysis ID and namespace have surrounding whitespace trimmed;
+blank values are rejected. The selected source must still use the saved-run
+format, run-name/parameter grid and completed pathway protocol of this study.
+Changing location or batch does not relax scientific certification or replace
+missing slots. The resolved source selection is frozen even when authentication
+fails; `collect --resume` uses that manifest and accepts no source overrides.
+
+Use `--micro-root` when the Go checkout lives elsewhere.
+Preparation reads metadata, completion and
 endpoint snapshots plus bulk-file stats; it does not read opinion trajectories
 or collect bridge histories. It builds/authenticates the probe, freezes the
 scientific options and creates no native measurement tasks until `collect`.

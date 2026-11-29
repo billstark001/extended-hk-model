@@ -75,9 +75,27 @@ source certification, unavailable evidence, storage streaming and portable
 rendering. Windows symlink tests can be skipped when that capability is denied.
 Use the README commands to run the checks and the remaining formal acquisition.
 
-Final focused verification: **56 tests passed, 2 Windows symlink tests skipped**;
+Focused verification at the replay revision: **56 tests passed, 2 Windows symlink tests skipped**;
 mypy passed for all 17 new/changed bridge source modules and helpers. No full
 formal acquisition, new simulation, source index mutation or Go edit was run.
 The final resource audit also added constructor-failure connection cleanup and
 its regression test after the schema-2 replay; its normal computation and
 stored scientific values are unchanged.
+
+## Configurable source selection follow-up
+
+The source-selection entry point now accepts any batch with the same archive
+and certified primary-record conventions; data2 remains the default. Temporary
+real DocumentStore/snapshot tests cover data1, data3 and arbitrary batch labels,
+an explicit flat run directory, a different SQLite file/origin/namespace,
+identity mismatches, failed-source provenance and input/output protection.
+The expanded suite passed **62 tests, with 2 Windows symlink skips**; all 17
+bridge source modules/helpers passed mypy.
+
+Only metadata preparation was repeated on the research volume. The new frozen
+default study is `E:/ResearchData/ehk/original/20261129/bridge-six-point-v3`, ID
+`cb03e0f6610e565f976076d6c3a4ed028b84e8b9a669917afd39f12d32528032`.
+It freezes the resolved data2 run root, database, analysis ID, origin and
+namespace, authenticating 575 of the same 576 fixed slots. The same one missing
+primary reference remains explicitly failed preparation; no bridge collection
+was started for v3. The v2 manifest and its one measurement remain unchanged.
