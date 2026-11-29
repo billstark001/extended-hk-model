@@ -9,7 +9,7 @@ post-selection rule to StructureM9 would define another mechanism. The
 auxiliary `zero` scope restricts both policies to `k_h=0`; it does not replace
 the main scope. Opinion history controls and trajectory facets remain separate.
 
-## Reproduce the current data2/data3 figures
+## Reproduce the frozen data2/data3 figures
 
 ```powershell
 Set-Location D:/Research/extended-hk-model
@@ -114,9 +114,9 @@ and analysis identity. Duplicate source records are rejected rather than
 counted twice. Separate analysis identities are permitted when their scientific
 protocols agree. Multiple revisions of the same origin/run are ambiguous and
 require an explicit selection rather than an automatic latest-revision choice.
-The primary database contains eight data2 records from an older revision whose
-origin/run identities also occur in the selected formal revision. The explicit
-three-revision list above excludes those older copies. This reads 36,854 selected
+Eight old duplicate data2 records were retired from the primary database on
+2026-11-29; their formal replacements remain. The explicit three-revision list
+selects the adopted measurements from both databases. This reads 36,854 selected
 statistics records: data1 12,288, data2 12,279 and data3 12,287; it does not assert
 that the simulation design is complete.
 
@@ -136,15 +136,24 @@ for each requested revision, as in `$OriginalRevisions` above. All eight entries
 accept repeated revision arguments. `EHK_ANALYSIS_ID` remains a single revision
 selector; an explicit CLI revision list takes precedence.
 
+The 2026-11-29 manuscript refresh uses all three batches for Figures 3 and 5,
+the activity-time heatmap, history bars and trajectory facets. Its commands,
+source receipts and compact summaries are recorded in the paper repository's
+[redraw artifact](../../../../extended-hk-model-paper/artifacts/ehk_formal_redraw_20261129/README.md).
+The revised manuscript Figure 4 belongs to `experiments.paper.bridge_dynamics`;
+the older cluster/repost plotting command above produces a separate diagnostic.
+
 ## Computation, display and audit
 
 `grouped_summary.summarize` is the single four-metric Figure 5 calculation.
 Timing divides stored whole-trajectory event time by positive activity time;
 AUC uses the existing clipped piecewise-linear integral of saved I_s on
 normalized time [0,1]. Missing/nonpositive activity time leaves these metrics
-missing. The formal and audit Figure 5 share `bar_plot.render_figure5` and its
-mean +/- population-SD limits. Signed endpoints remain visible; a logarithmic
-bar axis is used only when every endpoint is positive. SD is not a confidence
+missing. The formal and audit Figure 5 share `bar_plot.render_figure5`. The formal,
+history-control and audit bars use the paper's fixed axes from `FIGURE5_AXES`:
+rewiring events 1e3--1e4 (log), normalized event time 0--0.4, I_s AUC 0.3--0.8,
+and closed triads 1e3--2e5 (log). Display bounds may truncate bars or mean +/- SD
+endpoints; numeric exports retain the complete values. SD is not a confidence
 interval. Main heatmap color scales and trajectory facets retain the paper's
 existing display conventions, with saturation and out-of-axis values disclosed
 in their captions.

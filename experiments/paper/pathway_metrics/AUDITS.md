@@ -125,8 +125,9 @@ effective counts and weights; `group_composition.csv` also includes history.
 Different numbers of retained runs supply the actual pooling weights.
 
 The generated README/REPORT and captions state their selected scope, sources,
-weights and full command. `.6/.7` figures use shared unclipped display ranges;
-the existing zero-history exhibits are preserved. No simulation, new history
+weights and full command. `.6/.7` figures share the paper's fixed display ranges;
+complete means and SD remain in numeric exports even beyond those ranges.
+The existing zero-history exhibits are preserved. No simulation, new history
 mechanism, manuscript or supplementary-material edit is part of this entry.
 
 The formal Figure 5, raw/history bars, main heatmaps and cluster/repost plot now
