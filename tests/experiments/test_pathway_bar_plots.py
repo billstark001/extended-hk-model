@@ -150,6 +150,15 @@ def test_formal_entry_point_selects_declared_design_and_uses_the_paper_axes(
 
     def save(figure, path):
         figure.canvas.draw()
+        assert not figure.legends
+        assert figure.get_figheight() < 5.4
+        legend = figure.axes[3].get_legend()
+        assert [label.get_text() for label in legend.get_texts()] == ["PbS", "SbP"]
+        renderer = figure.canvas.get_renderer()
+        bounds = figure.axes[3].get_window_extent(renderer)
+        key = legend.get_window_extent(renderer)
+        assert bounds.x0 <= key.x0 < key.x1 <= bounds.x1
+        assert bounds.y0 <= key.y0 < key.y1 <= bounds.y1
         saved.append((path, [axis.get_ylim() for axis in figure.axes],
                       [[patch.get_height() for patch in axis.patches] for axis in figure.axes],
                       [axis.get_yscale() for axis in figure.axes]))

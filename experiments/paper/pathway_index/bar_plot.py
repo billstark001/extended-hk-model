@@ -129,7 +129,7 @@ def render_figure5(summary):
     from common.plotting import PAPER_WIDTH, plt_figure, setup_paper_params
 
     setup_paper_params()
-    fig, axes = plt_figure(n_row=2, n_col=4, total_width=PAPER_WIDTH * (2 / 3), hw_ratio=1.35,
+    fig, axes = plt_figure(n_row=2, n_col=4, total_width=PAPER_WIDTH * (2 / 3), hw_ratio=1.275,
                            sharey="col", constrained_layout=False)
     index = {(row["dimension"], row["category"], row["group"], row["metric"]): row
              for row in summary.to_dict("records")}
@@ -149,16 +149,15 @@ def render_figure5(summary):
                        [record["mean"] for _, record in available], width=.30,
                        yerr=[record["population_std"] for _, record in available], color=color, alpha=.55,
                        edgecolor="black", linewidth=.7, capsize=2,
-                       error_kw=dict(elinewidth=1, capthick=1), label=rf"{group} $I_w$")
+                       error_kw=dict(elinewidth=1, capthick=1), label="PbS" if group == "low" else "SbP")
             ax.set_xticks(np.arange(2), labels)
             ax.set_ylabel(ylabel)
             ax.set_title(f"({chr(97 + row * 4 + col)})", loc="left")
             apply_figure5_axis(ax, metric)
             ax.grid(axis="y", alpha=.25, linestyle="--")
             ax.set_axisbelow(True)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, bbox_to_anchor=(.5, 1.01))
-    fig.tight_layout(rect=(0, 0, 1, .965), h_pad=1.4, w_pad=.7)
+    axes[0, 3].legend(loc="upper right", frameon=False, fontsize=9)
+    fig.tight_layout(h_pad=1.4, w_pad=.7)
     return fig, axes
 
 
@@ -185,7 +184,7 @@ def write_figure5_caption(
     header = (
         f"History scope: {history_scope}; {history}. Selected completed trajectories: n={len(data)} "
         f"from {len(records)} available trajectories.\n"
-        f"Descriptive low I_w<{cutoff:g} and high I_w>={cutoff:g}; not first-passage labels. "
+        f"Descriptive PbS I_w<{cutoff:g} and SbP I_w>={cutoff:g}; not first-passage labels. "
         "Top row: StructureM9 and OpinionM9; bottom row: p=0 (!R) and pooled p>0 (R).\n"
         "Each selected run has weight one; pooled history and p conditions follow their observed run counts, "
         "rather than equal configuration weights. Bars show means and population standard deviations (ddof=0), "
