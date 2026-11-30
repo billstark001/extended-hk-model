@@ -10,13 +10,13 @@ import pytest
 
 CONSUMERS = (
     ("main_scan.plot", "gradation"),
-    ("pathway_index.plot", "gradation"),
-    ("pathway_index.plot_raw", "gradation"),
-    ("pathway_index.plot_trajectories", "gradation"),
-    ("pathway_index.grouped_summary", "gradation"),
-    ("mechanism_cases.plot_cluster_and_repost", "gradation"),
-    ("epsilon_scan.plot", "epsilon"),
-    ("replicate.plot", "replicate"),
+    ("mechanisms.network_structure.plot", "gradation"),
+    ("mechanisms.network_structure.plot_raw", "gradation"),
+    ("main_scan.plot_trajectories", "gradation"),
+    ("mechanisms.network_structure.grouped_summary", "gradation"),
+    ("reposting.natural_evolution.plot_cluster_and_repost", "gradation"),
+    ("sensitivity.confidence_boundary.plot", "epsilon"),
+    ("mechanisms.network_structure.closure_comparison", "replicate"),
 )
 
 
@@ -43,7 +43,7 @@ def test_original_cli_preserves_repeated_databases_and_environment_selection(
     monkeypatch.setenv("EHK_STATS_DATABASES", json.dumps([str(path) for path in environment_databases]))
     arguments = ["--output", str(tmp_path), "--origin", "original-data1", "--origin", "original-data2",
                  "--analysis-id", "selected-analysis", "--analysis-id", "other-analysis"]
-    if module == "pathway_index.grouped_summary":
+    if module == "mechanisms.network_structure.grouped_summary":
         arguments.extend(["--cutoff", ".6"])
     databases = [tmp_path / "primary.sqlite", tmp_path / "data1.sqlite"]
     for path in databases:
@@ -55,7 +55,7 @@ def test_original_cli_preserves_repeated_databases_and_environment_selection(
         consumer.main(arguments)
     assert len(reads) == 1
     selected, options = reads[0]
-    if module in ("epsilon_scan.plot", "replicate.plot"):
+    if module in ("sensitivity.confidence_boundary.plot", "mechanisms.network_structure.closure_comparison"):
         assert selected == (databases if explicit else None)
     else:
         assert selected == tuple(databases if explicit else environment_databases)
@@ -77,9 +77,9 @@ def test_original_cli_rejects_or_forwards_repeated_input_paths_without_deduplica
     database = tmp_path / "same.sqlite"
     database.touch()
     arguments = ["--database", str(database), "--database", str(database), "--output", str(tmp_path)]
-    if module == "pathway_index.grouped_summary":
+    if module == "mechanisms.network_structure.grouped_summary":
         arguments.extend(["--cutoff", ".6"])
-    if module in ("epsilon_scan.plot", "replicate.plot"):
+    if module in ("sensitivity.confidence_boundary.plot", "mechanisms.network_structure.closure_comparison"):
         with pytest.raises(SelectionCaptured):
             consumer.main(arguments)
         assert reads == [[database, database]]
@@ -100,7 +100,7 @@ def test_tolerance_and_replication_entries_render_the_combined_readonly_selectio
     from ehk.analysis.models import AnalysisProtocol
     from ehk.analysis.records import ScenarioStatistics, StatisticsStore
 
-    module = "epsilon_scan.plot" if mode == "epsilon" else "replicate.plot"
+    module = "sensitivity.confidence_boundary.plot" if mode == "epsilon" else "mechanisms.network_structure.closure_comparison"
     consumer = importlib.import_module(f"experiments.paper.{module}")
     databases = [tmp_path / "primary.sqlite", tmp_path / "data1.sqlite"]
     for index, database in enumerate(databases):

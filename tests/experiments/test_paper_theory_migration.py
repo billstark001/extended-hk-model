@@ -13,7 +13,7 @@ def test_source_packages_follow_repository_dependency_direction():
     for package in ("common", "ehk", "theory"):
         forbidden = {"experiments"} | ({"ehk", "theory"} if package == "common" else set())
         for path in (root / "src" / package).rglob("*.py"):
-            for node in ast.walk(ast.parse(path.read_text())):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = (
                     [alias.name for alias in node.names]
                     if isinstance(node, ast.Import)

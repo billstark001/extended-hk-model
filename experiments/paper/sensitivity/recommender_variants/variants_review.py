@@ -1,5 +1,7 @@
 """Prepare and compose portable OpinionRandom factorial review figures."""
 
+from common.statistics import student_t_mean_interval
+
 import argparse
 import json
 from pathlib import Path
@@ -21,7 +23,6 @@ from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIA
 from experiments.paper.sensitivity.recommender_variants.figure_models import (
     FactorialObservation, MatchedContrast, MatchedCoverage, MatchedMean, ReviewLayout, ReviewPlotData, ReviewStratum,
 )
-from common.statistics import student_t_mean_interval
 
 SCHEMA = 1
 FACTORS = ((1, 0), (4, 0), (1, 2), (4, 2))

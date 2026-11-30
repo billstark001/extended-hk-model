@@ -6,8 +6,8 @@ from pathlib import Path
 
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from ehk.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from experiments.paper.mechanisms.network_structure.bar_plot import apply_figure5_axis, plot_grouped_bars, write_bar_caption
 from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, _metrics, history_in_scope
 

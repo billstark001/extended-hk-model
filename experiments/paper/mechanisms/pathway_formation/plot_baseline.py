@@ -365,7 +365,7 @@ def render_figure(cases: tuple[CaseData, CaseData]) -> Figure:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, help="Raw run root; defaults to the local_mech workspace.")
-    parser.add_argument("--output", type=Path, help="Figure directory; defaults to EHK_MECHANISM_OUTPUT_DIR/figures.")
+    parser.add_argument("--output", type=Path, help="Figure directory; defaults to EHK_PATHWAY_FORMATION_OUTPUT_DIR/figures.")
     args = parser.parse_args(argv)
     root = args.workspace.expanduser().resolve() if args.workspace is not None else workspace_dir("local_mech")
     output = args.output.expanduser().resolve() if args.output is not None else PATHWAY_FORMATION_OUTPUT.resolve() / "figures"
@@ -390,7 +390,7 @@ def main(argv=None) -> int:
     implementation = {
         "experiments/paper/mechanisms/pathway_formation/plot_baseline.py": sha(__file__),
         "experiments/paper/mechanisms/pathway_formation/figure1_design.py": sha(Path(__file__).with_name("figure1_design.py")),
-        "src/common/plotting/core.py": sha(Path(__file__).resolve().parents[3] / "src/common/plotting/core.py"),
+        "src/common/plotting/core.py": sha(Path(__file__).resolve().parents[4] / "src/common/plotting/core.py"),
     }
     protocol = analysis_protocol()
     key = fingerprint({"sources": sources, "analysis": protocol, "figure": implementation})

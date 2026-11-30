@@ -17,8 +17,8 @@ from ehk.analysis.selection import (
     read_statistics,
     select_statistics,
 )
-from experiments.paper.paths import REPOSTING_OUTPUT
 from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.paths import REPOSTING_OUTPUT
 from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, history_in_scope
 
 

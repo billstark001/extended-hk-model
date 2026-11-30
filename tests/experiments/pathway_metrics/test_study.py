@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict, replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -166,7 +167,7 @@ def test_batch_is_previewed_then_frozen_without_replacing_full_design(prepared, 
 
 def previous_collector_protocol(protocol):
     current_path = str(__import__("pathlib").Path(core.__file__).resolve())
-    previous_path = current_path.replace("pathway_metrics", "pathway_index").replace("collection.py", "cutoff_validation.py")
+    previous_path = str(Path(current_path).parents[4] / "experiments/paper/pathway_index/cutoff_validation.py")
     sources = dict(protocol.source_sha256)
     sources[previous_path] = sources.pop(current_path)
     return replace(protocol, source_sha256=sources)

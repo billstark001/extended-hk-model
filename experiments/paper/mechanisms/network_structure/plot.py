@@ -7,8 +7,8 @@ from pathlib import Path
 
 from common.plotting import plt_save_and_close
 from ehk.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from experiments.paper.mechanisms.network_structure.bar_plot import (
     figure5_summary_details, render_figure5, write_figure5_caption,
 )

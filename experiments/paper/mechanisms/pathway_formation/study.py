@@ -168,7 +168,7 @@ def analyze(directory, *, endpoint_complement=True, concurrency=1, force=False):
         index = export_snapshots(directory)
         plan = read_plan(directory / "plan.json")
         protocol = analysis_protocol(AnalysisOptions(endpoint_complement=endpoint_complement))
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[4]
         own_sources = (Path(__file__), Path(__file__).with_name("contracts.py"), Path(__file__).with_name("design.py"))
         protocol = replace(protocol, analysis_sources={
             **protocol.analysis_sources, **{path.relative_to(root).as_posix(): sha(path) for path in own_sources}

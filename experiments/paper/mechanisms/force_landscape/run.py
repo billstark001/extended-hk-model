@@ -31,7 +31,7 @@ from experiments.paper.mechanisms.force_landscape.scenarios import (
 )
 from experiments.paths import SMP_PROBE_BINARY
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 
 
 def _probe_steps(active_step: int) -> np.ndarray:

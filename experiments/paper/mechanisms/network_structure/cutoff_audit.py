@@ -23,7 +23,7 @@ import pandas as pd
 
 ANALYSIS = "e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e"
 NAMESPACE = "ehk-paper-statistics-v3"
-MODEL_ROOT = Path(__file__).resolve().parents[3]
+MODEL_ROOT = Path(__file__).resolve().parents[4]
 CUTOFFS = (.6, .7)
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
 
@@ -108,7 +108,7 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
         return " / ".join(f"{pct(key, c):+.2f}%" for c in CUTOFFS)
     database_options = " ".join(f'--database "{path.resolve().as_posix()}"' for path in databases)
     database_labels = ", ".join(f"`{path.resolve().as_posix()}`" for path in databases)
-    command = (f"{MODEL_ROOT.as_posix()}/.venv/Scripts/python.exe -m experiments.paper.pathway_metrics.figure5 "
+    command = (f"{MODEL_ROOT.as_posix()}/.venv/Scripts/python.exe -m experiments.paper.mechanisms.network_structure.cutoff_audit "
                f'--history-scope {history_scope} {database_options} --output "{destination.resolve().as_posix()}"')
     design_text = (
         "本范围按原设计汇总 StructureM9 的 `k_h=0` 与 OpinionM9 的 `k_h=0,2,6`。Opinion 帖子的历史选择已有自然规则；Structure 若追加历史，需要另选随机、衰减等额外机制，属于新的模型设定。因此这里比较的是原设计的算法机制集合，不需要为这次复核新增 Structure 历史运行。各历史条件的分层同时保留。"

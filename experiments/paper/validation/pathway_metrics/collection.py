@@ -117,7 +117,7 @@ class ComparisonResult:
 
 def make_protocol(binary: Path) -> ComparisonProtocol:
     binding = Path(smp_bindings.__file__).resolve().parent
-    root = Path(__file__).resolve().parents[3]
+    root = Path(__file__).resolve().parents[4]
     files = [Path(__file__), root / "src/ehk/metrics/pathway.py",
              root / "src/ehk/analysis/statistics.py"]
     files.extend(root / name for name in PRIMARY_READER_SOURCES)

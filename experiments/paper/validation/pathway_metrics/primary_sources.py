@@ -12,7 +12,7 @@ from ehk.analysis.locations import resolve_statistics_databases
 
 PRIMARY_READER_SOURCES = (
     "experiments/paper/validation/pathway_metrics/primary_sources.py",
-    "experiments/paper/paths.py",
+    "src/ehk/analysis/locations.py",
     "src/ehk/analysis/records.py",
     "src/common/storage/documents.py",
 )

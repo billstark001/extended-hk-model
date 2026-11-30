@@ -1,8 +1,10 @@
 # New bridge workflow identities must survive checkout on Windows and Unix.
-experiments/paper/bridge_dynamics/*.py text eol=lf
+experiments/paper/**/*.py text eol=lf
 src/ehk/bridges/*.py text eol=lf
 src/ehk/micro/bridge_collection.py text eol=lf
 src/common/survival.py text eol=lf
 src/common/statistics.py text eol=lf
 src/common/io/paths.py text eol=lf
 src/common/storage/tables.py text eol=lf
+src/ehk/analysis/*.py text eol=lf
+src/ehk/micro/*.py text eol=lf

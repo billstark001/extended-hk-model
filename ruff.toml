@@ -1,5 +1,5 @@
 # Keep short scientific expressions and containers compact.
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 extend-exclude = ["outputs", "build", "dist"]
 

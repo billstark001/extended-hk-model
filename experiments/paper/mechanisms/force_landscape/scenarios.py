@@ -15,8 +15,8 @@ NORMALIZED_TIMES = tuple(i / 10 for i in range(11))
 # uint64 values exactly in this representation.
 PROBE_RNG = {"Algorithm": "pcg64-dxsm-v1", "Seed1": "0x4c414e4453434150", "Seed2": "0x50524f4245323032"}
 
-INPUT_DIR = register_path("EHK_SOCIAL_FORCE_INPUT_DIR", "outputs/experiments/paper/mechanism_cases/raw")
-OUTPUT_DIR = register_path("EHK_SOCIAL_FORCE_OUTPUT_DIR", "outputs/experiments/drift_probe")
+INPUT_DIR = register_path("EHK_SOCIAL_FORCE_INPUT_DIR", "outputs/experiments/paper/mechanisms/pathway_formation/raw")
+OUTPUT_DIR = register_path("EHK_SOCIAL_FORCE_OUTPUT_DIR", "outputs/experiments/paper/mechanisms/force_landscape")
 
 
 @dataclass(frozen=True)

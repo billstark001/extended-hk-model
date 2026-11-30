@@ -42,7 +42,7 @@ def load_probe_landscape(scenario_key: str, result_dir: str | Path | None = None
     if not path.is_file():
         raise FileNotFoundError(
             f"probe landscape not found: {path}; run "
-            f"`python -m experiments.drift_probe.run "
+            f"`python -m experiments.paper.mechanisms.force_landscape.run "
             f"--scenario {scenario_key} --no-plot` first"
         )
 

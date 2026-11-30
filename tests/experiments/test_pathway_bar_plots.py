@@ -90,7 +90,7 @@ def test_raw_bar_entry_point_matches_paper_axes_without_changing_bar_values(tmp_
     ]
     monkeypatch.setattr(selection, "read_statistics", lambda *args, **kwargs: records)
     monkeypatch.setattr(selection, "descriptive_iw_cutoff", lambda: .6)
-    monkeypatch.setenv("EHK_PATHWAY_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("EHK_NETWORK_STRUCTURE_OUTPUT_DIR", str(tmp_path))
     monkeypatch.setenv("SIMULATION_STAT_DIR", str(tmp_path))
     monkeypatch.delenv("EHK_STATS_DATABASES", raising=False)
     (tmp_path / "stats-v3.sqlite").touch()
@@ -216,7 +216,7 @@ def test_shared_renderer_preserves_missing_groups_and_metric_missingness():
 
 def test_audit_figure5_uses_same_renderer_and_paper_axes(tmp_path, monkeypatch):
     from experiments.paper.mechanisms.network_structure import bar_plot
-    from experiments.paper.mechanisms.network_structure import cutoff_audit as figure5
+    from experiments.paper.mechanisms.network_structure import cutoff_audit
     import common.plotting as plotting
 
     _, summary, _ = summarize(_figure5_rows(), .6, history_scope="original-design")
@@ -237,5 +237,5 @@ def test_audit_figure5_uses_same_renderer_and_paper_axes(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bar_plot, "render_figure5", render)
     monkeypatch.setattr(plotting, "plt_save_and_close", save)
-    figure5.plot(summary, .6, tmp_path)
+    cutoff_audit.plot(summary, .6, tmp_path)
     assert len(rendered) == 1 and rendered[0][0] is summary and rendered[0][1] == {}

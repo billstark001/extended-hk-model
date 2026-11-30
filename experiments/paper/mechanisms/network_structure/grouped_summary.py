@@ -12,8 +12,8 @@ import pandas as pd
 from common.io.json import atomic_json
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, recorded_endpoint_complement, source_counts
-from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from ehk.analysis.trajectories import piecewise_linear_integral_trapz
 
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")

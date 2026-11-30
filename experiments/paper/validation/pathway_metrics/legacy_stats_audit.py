@@ -30,7 +30,7 @@ from ehk.analysis.locations import resolve_statistics_databases
 
 from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 PRIMARY = "e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e"
 ORIGINS = {"data2": "original-data2", "ssd_tmp": "original-data3"}
 TABLES = "ehk-legacy-stats-audit-tables-v1"

@@ -4,7 +4,6 @@ from typing import Iterable, TypeVar
 
 import numpy as np
 
-import experiments.paper.protocols as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, select_statistics
@@ -15,8 +14,6 @@ T1 = TypeVar("T1")
 T2 = TypeVar("T2")
 
 
-rs_keys = list(cfg.GRADATION_RECOMMENDATIONS)
-tw_keys = list(cfg.REPOST_AXIS)
 
 
 setup_paper_params()

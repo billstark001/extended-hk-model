@@ -28,8 +28,8 @@ from common.io.paths import reject_output_overlap
 from ehk.analysis.selection import read_statistics
 from experiments.paper.reposting.natural_evolution import line_figures as bridge_lines
 from experiments.paper.reposting.natural_evolution.plot_cluster_and_repost import _moving_curve, fit_uncertainty_limits
-from experiments.paper.paths import REPOSTING_OUTPUT
 from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.paths import REPOSTING_OUTPUT
 from experiments.paper.mechanisms.network_structure.grouped_summary import history_in_scope
 
 

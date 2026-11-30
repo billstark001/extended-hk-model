@@ -12,7 +12,6 @@ from experiments.paper.sensitivity.recommender_variants import design as cfg
 
 
 def make_plan():
-    # Keep the historical on-disk study/profile names and schema unchanged.
     return Plan(schema=cfg.DESIGN_VERSION, study="paper_recommendation", profile=cfg.STUDY,
                 protocol=cfg.design_protocol(), tasks=tuple(cfg.generate_tasks()))
 

@@ -5,8 +5,8 @@ import numpy as np
 
 from common.plotting import plt_figure, plt_save_and_close
 
-from experiments.paper.interventions.staged_switching.labels import label
 from ehk.plotting.effects import measurement_label
+from experiments.paper.interventions.staged_switching.labels import label
 from experiments.paper.interventions.staged_switching import design as cfg
 
 
