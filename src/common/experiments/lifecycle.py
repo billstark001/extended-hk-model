@@ -14,6 +14,7 @@ from typing import Any, cast
 from common.io.json import atomic_json
 from common.io.json import json_default
 from common.runtime.failures import ProtocolError
+from common.runtime.locks import file_lock
 
 
 @dataclass(kw_only=True, slots=True)
@@ -69,37 +70,12 @@ def read_owned(path: Path, root: Path) -> dict[str, Any]:
 @contextmanager
 def session_lock(directory: Path):
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "session.lock").open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() == 0:
-                handle.write(b"\0")
-                handle.flush()
-            handle.seek(0)
-        else:
-            import fcntl
-
-        try:
-            if os.name == "nt":
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            raise RuntimeError(f"run already active: {directory}") from error
-        try:
-            handle.seek(0)
-            handle.truncate()
-            handle.write(str(os.getpid()).encode("ascii"))
-            handle.flush()
-            yield
-        finally:
-            if os.name == "nt":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+    with file_lock(directory / 'session.lock', busy_message=f'run already active: {directory}') as handle:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(os.getpid()).encode('ascii'))
+        handle.flush()
+        yield
 
 
 def recover_task_lock(directory: Path) -> None:

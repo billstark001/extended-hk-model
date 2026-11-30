@@ -6,9 +6,10 @@ import gzip
 import hashlib
 import json
 import os
-import tempfile
 from dataclasses import fields, is_dataclass
 from pathlib import Path
+
+from common.io.atomic import atomic_path
 
 
 def json_default(value):
@@ -43,35 +44,33 @@ def sha(path):
     return digest.hexdigest()
 
 
-def atomic_json(path, value):
+def decode_json(data, origin='JSON input'):
+    """Decode strict JSON, rejecting the nonstandard NaN/Infinity constants."""
+    def invalid(value):
+        raise ValueError(f'Nonfinite JSON constant {value} in {origin}')
+    return json.loads(data, parse_constant=invalid)
+
+
+def read_json(path):
+    return decode_json(Path(path).read_bytes(), str(path))
+
+
+def atomic_json(path, value, *, compact=False):
     """Create parents and replace a JSON file atomically after flushing its temporary file; reject nonfinite values."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(value, indent=2, sort_keys=True, allow_nan=False, default=json_default) + "\n")
+    options = (dict(ensure_ascii=False, separators=(',', ':')) if compact
+               else dict(indent=2, sort_keys=True))
+    with atomic_path(path) as temporary:
+        with temporary.open('w', encoding='utf-8') as f:
+            f.write(json.dumps(value, **options, allow_nan=False, default=json_default) + "\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
 
 
 def save_result(path, value):
     """Create parents and atomically replace a gzip record containing canonical JSON."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
-    os.close(fd)
-    try:
-        with gzip.open(temp, "wt") as f:
+    with atomic_path(path) as temporary:
+        with gzip.open(temporary, "wt") as f:
             f.write(canonical(value))
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
 
 
 def read_result(path):

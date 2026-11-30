@@ -10,6 +10,8 @@ import re
 import sqlite3
 from typing import Any
 
+from common.io.atomic import atomic_path
+
 
 def _identifier(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
@@ -167,3 +169,30 @@ class RowTables:
                 writer.writerow(row)
                 count += 1
         return count
+
+
+def _schema_type(values):
+    available = [value for value in values if value is not None]
+    if all(isinstance(value, (int,bool)) for value in available): return "INTEGER"
+    if all(isinstance(value, (int,float,bool)) for value in available): return "REAL"
+    if all(isinstance(value, str) for value in available): return "TEXT"
+    raise TypeError("analysis tables support scalar integer, real and text columns")
+
+
+def write_tables(path, tables):
+    """One replaceable analysis database; CSV is an explicit export product."""
+    with atomic_path(path) as temporary:
+        connection = sqlite3.connect(temporary)
+        try:
+            with connection:
+                for name, source in tables.items():
+                    rows = list(source)
+                    columns = list(dict.fromkeys(key for row in rows for key in row)) or ["status"]
+                    definitions = ",".join(_identifier(column) + ' '+_schema_type(row.get(column) for row in rows) for column in columns)
+                    connection.execute('CREATE TABLE ' + _identifier(name) + ' ('+definitions+') STRICT')
+                    if rows:
+                        insert = 'INSERT INTO ' + _identifier(name) + ' VALUES ('+','.join('?' for _ in columns)+')'
+                        connection.executemany(insert, [tuple(row.get(column) for column in columns) for row in rows])
+                connection.execute("PRAGMA user_version=1")
+        finally:
+            connection.close()
