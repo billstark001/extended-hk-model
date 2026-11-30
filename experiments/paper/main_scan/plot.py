@@ -10,12 +10,13 @@ import numpy as np
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
 
-import experiments.paper.scenarios as cfg
+from experiments.paper.main_scan import design as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import read_statistics, select_statistics
-from experiments.paper.paths import MAIN_SCAN_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, history_in_scope
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import read_statistics, select_statistics
+from experiments.paper.paths import MAIN_SCAN_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, history_in_scope
 
 
 @dataclass(frozen=True, slots=True)

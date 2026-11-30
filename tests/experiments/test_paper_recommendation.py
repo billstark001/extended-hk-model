@@ -13,24 +13,24 @@ from common.io.json import fingerprint
 from ehk.metrics.homophily import mean_followee_edge_concordance, uniform_concordance_probability
 from ehk.metrics.pathway import first_passage
 from ehk.metrics.trajectory import pathway_index
-from experiments.paper.recommendation import design as cfg
-from experiments.paper.recommendation.analysis import (
+from experiments.paper.interventions.staged_switching import design as cfg
+from experiments.paper.interventions.staged_switching.analysis import (
     completed_cell_task_ids,
     contrast_table,
     coverage_by_setting,
     stage_gate,
     stage_interactions,
 )
-from experiments.paper.recommendation.design import generate_tasks, select_stages
-from experiments.paper.recommendation_shared.analysis import (
-    EFFECTS,
+from experiments.paper.interventions.staged_switching.design import generate_tasks, select_stages
+from experiments.paper.comparison_protocol import EFFECTS
+from ehk.analysis.arms import (
     EXPOSURE_COUNTS,
     SLOT_MEASURES,
     SLOT_SOURCES,
     exposure_columns,
     summarize_arm,
 )
-from experiments.paper.recommender_variants import design as variants_design
+from experiments.paper.sensitivity.recommender_variants import design as variants_design
 
 
 def test_consensus_and_separated_opinions_have_different_passages():
@@ -200,7 +200,7 @@ def test_new_exposure_protocol_requires_actual_counters():
 
 def test_new_analysis_rejects_old_design_schema(tmp_path):
     from ehk.domain import freeze_plan
-    from experiments.paper.recommendation import analysis
+    from experiments.paper.interventions.staged_switching import analysis
 
     freeze_plan(tmp_path / "plan.json", replace(fixture_plan(tasks=generate_tasks("staged")[:1]), schema=1))
     with pytest.raises(ValueError, match="unsupported recommendation design version"):
@@ -210,7 +210,7 @@ def test_new_analysis_rejects_old_design_schema(tmp_path):
 def test_late_exposure_plot_covers_every_repost_setting(tmp_path, monkeypatch):
     import matplotlib.pyplot as plt
 
-    from experiments.paper.recommendation import plot
+    from experiments.paper.interventions.staged_switching import plot
 
     captured = []
 

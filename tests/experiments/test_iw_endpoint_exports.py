@@ -1,10 +1,10 @@
 """Stored endpoint conventions remain visible in canonical grouped exports."""
 import pytest
-from experiments.paper.analysis.models import AnalysisProtocol
+from ehk.analysis.models import AnalysisProtocol
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.analysis.selection import read_statistics, recorded_endpoint_complement
-from experiments.paper.pathway_index.grouped_summary import summarize
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.selection import read_statistics, recorded_endpoint_complement
+from experiments.paper.mechanisms.network_structure.grouped_summary import summarize
 
 
 def test_stored_conventions_are_not_replaced_by_the_new_default():

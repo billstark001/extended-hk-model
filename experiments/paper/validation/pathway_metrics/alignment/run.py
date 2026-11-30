@@ -6,12 +6,12 @@ from pathlib import Path
 from dataclasses import replace
 
 from ehk.domain import to_wire
-from .contracts import CollectionManifest, CollectionSummary, PipelinePaths, PipelineStatus
+from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest, CollectionSummary, PipelinePaths, PipelineStatus
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.io.json import atomic_json, sha
 
-from . import core, raw, report
+from experiments.paper.validation.pathway_metrics.alignment import core, raw, report
 
 RETRYABLE_SOURCE_CHANGE = "raw source files changed during canonical metric calculation"
 

@@ -10,20 +10,10 @@ import pandas as pd
 from common.io.json import atomic_json
 from ehk.domain import ArmTotals, parse_binding, rows_frame, to_wire
 from common.plotting import setup_paper_params
-from experiments.paper.recommendation_shared import plot as shared_plot
+from ehk.plotting import effects as shared_plot
 
-from . import design as cfg
-from .analysis import (
-    FACTORIAL_CONTRASTS,
-    completed_cell_task_ids,
-    completed_task_ids,
-    contrast_table,
-    coverage_by_setting,
-    opinion_random_factorial,
-    read_study,
-    study_tables,
-    variant_arm_coverage,
-)
+from experiments.paper.sensitivity.recommender_variants import design as cfg
+from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, completed_cell_task_ids, completed_task_ids, contrast_table, coverage_by_setting, opinion_random_factorial, read_study, study_tables, variant_arm_coverage
 
 
 def _plot_scope(
@@ -49,7 +39,7 @@ def _plot_scope(
                      stem="opinion_random_factorial", setting=setting, repost=repost, title=title)
 
 
-from experiments.paper.recommendation_shared.storage import write_table
+from ehk.analysis.storage import write_table
 
 
 def analyze(directory: Path, output: Path, *, make_figures=True):

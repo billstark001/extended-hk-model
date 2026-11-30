@@ -8,8 +8,8 @@ import pytest
 from common.experiments.plans import read_plan
 from common.io.json import atomic_json, sha
 from common.runtime.failures import ProtocolError
-from experiments.paper.mechanism_cases import figure1_design as design
-from experiments.paper.scenarios import execution_tasks, mechanism_tasks
+from experiments.paper.mechanisms.pathway_formation import figure1_design as design
+from experiments.paper.protocols import execution_tasks, mechanism_tasks
 
 
 def test_figure1_metadata_matches_verified_repost_variants_without_changing_legacy_cases():

@@ -9,8 +9,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.mechanism_cases import plot_cluster_and_repost as plot
+from ehk.analysis.records import ScenarioStatistics
+from experiments.paper.reposting.natural_evolution import plot_cluster_and_repost as plot
 
 
 @pytest.fixture

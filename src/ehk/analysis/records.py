@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from common.io.json import fingerprint
 from common.storage.documents import DocumentStore
 from ehk.domain import ScenarioMetadata, InputIdentity, parse_metadata, parse_dataclass
-from .models import AnalysisProtocol
+from ehk.analysis.models import AnalysisProtocol
 
 
 @dataclass(slots=True)

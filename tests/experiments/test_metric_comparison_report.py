@@ -10,10 +10,10 @@ from common.io.json import atomic_json, sha
 from ehk.domain import read_plan
 from common.io.json import canonical
 from tests.experiments import recommendation_fixtures as fixtures
-from experiments.paper.metric_comparison.contracts import PreparationManifest, ComparisonManifest, Weighting, Coverage
-from experiments.paper.recommendation_shared.storage import StudyStore, write_table
-from experiments.paper.metric_comparison.core import PATH_KEYS, prepare
-from experiments.paper.metric_comparison.report import (
+from experiments.paper.validation.pathway_metrics.alignment.contracts import PreparationManifest, ComparisonManifest, Weighting, Coverage
+from ehk.analysis.storage import StudyStore, write_table
+from experiments.paper.validation.pathway_metrics.alignment.core import PATH_KEYS, prepare
+from experiments.paper.validation.pathway_metrics.alignment.report import (
     STATE_METRICS,
     checkpoint_table,
     effect_summaries,
@@ -155,7 +155,7 @@ def test_report_authenticates_and_renders_scientific_artifacts(tmp_path, monkeyp
         result["opinion_peaks"] = 2
         result["saved_count_matches"] = None
         return result
-    monkeypatch.setattr("experiments.paper.metric_comparison.report.endpoint_features", features)
+    monkeypatch.setattr("experiments.paper.validation.pathway_metrics.alignment.report.endpoint_features", features)
     prep, compared = _evidence(tmp_path)
     output = tmp_path / "report"
     result = report(prep, compared, output)

@@ -164,8 +164,8 @@ def test_persistent_smp_reads_enriched_view_posts(tmp_path):
 
 @pytest.mark.parametrize("persisted_metadata", [False, True])
 def test_drift_probe_uses_native_source_without_loading_raw_history(tmp_path, monkeypatch, persisted_metadata):
-    from experiments.drift_probe.run import run_scenario
-    from experiments.drift_probe.scenarios import LandscapeScenario
+    from experiments.paper.mechanisms.force_landscape.run import run_scenario
+    from experiments.paper.mechanisms.force_landscape.scenarios import LandscapeScenario
 
     scenario = LandscapeScenario("fixture", "legacy", 10, "fixture", 0.1, 0.0)
     directory = tmp_path / "legacy"

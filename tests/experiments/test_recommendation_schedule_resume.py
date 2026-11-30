@@ -9,9 +9,9 @@ from dataclasses import replace
 from ehk.domain import FullResult, Task, freeze_plan
 from tests.experiments.recommendation_fixtures import arm
 from ehk.micro.scenarios import create_scenario_metadata
-from experiments.paper.recommendation_shared.storage import StudyStore
-from experiments.paper.recommendation_shared import runtime
-from experiments.paper.recommender_variants import study
+from ehk.analysis.storage import StudyStore
+from ehk.micro import paired as runtime
+from experiments.paper.sensitivity.recommender_variants import study
 
 
 def cached_fixture(tmp_path, monkeypatch, *, pending):

@@ -8,9 +8,9 @@ from collections.abc import Callable, Iterable, Sequence
 
 from common.settings import environment_value
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from experiments.paper.analysis.models import AnalysisProtocol
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.paths import StatisticsDatabases, resolve_statistics_databases
+from ehk.analysis.models import AnalysisProtocol
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.locations import StatisticsDatabases, resolve_statistics_databases
 
 StatisticFilter = Callable[[ScenarioStatistics], bool]
 

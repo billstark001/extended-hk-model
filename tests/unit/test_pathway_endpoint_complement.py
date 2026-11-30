@@ -3,14 +3,14 @@
 import numpy as np
 import pytest
 from dataclasses import FrozenInstanceError
-from experiments.paper.analysis.models import AnalysisOptions
+from ehk.analysis.models import AnalysisOptions
 
 from common.io.json import fingerprint
 from ehk.metrics.protocol import METRIC_PROTOCOL, METRIC_REVISION, metric_protocol
 from ehk.metrics.trajectory import pathway_index
 from ehk.micro.observables import c
-from experiments.paper.analysis.run import _build_parser
-from experiments.paper.analysis.statistics import analysis_protocol
+from experiments.paper.analyze import _build_parser
+from ehk.analysis.statistics import analysis_protocol
 
 
 def test_default_completion_and_explicit_observed_integral_for_consensus_return():

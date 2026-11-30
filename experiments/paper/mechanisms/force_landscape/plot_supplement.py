@@ -10,12 +10,12 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from scipy.interpolate import interp1d
 
-import experiments.paper.scenarios as cfg
+import experiments.paper.protocols as cfg
 from common.numerics import estimate_force_field_kde
 from common.storage.documents import DocumentStore
 from common.io.json import fingerprint, sha
-from experiments.paper.analysis.statistics import analysis_protocol, source_identity
-from experiments.paper.analysis.models import AnalysisProtocol
+from ehk.analysis.statistics import analysis_protocol, source_identity
+from ehk.analysis.models import AnalysisProtocol
 from ehk.domain import ScenarioMetadata, InputIdentity
 from common.plotting import plt_figure, setup_paper_params
 from ehk.micro.observables import c
@@ -27,14 +27,14 @@ from ehk.plotting.landscape import (
     potential_from_force,
     save_landscape_figure,
 )
-from experiments.drift_probe.analyze import LANDSCAPE_CHOICES, LandscapeKind, plot_probe_potential
-from experiments.paper.paths import MECHANISM_OUTPUT
+from experiments.paper.mechanisms.force_landscape.analyze import LANDSCAPE_CHOICES, LandscapeKind, plot_probe_potential
+from experiments.paper.paths import FORCE_LANDSCAPE_OUTPUT
 from experiments.workspaces import workspace_dir
 
 if TYPE_CHECKING:
     from smp_bindings import RawSimulationRecord
 
-CACHE_FILE_PATH = MECHANISM_OUTPUT.resolve() / "derived" / "analysis.sqlite"
+CACHE_FILE_PATH = FORCE_LANDSCAPE_OUTPUT.resolve() / "derived" / "analysis.sqlite"
 PLOT_RES = 100
 EXTRAPOLATE_FILL: float = "extrapolate"  # type: ignore
 
@@ -347,7 +347,7 @@ if __name__ == "__main__":
         ["baseline", "influence", "retweet", "op_recsys"],
         4,
         ["baseline", "+influence", "+retweet", "opinion rec."],
-        str(MECHANISM_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g1"),
+        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g1"),
         landscape=args.landscape,
     )
     plot_group(
@@ -355,6 +355,6 @@ if __name__ == "__main__":
         ["phase1", "phase2", "phase3", "phase4", "phase5"],
         5,
         [],
-        str(MECHANISM_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g2"),
+        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g2"),
         landscape=args.landscape,
     )

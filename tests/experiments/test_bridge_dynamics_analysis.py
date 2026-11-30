@@ -23,7 +23,7 @@ import numpy as np
 from common.experiments.progress import Progress
 from common.io.json import fingerprint, sha
 from common.statistics import box_summary
-from experiments.paper.bridge_dynamics import analysis, figures
+from experiments.paper.reposting.natural_evolution import analysis, figures
 from tests.test_bridge_dynamics_library import write_collection
 
 
@@ -117,13 +117,13 @@ class AnalysisExportTests(unittest.TestCase):
             expected = dict(study_id=manifest["study_id"], task_id=selected["id"],
                             source_fingerprint=selected["source_fingerprint"])
             self.assertEqual(store.metadata["user_metadata"], expected)
-        patcher = mock.patch("experiments.paper.bridge_dynamics.study.validate_native_collection",
+        patcher = mock.patch("experiments.paper.reposting.natural_evolution.study.validate_native_collection",
                              side_effect=validate_fixture)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_progress_phases_keep_na_work_distinct_and_stdout_json_only(self):
-        from experiments.paper.bridge_dynamics.__main__ import main
+        from experiments.paper.reposting.natural_evolution.__main__ import main
 
         identities = [task("one", "A"), task("missing", "B")]
         study = write_study(self.root / "study", identities, completed=("one",))

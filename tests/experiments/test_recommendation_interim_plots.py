@@ -11,12 +11,12 @@ import pytest
 from ehk.domain import Binding, freeze_plan, to_wire
 from tests.experiments.recommendation_fixtures import (
     arm, plan as fixture_plan, stage, staged)
-from experiments.paper.recommendation.design import generate_tasks
+from experiments.paper.interventions.staged_switching.design import generate_tasks
 from common.io.json import atomic_json
-from experiments.paper.recommendation import plot
-from experiments.paper.recommendation_shared import plot as shared_plot
-from experiments.paper.recommendation_shared.analysis import EFFECTS
-from experiments.paper.recommendation_shared.storage import StudyStore
+from experiments.paper.interventions.staged_switching import plot
+from ehk.plotting import effects as shared_plot
+from experiments.paper.comparison_protocol import EFFECTS
+from ehk.analysis.storage import StudyStore
 
 
 def test_coverage_distinguishes_unplanned_and_unfinished_cells(tmp_path, monkeypatch):

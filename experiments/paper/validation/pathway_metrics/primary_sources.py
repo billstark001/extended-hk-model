@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from common.storage.documents import DocumentStore, decode_document
-from experiments.paper.analysis.records import StatisticsStore
-from experiments.paper.paths import resolve_statistics_databases
+from ehk.analysis.records import StatisticsStore
+from ehk.analysis.locations import resolve_statistics_databases
 
 PRIMARY_READER_SOURCES = (
-    "experiments/paper/pathway_metrics/primary_sources.py",
+    "experiments/paper/validation/pathway_metrics/primary_sources.py",
     "experiments/paper/paths.py",
-    "experiments/paper/analysis/records.py",
+    "src/ehk/analysis/records.py",
     "src/common/storage/documents.py",
 )
 

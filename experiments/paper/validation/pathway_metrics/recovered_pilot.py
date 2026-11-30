@@ -102,8 +102,8 @@ def main():
     sys.path[:0] = [str(args.model_root / "src"), str(args.model_root)]
     from common.storage.documents import DocumentStore
     from ehk.metrics.pathway import FirstPassage
-    from experiments.paper.paths import resolve_statistics_databases
-    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
+    from ehk.analysis.locations import resolve_statistics_databases
+    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
     with DocumentStore(pilot_database, readonly=True) as store:
         store.connection.execute("BEGIN")

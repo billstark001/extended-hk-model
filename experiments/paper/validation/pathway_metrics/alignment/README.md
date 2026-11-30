@@ -12,7 +12,7 @@ This offline workflow evaluates the paper's single `I_p/I_s/I_h/I_w` protocol on
 ## Prepare
 
 ```sh
-python -m experiments.paper.metric_comparison prepare \
+python -m experiments.paper.validation.pathway_metrics.alignment prepare \
   --bundle /path/to/staged-bundle --bundle /path/to/timing-bundle \
   --output /path/to/new-preparation
 ```
@@ -24,7 +24,7 @@ The preparation's `analysis.sqlite` holds `points.csv.gz`, `paths.csv` and `task
 ## Analyze and resume
 
 ```sh
-python -m experiments.paper.metric_comparison collect-raw \
+python -m experiments.paper.validation.pathway_metrics.alignment collect-raw \
   --preparation /path/to/preparation --output /path/to/collection --workers 4
 ```
 
@@ -39,10 +39,10 @@ The collection stores `indices.csv.gz` and `pathways.csv` in `analysis.sqlite`, 
 ## Collect tables and plot
 
 ```sh
-python -m experiments.paper.metric_comparison compare \
+python -m experiments.paper.validation.pathway_metrics.alignment compare \
   --preparation /path/to/preparation --collection /path/to/collection \
   --output /path/to/comparison
-python -m experiments.paper.metric_comparison.report \
+python -m experiments.paper.validation.pathway_metrics.alignment.report \
   --preparation /path/to/preparation --comparison /path/to/comparison \
   --output /path/to/report
 ```
@@ -52,7 +52,7 @@ The report retains matched endpoints, actual horizons, shared-prefix first obser
 One command performs collection, alignment and reporting:
 
 ```sh
-python -m experiments.paper.metric_comparison.run \
+python -m experiments.paper.validation.pathway_metrics.alignment.run \
   --preparation /path/to/preparation --output /path/to/pipeline --workers 4
 ```
 

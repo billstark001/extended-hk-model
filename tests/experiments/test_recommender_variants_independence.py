@@ -7,9 +7,9 @@ import pytest
 
 from ehk.domain import freeze_plan
 from common.io.json import atomic_json
-from experiments.paper.recommendation_shared.storage import StudyStore
-from experiments.paper.recommendation import design as stage_design
-from experiments.paper.recommender_variants import analysis, design
+from ehk.analysis.storage import StudyStore
+from experiments.paper.interventions.staged_switching import design as stage_design
+from experiments.paper.sensitivity.recommender_variants import analysis, design
 from tests.experiments.recommendation_fixtures import plan as fixture_plan
 
 
@@ -17,7 +17,7 @@ def test_variant_authoring_imports_do_not_depend_on_intervention_modules(monkeyp
     original_import = builtins.__import__
 
     def guarded_import(name, *args, **kwargs):
-        if name == "experiments.paper.recommendation" or name.startswith("experiments.paper.recommendation."):
+        if name == "experiments.paper.interventions.staged_switching" or name.startswith("experiments.paper.interventions.staged_switching."):
             raise AssertionError(f"intervention dependency: {name}")
         return original_import(name, *args, **kwargs)
 

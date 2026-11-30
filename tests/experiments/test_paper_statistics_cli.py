@@ -97,8 +97,8 @@ def test_tolerance_and_replication_entries_render_the_combined_readonly_selectio
     mode, prefix, basename, panels, tmp_path, monkeypatch,
 ):
     from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-    from experiments.paper.analysis.models import AnalysisProtocol
-    from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
+    from ehk.analysis.models import AnalysisProtocol
+    from ehk.analysis.records import ScenarioStatistics, StatisticsStore
 
     module = "epsilon_scan.plot" if mode == "epsilon" else "replicate.plot"
     consumer = importlib.import_module(f"experiments.paper.{module}")

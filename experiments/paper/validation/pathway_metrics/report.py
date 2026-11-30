@@ -22,7 +22,7 @@ import numpy as np
 from common.io.json import canonical, fingerprint, sha
 from common.storage.documents import DocumentStore, DocumentWrite
 from ehk.metrics import pathway
-from .study import load_manifest
+from experiments.paper.validation.pathway_metrics.study import load_manifest
 
 NAMESPACE = "ehk-iw-pe-comparison-v1"
 REPORTS = "ehk-iw-pe-reports-v1"

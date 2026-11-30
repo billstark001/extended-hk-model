@@ -1,6 +1,6 @@
 # Shared recommendation runtime and analysis
 
-This package supplies services used by staged interventions and full-trajectory implementation comparisons. Scientific design and scheduling belong to [`recommendation`](../recommendation/README.md) and [`recommender_variants`](../recommender_variants/README.md).
+This package supplies services used by staged interventions and full-trajectory implementation comparisons. Scientific design and scheduling belong to [`recommendation`](../experiments/paper/interventions/staged_switching/README.md) and [`recommender_variants`](../experiments/paper/sensitivity/recommender_variants/README.md).
 
 - `runtime`: persistent observations, checkpoint and RNG pairing, per-arm reuse, plan/binding validation, scheduling and storage checks.
 - `storage`: the canonical `analysis.sqlite` DocumentStore, atomic arm/task commits and analysis tables.
@@ -19,7 +19,7 @@ Staged, timing and implementation studies commit completed arms immediately. Pen
 Normal readers only accept the database. Import historical JSON explicitly into a separate destination:
 
 ```sh
-python -m experiments.paper.recommendation_shared.import_json --source /path/to/old-dataset-or-bundle --output /path/to/new-observations --raw-root /path/to/original-raw-dataset
+python -m tools.paper_records.import_json --source /path/to/old-dataset-or-bundle --output /path/to/new-observations --raw-root /path/to/original-raw-dataset
 ```
 
 Import authenticates frozen identities, bindings and bundle hashes, checks observation grids and denominators, and records original file hashes. Missing raw files remain explicitly missing. The destination records its raw-root mapping, so a local database may refer to a read-only external volume. Import does not alter the source or attach new RNG or binary identities to it.
@@ -27,7 +27,7 @@ Import authenticates frozen identities, bindings and bundle hashes, checks obser
 ## Maintenance commands
 
 ```sh
-python -m experiments.paper.recommendation_shared.bundle export --dataset /path/to/dataset --output /path/to/bundle --require-complete
+python -m tools.paper_records.bundle export --dataset /path/to/dataset --output /path/to/bundle --require-complete
 ```
 
 `bundle export` validates observations and exports a consistent SQLite backup, then dispatches analysis by frozen `profile`. Analysis tables are SQLite documents; CSV is an optional export. `--require-complete` requires every task and arm in that protocol; omit it for a partial export. Export does not start simulations. Its manifest keeps the observation database and original raw dataset paths separate.
@@ -40,4 +40,4 @@ An older plan without this field has an unrecorded rule, not an implied uniform 
 
 The validated SMP source is [`77c0352`](https://github.com/billstark001/social-media-models/commit/77c0352a872c89c63dc7c516cdfbd4014c17b511). Build `cmd/smp` and `cmd/smp-probe` from the corrected checkout before binding a new study; a stale executable is not updated by changing the Python plan.
 
-Frozen native jobs using the retired file-output protocol must be migrated explicitly with `python -m experiments.paper.recommendation_shared.migrate_jobs /path/to/dataset`. This archives their original bytes and changes output control metadata only. It does not change executable bindings or scientific checkpoints. A separate executable change must satisfy the study's provenance requirements; there is no automatic old-protocol fallback.
+Frozen native jobs using the retired file-output protocol must be migrated explicitly with `python -m tools.paper_records.migrate_jobs /path/to/dataset`. This archives their original bytes and changes output control metadata only. It does not change executable bindings or scientific checkpoints. A separate executable change must satisfy the study's provenance requirements; there is no automatic old-protocol fallback.

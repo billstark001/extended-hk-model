@@ -17,7 +17,7 @@ from ehk.plotting.landscape import (
     save_landscape_figure,
     set_shared_y_limits,
 )
-from experiments.drift_probe.scenarios import OUTPUT_DIR, SCENARIOS
+from experiments.paper.mechanisms.force_landscape.scenarios import OUTPUT_DIR, SCENARIOS
 
 
 def plot_results(result_paths: Sequence[Path], output_stem: Path) -> tuple[Path, Path]:

@@ -85,17 +85,17 @@ $PathwayRoot = 'E:/ResearchData/ehk/original/20261128/pathway_metrics'
 $PathwayStudy = "$PathwayRoot/study"
 $PathwayOldStudy = 'E:/ResearchData/ehk/original/20261128/iw-pe-comparison/study'
 
-& $PathwayPython -m experiments.paper.pathway_metrics.study migrate `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study migrate `
   --from-study $PathwayOldStudy --study $PathwayStudy
 
-& $PathwayPython -m experiments.paper.pathway_metrics.study status `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study status `
   --study $PathwayStudy
 
-& $PathwayPython -m experiments.paper.pathway_metrics.study collect `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
   --study $PathwayStudy --plan-only --workers 4
 
 # Analyze the current 120-run snapshot without starting measurement.
-& $PathwayPython -m experiments.paper.pathway_metrics.report analyze `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.report analyze `
   --study $PathwayStudy --output "$PathwayRoot/report-preliminary" --preliminary
 ```
 
@@ -103,11 +103,11 @@ The plan should show `complete=120`, `missing=392`, `would_measure=392`.
 Only the following explicit command starts the remaining measurement:
 
 ```powershell
-& $PathwayPython -m experiments.paper.pathway_metrics.study collect `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
   --study $PathwayStudy --resume --workers 4
 
 # Run after all 512 tasks have completed; incomplete coverage is rejected.
-& $PathwayPython -m experiments.paper.pathway_metrics.report analyze `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.report analyze `
   --study $PathwayStudy --output "$PathwayRoot/report-complete"
 ```
 
@@ -125,7 +125,7 @@ under `study/runtime/batches/`; the 512-task manifest stays fixed.
 
 ```powershell
 $PathwayBatch = "$PathwayOldStudy/supplemental20.json"
-& $PathwayPython -m experiments.paper.pathway_metrics.study collect `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
   --study $PathwayStudy --batch-selection $PathwayBatch --plan-only --workers 4
 
 # This particular batch is already complete and should require zero new tasks.
@@ -139,7 +139,7 @@ Repeat `--database` to bind additional primary statistics files. The selected
 `--analysis-id` remains explicit; adding an input does not expand the study tasks.
 
 ```powershell
-& $PathwayPython -m experiments.paper.pathway_metrics.study prepare `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.study prepare `
   --study E:/ResearchData/ehk/original/NEW_STUDY `
   --database E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite `
   --analysis-id e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e `
@@ -161,7 +161,7 @@ raw histories or study directory. For example, re-export the retained 120-run
 analysis using the current figure style:
 
 ```powershell
-& $PathwayPython -m experiments.paper.pathway_metrics.report export `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.report export `
   --database E:/ResearchData/ehk/original/20261128/iw-pe-comparison/report-stopped120/analysis.sqlite `
   --report-id f485dab7376755ba73d820b41131e0020b1249c9c256a3e080b4be9573bdbf93 `
   --output "$PathwayRoot/figures-120"
@@ -206,7 +206,7 @@ piecewise-linear `I_s` AUC. It does not use the 512-run P/E comparison dataset;
 From the model repository root, write explicit paper exhibits with:
 
 ```powershell
-& $PathwayPython -m experiments.paper.pathway_metrics.figure5 `
+& $PathwayPython -m experiments.paper.mechanisms.network_structure.cutoff_audit `
   --database E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite `
   --output D:/Research/extended-hk-model-paper/artifacts/ehk_figure5_threshold_20261128
 ```

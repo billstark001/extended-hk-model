@@ -2,11 +2,11 @@
 from dataclasses import replace
 from ehk.domain import ScenarioMetadata, HKParams, Rng
 from common.io.json import canonical
-from experiments.paper.metric_comparison.contracts import (
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
     CacheCounts,CollectionManifest,ComparisonManifest,Coverage,EvaluationRecord,MetricPoint,PathMeasurement,
     PathMetric,PeakAudit,PreparationManifest,PreparedPath,ReportManifest,Weighting,
 )
-from experiments.paper.metric_comparison import raw
+from experiments.paper.validation.pathway_metrics.alignment import raw
 
 
 def metadata(name="hold"):

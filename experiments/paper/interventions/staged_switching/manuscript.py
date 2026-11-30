@@ -13,18 +13,18 @@ from matplotlib.lines import Line2D
 from common.io.json import atomic_json, sha
 from common.plotting import setup_paper_params
 from ehk.domain import rows_frame, to_wire
-from .figure_models import (
+from experiments.paper.interventions.staged_switching.figure_models import (
     BridgePanel, CaseCurve, CaseLineStyle, CasePanel, FigureLayout, IllustrativeCase,
     PairedEffectRow, PanelSpecifications, PlotLayout, PlotStyle, PolicyPanel, RenderStyle,
     Thresholds, parse_layout, parse_specifications,
 )
-from experiments.paper.recommendation_shared import analysis as shared_analysis
-from experiments.paper.recommendation_shared import bundle as shared_bundle
-from experiments.paper.recommendation_shared.storage import read_table
-from experiments.paper.recommendation_shared import plot as shared_plot
+from ehk.analysis import arms as shared_analysis
+from ehk.analysis import bundle as shared_bundle
+from ehk.analysis.storage import read_table
+from ehk.plotting import effects as shared_plot
 
-from .analysis import coverage_by_setting, read_study
-from .design import CROSS_SETTINGS
+from experiments.paper.interventions.staged_switching.analysis import coverage_by_setting, read_study
+from experiments.paper.interventions.staged_switching.design import CROSS_SETTINGS
 
 SCHEMA = 1
 CASES = (

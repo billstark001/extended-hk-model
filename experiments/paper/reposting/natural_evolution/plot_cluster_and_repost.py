@@ -11,14 +11,15 @@ from matplotlib.axes import Axes
 
 from common.numerics import adaptive_moving_stats, get_kde_pdf
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import (
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import (
     descriptive_iw_cutoff,
     read_statistics,
     select_statistics,
 )
-from experiments.paper.paths import MECHANISM_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, history_in_scope
+from experiments.paper.paths import REPOSTING_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, history_in_scope
 
 
 def draw_prob(
@@ -297,7 +298,7 @@ def main(argv=None):
                               origins=tuple(args.origins) if args.origins else None)
     cutoff = descriptive_iw_cutoff() if args.cutoff is None else args.cutoff
     fig, selected, density, windowed = render_cluster_and_repost(records, cutoff, history_scope=args.history_scope)
-    figure_dir = args.output if args.output is not None else MECHANISM_OUTPUT.resolve()
+    figure_dir = args.output if args.output is not None else REPOSTING_OUTPUT.resolve()
     if args.history_scope == "zero":
         figure_dir = figure_dir / "zero"
     figure_dir = figure_dir / "figures"

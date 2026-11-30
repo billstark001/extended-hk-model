@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .records import ScenarioStatistics
+    from ehk.analysis.records import ScenarioStatistics
 
 from ehk.metrics.protocol import MetricProtocol, RecordedMetricProtocol
 from ehk.domain import ScenarioMetadata, InputIdentity, WireRecord

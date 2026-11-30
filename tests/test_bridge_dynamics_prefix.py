@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common.io.json import atomic_json, sha
 from ehk.micro.bridge_collection import assert_collection_idle
-from experiments.paper.bridge_dynamics import study
+from experiments.paper.reposting.natural_evolution import study
 
 
 class NativeFixture:

@@ -8,12 +8,12 @@ import pytest
 
 from ehk.domain import freeze_plan
 from common.io.json import atomic_json, sha
-from experiments.paper.recommendation_shared.analysis import EFFECTS
-from experiments.paper.recommendation_shared.bundle import SCHEMA
-from experiments.paper.recommendation_shared.storage import write_table
-from experiments.paper.recommender_variants import design, variants_review
+from experiments.paper.comparison_protocol import EFFECTS
+from ehk.analysis.bundle import SCHEMA
+from ehk.analysis.storage import write_table
+from experiments.paper.sensitivity.recommender_variants import design, variants_review
 from tests.experiments.recommendation_fixtures import bundle_manifest, plan as fixture_plan
-from experiments.paper.recommender_variants.figure_models import MatchedCoverage
+from experiments.paper.sensitivity.recommender_variants.figure_models import MatchedCoverage
 
 
 def bundle_fixture(tmp_path):

@@ -21,17 +21,17 @@ $PathwayPython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
 $PathwayPrimary = 'E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite'
 $PathwayPaper = 'D:/Research/extended-hk-model-paper'
 
-& $PathwayPython -m experiments.paper.pathway_metrics.threshold_audit `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.threshold_audit `
   --database $PathwayPrimary --model-root D:/Research/extended-hk-model `
   --output "$PathwayPaper/artifacts/ehk_iw_threshold_20261128"
 
-& $PathwayPython -m experiments.paper.pathway_metrics.recovered_pilot `
+& $PathwayPython -m experiments.paper.validation.pathway_metrics.recovered_pilot `
   --database $PathwayPrimary --model-root D:/Research/extended-hk-model `
   --pilot-database D:/Research/extended-hk-model/outputs/metric_revision_20261127/pilot/stats-v3.sqlite `
   --diagnostics "$PathwayPaper/artifacts/ehk_metric_revision_20261127/pilot/run_diagnostics.csv" `
   --output "$PathwayPaper/artifacts/ehk_iw_threshold_20261128" --figure
 
-& $PathwayPython -m experiments.paper.pathway_metrics.figure5 `
+& $PathwayPython -m experiments.paper.mechanisms.network_structure.cutoff_audit `
   --database $PathwayPrimary `
   --history-scope zero `
   --output "$PathwayPaper/artifacts/ehk_figure5_threshold_20261128"
@@ -81,7 +81,7 @@ does not execute the historical plotting driver or rerun raw simulations.
 
 ```powershell
 Set-Location D:/Research/extended-hk-model
-& .venv/Scripts/python.exe -m experiments.paper.pathway_metrics.legacy_stats_audit analyze `
+& .venv/Scripts/python.exe -m experiments.paper.validation.pathway_metrics.legacy_stats_audit analyze `
   --legacy-database E:/ResearchData/ehk/original/archived/stats.db `
   --database E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite `
   --output E:/ResearchData/ehk/original/20261128/pathway_metrics/legacy-stats-audit/report `
@@ -110,7 +110,7 @@ existing exhibit, whose frozen provenance is not rewritten by a code update.
 
 ```powershell
 Set-Location D:/Research/extended-hk-model
-& .venv/Scripts/python.exe -m experiments.paper.pathway_metrics.figure5 `
+& .venv/Scripts/python.exe -m experiments.paper.mechanisms.network_structure.cutoff_audit `
   --database E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite `
   --history-scope original-design `
   --output D:/Research/extended-hk-model-paper/artifacts/ehk_figure5_design_20261128
@@ -131,4 +131,4 @@ The existing zero-history exhibits are preserved. No simulation, new history
 mechanism, manuscript or supplementary-material edit is part of this entry.
 
 The formal Figure 5, raw/history bars, main heatmaps and cluster/repost plot now
-use the same default design scope. See the complete [formal plotting commands](../pathway_index/README.md).
+use the same default design scope. See the complete [formal plotting commands](../../main_scan/README.md).

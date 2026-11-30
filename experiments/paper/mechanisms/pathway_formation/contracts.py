@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from smp_bindings.domain import SavedPost
 from ehk.domain import InputIdentity, ScenarioMetadata
 from ehk.metrics.protocol import MetricProtocol
-from experiments.paper.analysis.models import AnalysisProtocol
+from ehk.analysis.models import AnalysisProtocol
 
 @dataclass(frozen=True, slots=True)
 class SnapshotPosts:

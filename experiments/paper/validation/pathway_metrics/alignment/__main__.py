@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from ehk.domain import to_wire
 
-from .core import compare, prepare
+from experiments.paper.validation.pathway_metrics.alignment.core import compare, prepare
 
 
 def main(argv=None):
@@ -38,7 +38,7 @@ def main(argv=None):
         result = prepare(args.bundle, args.output, raw_roots=roots)
         shown = {key: value for key, value in to_wire(result).items() if key not in ("files", "sources")}
     elif args.command == "collect-raw":
-        from .raw import collect_raw
+        from experiments.paper.validation.pathway_metrics.alignment.raw import collect_raw
         result = collect_raw(args.preparation, args.output, max_paths=args.max_paths, raw_roots=roots, workers=args.workers,
                              endpoint_complement=args.endpoint_complement)
         shown = {key: value for key, value in to_wire(result).items() if key not in ("files", "paths")}

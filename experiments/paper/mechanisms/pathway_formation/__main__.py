@@ -7,8 +7,8 @@ from pathlib import Path
 from experiments.paths import SMP_BINARY
 from common.io.json import json_default
 
-from .design import CASES, ControlDesign, SEED_NAMESPACE
-from .study import analyze, freeze, plot_snapshots, run_study
+from experiments.paper.mechanisms.pathway_formation.design import CASES, ControlDesign, SEED_NAMESPACE
+from experiments.paper.mechanisms.pathway_formation.study import analyze, freeze, plot_snapshots, run_study
 
 
 def main(argv=None):

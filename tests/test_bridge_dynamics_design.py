@@ -14,7 +14,7 @@ import msgpack
 from common.io.json import atomic_json, canonical, fingerprint
 from common.storage.documents import DocumentStore
 from ehk.metrics.protocol import metric_protocol
-from experiments.paper.bridge_dynamics import design, study
+from experiments.paper.reposting.natural_evolution import design, study
 
 
 def certified_source(task, source, *, origin=None, analysis_id='analysis'):
@@ -171,7 +171,7 @@ class DesignTests(unittest.TestCase):
             self.assertEqual(binding['analysis_id'], 'custom-analysis')
 
     def test_prepare_cli_forwards_custom_source_flags_and_preserves_defaults(self):
-        from experiments.paper.bridge_dynamics import __main__ as cli
+        from experiments.paper.reposting.natural_evolution import __main__ as cli
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             common = ['prepare', '--study', str(root / 'study'), '--profile', 'smoke']

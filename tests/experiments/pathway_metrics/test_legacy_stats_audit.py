@@ -5,7 +5,7 @@ import pytest
 
 from ehk.metrics.homophily import normalize_homophily
 from ehk.metrics.trajectory import pathway_index
-from experiments.paper.pathway_metrics.legacy_stats_audit import baseline_interval, optional_mean_bounds
+from experiments.paper.validation.pathway_metrics.legacy_stats_audit import baseline_interval, optional_mean_bounds
 
 
 def test_baseline_bounds_cover_lost_clipped_values_on_a_reversing_path():

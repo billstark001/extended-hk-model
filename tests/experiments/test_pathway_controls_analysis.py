@@ -5,9 +5,9 @@ import pytest
 from dataclasses import replace
 from common.io.json import atomic_json
 from common.storage.documents import DocumentStore
-from experiments.paper.pathway_controls import __main__ as cli, study
-from experiments.paper.pathway_controls.design import make_plan, arm_metadata
-from experiments.paper.pathway_controls.contracts import SnapshotIndex, SnapshotEntry, SnapshotInput
+from experiments.paper.mechanisms.pathway_formation import __main__ as cli, study
+from experiments.paper.mechanisms.pathway_formation.design import make_plan, arm_metadata
+from experiments.paper.mechanisms.pathway_formation.contracts import SnapshotIndex, SnapshotEntry, SnapshotInput
 
 
 @pytest.mark.parametrize("endpoint_complement,expected", [(True,.325),(False,.075)])

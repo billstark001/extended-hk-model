@@ -12,15 +12,16 @@ from ehk.domain import parse_dataclass, read_plan, rows_frame, to_wire
 from common.io.json import atomic_json, sha
 from common.plotting import setup_paper_params
 from ehk.metrics.pathway import PATHWAY_LABELS
-from experiments.paper.recommendation_shared import analysis as shared_analysis
-from experiments.paper.recommendation_shared import bundle as shared_bundle
-from experiments.paper.recommendation_shared.storage import read_table, write_table
-from experiments.paper.recommendation_shared import plot as shared_plot
+from ehk.analysis import arms as shared_analysis
+from ehk.analysis import bundle as shared_bundle
+from ehk.analysis.storage import read_table, write_table
+from ehk.plotting import effects as shared_plot
 
-from .analysis import FACTORIAL_CONTRASTS, FactorialSummary, opinion_random_factorial
-from .figure_models import (
+from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, FactorialSummary, opinion_random_factorial
+from experiments.paper.sensitivity.recommender_variants.figure_models import (
     FactorialObservation, MatchedContrast, MatchedCoverage, MatchedMean, ReviewLayout, ReviewPlotData, ReviewStratum,
 )
+from common.statistics import student_t_mean_interval
 
 SCHEMA = 1
 FACTORS = ((1, 0), (4, 0), (1, 2), (4, 2))
@@ -75,7 +76,7 @@ def _write_matched_tables(output, matched, factorial):
     for scope, block in shared_analysis.analysis_strata(matched):
         for arm, rows in block.groupby("arm"):
             for metric in ("end_separation", "end_excess"):
-                estimate = shared_analysis.mean_interval(rows[metric])
+                estimate = student_t_mean_interval(rows[metric])
                 means.append(MatchedMean(
                     sensitivity=scope.sensitivity, epsilon=scope.epsilon, history=scope.history,
                     setting=scope.setting, repost=scope.repost, arm=arm, metric=metric,
@@ -97,7 +98,7 @@ def _write_matched_tables(output, matched, factorial):
         for scope, block in shared_analysis.analysis_strata(paired):
             for arm, rows in block.groupby("arm"):
                 for metric in ("delta_separation", "delta_excess"):
-                    estimate = shared_analysis.mean_interval(rows[metric])
+                    estimate = student_t_mean_interval(rows[metric])
                     summaries.append(MatchedContrast(
                         sensitivity=scope.sensitivity, epsilon=scope.epsilon, history=scope.history,
                         setting=scope.setting, repost=scope.repost, arm=arm, control="OpinionM9", metric=metric,
@@ -164,7 +165,7 @@ def _summaries(data, scope, layout, destination):
     for ax, metric, title in zip(axes[0], ("end_separation", "end_excess"),
                                ("(a) Endpoint separation", "(b) Endpoint excess concordance")):
         for index, arm in enumerate(data.arms):
-            estimate = shared_analysis.mean_interval(rows.loc[rows["arm"] == arm, metric])
+            estimate = student_t_mean_interval(rows.loc[rows["arm"] == arm, metric])
             color = "#444444" if arm == "OpinionM9" else "#2171b5"
             ax.plot(index, estimate.mean, "o", color=color)
             if estimate.lo is not None:

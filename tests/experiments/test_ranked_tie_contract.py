@@ -7,12 +7,12 @@ import pytest
 from common.io.json import atomic_json, fingerprint
 from common.runtime.failures import ProtocolError
 from ehk.domain import RANKED_TIE_RULE, StageGate, freeze_plan, read_plan, to_wire
-from experiments.paper import study as original
-from experiments.paper.pathway_controls.design import make_plan as control_plan
-from experiments.paper.recommendation import analysis, study
-from experiments.paper.recommendation_shared import runtime
-from experiments.paper.recommender_variants.study import make_plan as variant_plan
-from experiments.paper.recommender_variants import study as variants
+from experiments.paper import protocols as original
+from experiments.paper.mechanisms.pathway_formation.design import make_plan as control_plan
+from experiments.paper.interventions.staged_switching import analysis, study
+from ehk.micro import paired as runtime
+from experiments.paper.sensitivity.recommender_variants.study import make_plan as variant_plan
+from experiments.paper.sensitivity.recommender_variants import study as variants
 
 
 @pytest.mark.parametrize("factory", (

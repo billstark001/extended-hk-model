@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from experiments.paper.recommendation import plot, review_plots
+from experiments.paper.interventions.staged_switching import plot, review_plots
 from tests.experiments.recommendation_fixtures import arm, point, stage, staged
 
 

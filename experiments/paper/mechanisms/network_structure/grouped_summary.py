@@ -10,10 +10,11 @@ import numpy as np
 import pandas as pd
 
 from common.io.json import atomic_json
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import read_statistics, recorded_endpoint_complement, source_counts
-from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import read_statistics, recorded_endpoint_complement, source_counts
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from ehk.analysis.trajectories import piecewise_linear_integral_trapz
 
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
 HISTORY_SCOPES = ("zero", "original-design")
@@ -186,7 +187,7 @@ def analyze(database, output, *, cutoff, origin=None, origins=None, analysis_id=
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
-    parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve() / "revision")
+    parser.add_argument("--output", type=Path, default=NETWORK_STRUCTURE_OUTPUT.resolve() / "revision")
     parser.add_argument(
         "--cutoff", type=float, required=True, help="Explicit descriptive split; historical value was 0.6."
     )

@@ -7,9 +7,9 @@ from ehk.domain import freeze_plan
 from dataclasses import replace
 from tests.experiments import recommendation_fixtures as fixtures
 from common.io.json import atomic_json, fingerprint, save_result, sha
-from experiments.paper.metric_comparison import core, raw
-from experiments.paper.recommendation.design import generate_tasks
-from experiments.paper.recommendation_shared.storage import StudyStore
+from experiments.paper.validation.pathway_metrics.alignment import core, raw
+from experiments.paper.interventions.timing.design import generate_tasks
+from ehk.analysis.storage import StudyStore
 
 
 def _raw_files(directory, graph_name="graph-0.msgpack.lz4"):

@@ -11,7 +11,7 @@ import numpy as np
 from matplotlib.axes import Axes
 
 from ehk.plotting.landscape import plot_potential_curves, potential_from_force
-from experiments.drift_probe.scenarios import OUTPUT_DIR, SCENARIOS
+from experiments.paper.mechanisms.force_landscape.scenarios import OUTPUT_DIR, SCENARIOS
 
 LandscapeKind = Literal["observational", "probe"]
 LANDSCAPE_CHOICES = get_args(LandscapeKind)

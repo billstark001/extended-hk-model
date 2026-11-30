@@ -27,9 +27,9 @@ from common.plotting import setup_paper_params
 from common.plotting.figures import numeric_log_ticks
 from common.statistics import box_summary
 
-from .analysis import AnalysisTables
-from .design import DESIGNS, POINTS
-from .figure_style import CHANNELS, CHANNEL_COLORS, POLICIES, P_VALUES
+from experiments.paper.reposting.natural_evolution.analysis import AnalysisTables
+from experiments.paper.reposting.natural_evolution.design import DESIGNS, POINTS
+from experiments.paper.reposting.natural_evolution.figure_style import CHANNELS, CHANNEL_COLORS, POLICIES, P_VALUES
 
 METRICS = ("mean_count", "loss_intensity", "regeneration_intensity", "rmst")
 CELLS = tuple(f"a{alpha:g}_q{q:g}" for alpha, q in POINTS)

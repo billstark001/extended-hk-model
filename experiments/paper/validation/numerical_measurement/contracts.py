@@ -3,9 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from ehk.metrics.protocol import MetricProtocol
-from experiments.paper.metric_comparison.contracts import (ArtifactManifest, SourceConfiguration, CollectionReceipt,
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (ArtifactManifest, SourceConfiguration, CollectionReceipt,
     PreparedPath, PreparedPoint, PathKey, ReportManifest, PreparationManifest)
-from .kernel import KernelDiagnostics
+from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
 
 @dataclass(frozen=True, slots=True)
 class AdaptiveConfiguration:

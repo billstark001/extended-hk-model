@@ -10,9 +10,9 @@ from common.storage.documents import DocumentStore
 from ehk.metrics.homophily import mean_followee_edge_concordance
 from ehk.micro.observables import calc_active_step
 from ehk.metrics.trajectory import pathway_index
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.analysis.statistics import analysis_protocol
-from experiments.paper.analysis.models import AnalysisProtocol, AnalysisOptions, FirstPassage
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.statistics import analysis_protocol
+from ehk.analysis.models import AnalysisProtocol, AnalysisOptions, FirstPassage
 from ehk.metrics.protocol import parse_metric_protocol
 
 

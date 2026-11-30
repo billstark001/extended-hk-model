@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from ehk.domain import MeanInterval
-from .analysis import FactorialSummary
+from experiments.paper.sensitivity.recommender_variants.analysis import FactorialSummary
 
 
 @dataclass(kw_only=True)

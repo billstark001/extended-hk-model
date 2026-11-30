@@ -7,15 +7,15 @@ from dataclasses import replace
 import pandas as pd
 import pytest
 
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.pathway_index.grouped_summary import summarize
+from ehk.analysis.records import ScenarioStatistics
+from experiments.paper.mechanisms.network_structure.grouped_summary import summarize
 
 
 def test_combined_source_receipt_distinguishes_available_and_selected_counts(tmp_path):
-    from experiments.paper.analysis.models import AnalysisProtocol
-    from experiments.paper.analysis.records import StatisticsStore
+    from ehk.analysis.models import AnalysisProtocol
+    from ehk.analysis.records import StatisticsStore
     from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-    from experiments.paper.pathway_index.grouped_summary import analyze
+    from experiments.paper.mechanisms.network_structure.grouped_summary import analyze
 
     database = tmp_path / "stats.sqlite"
     with StatisticsStore(database) as store:
@@ -39,10 +39,10 @@ def test_combined_source_receipt_distinguishes_available_and_selected_counts(tmp
 
 @pytest.mark.parametrize("use_environment", [False, True])
 def test_separate_database_summary_receipt_records_all_inputs_and_origins(tmp_path, monkeypatch, use_environment):
-    from experiments.paper.analysis.models import AnalysisProtocol
-    from experiments.paper.analysis.records import StatisticsStore
+    from ehk.analysis.models import AnalysisProtocol
+    from ehk.analysis.records import StatisticsStore
     from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-    from experiments.paper.pathway_index.grouped_summary import analyze
+    from experiments.paper.mechanisms.network_structure.grouped_summary import analyze
 
     databases = [tmp_path / "primary.sqlite", tmp_path / "data1.sqlite"]
     for database, origin, value in zip(databases, ("original-data2", "original-data1"), (20, 10)):
@@ -63,7 +63,7 @@ def test_separate_database_summary_receipt_records_all_inputs_and_origins(tmp_pa
     before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in databases]
     if use_environment:
         monkeypatch.setenv("EHK_STATS_DATABASES", json.dumps([str(path) for path in databases]))
-        from experiments.paper.pathway_index import grouped_summary
+        from experiments.paper.mechanisms.network_structure import grouped_summary
         reader = grouped_summary.read_statistics
 
         def read_then_change_environment(database, **options):

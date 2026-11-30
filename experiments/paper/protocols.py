@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from ehk.domain import Task, Coordinates
 
 from common.experiments.registry import TaskRegistry
-from ehk.micro.scenarios import ScenarioMetadata, create_scenario_metadata, reproducible_metadata
+from ehk.domain import ScenarioMetadata
+from ehk.micro.scenarios import create_scenario_metadata, reproducible_metadata
 
 SEED_NAMESPACE = "ehk-paper-recalculation-v1"
 

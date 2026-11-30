@@ -14,8 +14,8 @@ from scipy.stats import t
 
 from ehk.domain import (AnalysisStratum, CoverageRow, MeanInterval, FullResult, StagedResult,
                         read_plan, rows_frame)
-from .storage import StudyStore
-from .analysis_types import ExposureColumns, ArmSummary, RunIdentity, StudyRunRow, TrajectoryRow, ContrastRow
+from ehk.analysis.storage import StudyStore
+from ehk.analysis.arm_types import ExposureColumns, ArmSummary, RunIdentity, StudyRunRow, TrajectoryRow, ContrastRow
 from ehk.metrics.pathway import EXCESS_THRESHOLD, SEPARATION_THRESHOLD, first_passage
 from ehk.metrics.polarization import opinion_peak_count
 
@@ -203,7 +203,7 @@ def summarize_arm(arm, prefix=()):
     )
 
 
-def mean_interval(values):
+def student_t_mean_interval(values):
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values)]
     n = len(values)
@@ -310,7 +310,7 @@ def contrast_table(runs, pairs):
                     continue
                 for metric in EFFECTS:
                     deltas = treated.loc[ids,metric].astype(float)-baseline.loc[ids,metric].astype(float)
-                    interval = mean_interval(deltas)
+                    interval = student_t_mean_interval(deltas)
                     summaries.append(ContrastRow(sensitivity=identifying.sensitivity,epsilon=identifying.epsilon,
                         history=identifying.history,setting=identifying.setting,repost=identifying.repost,
                         stage=stage,arm=treatment,control=control,metric=metric,

@@ -12,9 +12,9 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.ticker import MultipleLocator, StrMethodFormatter
 
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import StatisticFilter, source_counts
-from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, METRICS
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import StatisticFilter, source_counts
+from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, METRICS
 
 FIGURE5_AXIS_LABELS = ("#rewiring events", "norm. occurrence time", r"AUC of $I_s$", "#triads")
 FIGURE5_AXES = {

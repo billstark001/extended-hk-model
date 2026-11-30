@@ -229,7 +229,7 @@ def test_explicit_exact_mode_preserves_old_sampling_with_an_opinion_cache_hit(dt
 
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
 def test_default_binned_mode_matches_the_frozen_experiment_kernel(dtype):
-    from experiments.paper.kde_approximation.kernel import BinnedDistanceCalculator
+    from experiments.paper.validation.numerical_measurement.kernel import BinnedDistanceCalculator
 
     opinions = np.random.default_rng(13).uniform(-1, 1, 12).astype(dtype)
     record = Record(nx.complete_graph(12, create_using=nx.DiGraph), opinions, epsilon=.35)

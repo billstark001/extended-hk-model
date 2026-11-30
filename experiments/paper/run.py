@@ -9,11 +9,11 @@ from common.io.json import json_default
 from experiments.paths import SMP_BINARY
 from experiments.workspaces import workspace_dir
 
-from .recommendation.design import STUDIES
-from .recommender_variants.design import STUDY as IMPLEMENTATIONS
-from .scenarios import SEED_NAMESPACE, TASKS
-from .study import freeze_study, run_simulations
-from .study import make_plan as original_plan
+from experiments.paper.interventions.staged_switching.design import STUDIES
+from experiments.paper.sensitivity.recommender_variants.design import STUDY as IMPLEMENTATIONS
+from experiments.paper.protocols import SEED_NAMESPACE, TASKS
+from ehk.micro.original import freeze_study, run_simulations
+from experiments.paper.protocols import make_plan as original_plan
 
 
 def main(argv=None):
@@ -44,7 +44,7 @@ def main(argv=None):
     if args.run_dir is not None and args.scenario not in TASKS.names:
         parser.error("--run-dir is supported for original-paper scenarios")
     if args.scenario == IMPLEMENTATIONS:
-        from .recommender_variants.study import make_plan, run_study
+        from experiments.paper.sensitivity.recommender_variants.study import make_plan, run_study
 
         if args.freeze_only:
             parser.error("--freeze-only is for original-paper scenarios")
@@ -58,7 +58,8 @@ def main(argv=None):
         directory = workspace_dir(args.workspace, args.scenario) / args.scenario
         return run_study(directory, args.smp_binary or SMP_BINARY.resolve(), args.concurrency)
     if args.scenario in (*STUDIES, "recommendation"):
-        from .recommendation.study import make_plan, run_campaign, run_study
+        from experiments.paper.sensitivity.recommender_variants.study import make_plan, run_study
+        from experiments.paper.interventions.staged_switching.study import run_campaign
 
         if args.freeze_only:
             parser.error("--freeze-only is for original-paper scenarios")

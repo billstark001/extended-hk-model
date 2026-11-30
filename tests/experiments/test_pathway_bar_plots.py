@@ -11,12 +11,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.pathway_index.bar_plot import (
+from ehk.analysis.records import ScenarioStatistics
+from experiments.paper.mechanisms.network_structure.bar_plot import (
     plot_grouped_bars, render_figure5, summarize_bar, write_bar_caption,
 )
-from experiments.paper.pathway_index.grouped_summary import summarize
-from experiments.paper.pathway_index.plot import k_filters_recsys, k_labels_recsys
+from experiments.paper.mechanisms.network_structure.grouped_summary import summarize
+from experiments.paper.mechanisms.network_structure.plot import k_filters_recsys, k_labels_recsys
 
 
 def row(name, iw, value, *, policy="OpinionM9", history=0):
@@ -32,7 +32,7 @@ def test_finite_metric_counts_exclude_missing_observations():
 
 def test_partial_bars_use_one_explicit_cutoff_and_preserve_negative_values(monkeypatch):
     # A row predicate must not reopen dotenv or infer a hidden cutoff.
-    monkeypatch.setattr("experiments.paper.analysis.selection.descriptive_iw_cutoff",
+    monkeypatch.setattr("ehk.analysis.selection.descriptive_iw_cutoff",
                         lambda: pytest.fail("row predicate read configuration"))
     rows = [row("low", 0.59, -0.2), row("high", 0.6, 1.2),
             row("history", 0.6, 100, history=2), row("unknown", math.nan, 100)]
@@ -77,7 +77,7 @@ def test_empty_groups_render_without_zero_observations():
 
 
 def test_raw_bar_entry_point_matches_paper_axes_without_changing_bar_values(tmp_path, monkeypatch):
-    import experiments.paper.analysis.selection as selection
+    import ehk.analysis.selection as selection
     import common.plotting as plotting
 
     records = [
@@ -107,7 +107,7 @@ def test_raw_bar_entry_point_matches_paper_axes_without_changing_bar_values(tmp_
             plt.close(figure)
 
     monkeypatch.setattr(plotting, "plt_save_and_close", save)
-    script = Path(__file__).resolve().parents[2] / "experiments/paper/pathway_index/plot_raw.py"
+    script = Path(__file__).resolve().parents[2] / "experiments/paper/mechanisms/network_structure/plot_raw.py"
     monkeypatch.setattr("sys.argv", [str(script)])
     runpy.run_path(str(script), run_name="__main__")
     assert len(saved) == 1
@@ -139,7 +139,7 @@ def _figure5_rows():
 def test_formal_entry_point_selects_declared_design_and_uses_the_paper_axes(
     scope, expected, tmp_path, monkeypatch,
 ):
-    from experiments.paper.pathway_index import plot
+    from experiments.paper.mechanisms.network_structure import plot
 
     reads, saved = [], []
     records = _figure5_rows()
@@ -215,8 +215,8 @@ def test_shared_renderer_preserves_missing_groups_and_metric_missingness():
 
 
 def test_audit_figure5_uses_same_renderer_and_paper_axes(tmp_path, monkeypatch):
-    from experiments.paper.pathway_index import bar_plot
-    from experiments.paper.pathway_metrics import figure5
+    from experiments.paper.mechanisms.network_structure import bar_plot
+    from experiments.paper.mechanisms.network_structure import cutoff_audit as figure5
     import common.plotting as plotting
 
     _, summary, _ = summarize(_figure5_rows(), .6, history_scope="original-design")

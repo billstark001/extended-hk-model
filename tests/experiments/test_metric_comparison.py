@@ -10,9 +10,9 @@ import pytest
 from ehk.domain import freeze_plan, Binding, StagedResult, StageResult
 from dataclasses import replace
 from tests.experiments import recommendation_fixtures as fixtures
-from experiments.paper.metric_comparison.contracts import CollectionManifest, CacheCounts, Coverage
+from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest, CacheCounts, Coverage
 from common.io.json import atomic_json, fingerprint, save_result, sha
-from experiments.paper.metric_comparison.core import (
+from experiments.paper.validation.pathway_metrics.alignment.core import (
     IW_SAMPLING_METHOD,
     PATH_METRICS,
     POINT_METRICS,
@@ -23,8 +23,8 @@ from experiments.paper.metric_comparison.core import (
     compare,
     prepare,
 )
-from experiments.paper.recommendation.design import generate_tasks
-from experiments.paper.recommendation_shared.storage import StudyStore
+from experiments.paper.interventions.staged_switching.design import generate_tasks
+from ehk.analysis.storage import StudyStore
 
 
 @pytest.fixture(autouse=True)
@@ -88,7 +88,7 @@ def test_prepare_rejects_tampered_manifest_and_duplicate_generations(tmp_path):
 
 
 def _collection(tmp_path, preparation, *, complement=True):
-    from experiments.paper.recommendation_shared.storage import read_table, write_table
+    from ehk.analysis.storage import read_table, write_table
     root = tmp_path / "collection"
     root.mkdir()
     points = read_table(preparation, "points.csv.gz").iloc[:1][[*POINT_KEYS, *PROVENANCE]].copy()
@@ -114,7 +114,7 @@ def test_exact_sqlite_alignment_leaves_missing_measurements_pending(tmp_path):
     collection = _collection(tmp_path, prepared)
     result = compare(prepared, collection, tmp_path / "compared")
     assert result.coverage == {"points": Coverage(4,1,3),"paths":Coverage(2,1,1)}
-    from experiments.paper.recommendation_shared.storage import read_table
+    from ehk.analysis.storage import read_table
     aligned = read_table(tmp_path / "compared", "points_aligned.csv.gz")
     assert aligned["I_p"].isna().sum() == 3
     assert aligned.loc[aligned.metric_coverage == "both", "I_h"].item() == .5
@@ -122,7 +122,7 @@ def test_exact_sqlite_alignment_leaves_missing_measurements_pending(tmp_path):
 
 @pytest.mark.parametrize("fault", ["duplicate", "provenance", "nonfinite", "foreign"])
 def test_sqlite_alignment_rejects_ambiguous_or_unbound_measurements(tmp_path, fault):
-    from experiments.paper.recommendation_shared.storage import read_table, write_table
+    from ehk.analysis.storage import read_table, write_table
     prepared = tmp_path / "prepared"
     prepare([_bundle(tmp_path)], prepared)
     collection = _collection(tmp_path, prepared)

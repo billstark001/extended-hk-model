@@ -20,7 +20,7 @@ make build-probe
 pip install -e .
 
 cd ../extended-hk-model
-python -m experiments.drift_probe.run
+python -m experiments.paper.mechanisms.force_landscape.run
 ```
 
 Existing `EHK_SOCIAL_FORCE_INPUT_DIR` and `EHK_SOCIAL_FORCE_OUTPUT_DIR` settings remain supported. The default input directory is `outputs/experiments/paper/mechanism_cases/raw`. Set `EHK_SOCIAL_FORCE_INPUT_DIR` in `.env` or use `--workspace` when the records live elsewhere.
@@ -39,7 +39,7 @@ The fixed common RNG makes the run reproducible and reduces Monte Carlo noise in
 Useful overrides:
 
 ``` bash
-python -m experiments.drift_probe.run \
+python -m experiments.paper.mechanisms.force_landscape.run \
   --scenario pbs \
   --replicates 40 \
   --grid-step 0.01 \
@@ -70,12 +70,12 @@ V_CF(x, t_n) = - integral F_CF(x, t_n) dx.
 
 ## Supplementary mechanism-map landscape selection
 
-`experiments.paper.mechanism_cases.plot_supplement` accepts `--landscape {observational,probe}`. This option changes only the potential estimator: its NOD/FOD panels continue to show the original trajectories of all agents. Probe mode uses the total counterfactual force for NOD potential and its neighbor component for FOD potential.
+`experiments.paper.mechanisms.force_landscape.plot_supplement` accepts `--landscape {observational,probe}`. This option changes only the potential estimator: its NOD/FOD panels continue to show the original trajectories of all agents. Probe mode uses the total counterfactual force for NOD potential and its neighbor component for FOD potential.
 
 To redraw the supplementary mechanism maps with probe potentials:
 
 ``` bash
-python -m experiments.paper.mechanism_cases.plot_supplement \
+python -m experiments.paper.mechanisms.force_landscape.plot_supplement \
   --landscape probe
 ```
 
@@ -84,25 +84,25 @@ The outputs replace the corresponding supplementary PDF/PNG pairs under `outputs
 The main-paper network-and-index figure is generated independently:
 
 ```bash
-python -m experiments.paper.mechanism_cases.plot_baseline \
+python -m experiments.paper.mechanisms.pathway_formation.plot_baseline \
   --workspace RAWROOT \
   --output OUTPUTDIR
 ```
 
-That command recomputes the two selected runs from raw records and writes `f_mech_map_baseline_cmp.pdf`, `f_mech_map_baseline_cmp.png` and `provenance.json`. It has no `--version` or `--landscape` option. See the [mechanism-case figure documentation](../paper/mechanism_cases/README.md) for inputs, simulation seeds, time normalization and deterministic layout.
+That command recomputes the two selected runs from raw records and writes `f_mech_map_baseline_cmp.pdf`, `f_mech_map_baseline_cmp.png` and `provenance.json`. It has no `--version` or `--landscape` option. See the [mechanism-case figure documentation](../pathway_formation/FIGURE1.md) for inputs, simulation seeds, time normalization and deterministic layout.
 
 To draw a standalone comparison from saved NPZ files without rerunning the probe:
 
 ``` bash
-python -m experiments.drift_probe.plot \
+python -m experiments.paper.mechanisms.force_landscape.plot \
   outputs/experiments/drift_probe/counterfactual_probe_pbs.npz \
   outputs/experiments/drift_probe/counterfactual_probe_sbp.npz
 ```
 
 The landscape programs are separated by scientific role:
 
-- `experiments.paper.mechanism_cases.plot_baseline`: main-paper network snapshots, state-index trajectories and observed pathway comparison;
-- `experiments.paper.mechanism_cases.plot_supplement`: supplementary observational KDE or counterfactual-probe landscapes;
+- `experiments.paper.mechanisms.pathway_formation.plot_baseline`: main-paper network snapshots, state-index trajectories and observed pathway comparison;
+- `experiments.paper.mechanisms.force_landscape.plot_supplement`: supplementary observational KDE or counterfactual-probe landscapes;
 - `theory.force_landscape.plot`: analytic ideal-state landscapes.
 
 The paper figures go to `outputs/experiments/paper/mechanism_cases/figures/`; the analytic figure goes to `outputs/theory/force_landscape/figures/`.

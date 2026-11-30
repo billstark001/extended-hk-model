@@ -6,10 +6,10 @@ from pathlib import Path
 from dataclasses import dataclass,replace
 from ehk.domain import rows_frame,to_wire
 from tests.experiments import numerical_fixtures as f
-from experiments.paper.metric_comparison.contracts import (CollectionReceipt,EvaluationRecord,PipelineStatus,PipelinePaths,
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (CollectionReceipt,EvaluationRecord,PipelineStatus,PipelinePaths,
     AlignedEvidence,CollectionConfiguration,PathKey)
-from experiments.paper.kde_approximation.contracts import (BaselineEvidence,ReportIdentity,BaselinePoint,RunStatus,RunPaths)
-from experiments.paper.kde_approximation.kernel import KernelDiagnostics
+from experiments.paper.validation.numerical_measurement.contracts import (BaselineEvidence,ReportIdentity,BaselinePoint,RunStatus,RunPaths)
+from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
 
 import networkx as nx
 import numpy as np
@@ -21,8 +21,8 @@ from common.io.json import atomic_json, fingerprint, sha
 from common.storage.documents import DocumentStore
 from ehk.metrics import trajectory
 from ehk.micro import observables
-from experiments.paper.kde_approximation import __main__ as cli
-from experiments.paper.kde_approximation import collector
+from experiments.paper.validation.numerical_measurement import __main__ as cli
+from experiments.paper.validation.numerical_measurement import collector
 
 
 @pytest.fixture(autouse=True)
@@ -377,7 +377,7 @@ def test_cli_options_are_routed_to_the_new_experiment(tmp_path, monkeypatch, cap
 
 
 def KdeCollectionFixture(status):
-    from experiments.paper.kde_approximation.contracts import CollectionManifest,Selection
+    from experiments.paper.validation.numerical_measurement.contracts import CollectionManifest,Selection
     selection=Selection("representative",1,1,1,1,1,(("staged","one"),),{"staged":1},
         (PathKey("staged","one","late","hold"),),(),(),"fixture","fixture")
     return CollectionManifest(schema=1,files={},status=status,planned_paths=1,completed_paths=int(status=="complete"),
@@ -386,7 +386,7 @@ def KdeCollectionFixture(status):
 
 
 def KdeReportFixture():
-    from experiments.paper.kde_approximation.contracts import Report
+    from experiments.paper.validation.numerical_measurement.contracts import Report
     return Report(schema=1,files={},status="complete",scope=KdeCollectionFixture("complete").selection,
         endpoint_complement=True,selected_tasks=1,selected_paths=1,baseline_paths=1,baseline_points=2,bins=(1021,),
         measured_rows=6,preparation_sha256="p",baseline_report_sha256="b",collection_sha256="c",configuration_sha256="f",

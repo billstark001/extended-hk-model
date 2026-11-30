@@ -14,20 +14,20 @@ from common.experiments.artifacts import ArtifactCache
 from common.experiments.plans import freeze_manifest
 from common.experiments.lifecycle import session_lock
 from ehk.domain import rows_frame, to_wire
-from experiments.paper.metric_comparison.core import load_contract
-from experiments.paper.metric_comparison.contracts import ReportManifest, ReportInputs
-from .contracts import Configuration, CollectionManifest, Evidence, Report
+from experiments.paper.validation.pathway_metrics.alignment.core import load_contract
+from experiments.paper.validation.pathway_metrics.alignment.contracts import ReportManifest, ReportInputs
+from experiments.paper.validation.numerical_measurement.contracts import Configuration, CollectionManifest, Evidence, Report
 
 import numpy as np
 import pandas as pd
 
 from common.io.json import atomic_json, sha
-from experiments.paper.metric_comparison.core import (PATH_KEYS, authenticate_preparation, endpoint_mode,
+from experiments.paper.validation.pathway_metrics.alignment.core import (PATH_KEYS, authenticate_preparation, endpoint_mode,
                                                       validate_endpoint_column, _authenticate_files)
-from experiments.paper.metric_comparison.report import STRATA, effect_summaries, intervention_scopes, paired_table
-from experiments.paper.recommendation_shared.analysis import mean_interval
+from experiments.paper.validation.pathway_metrics.alignment.report import STRATA, effect_summaries, intervention_scopes, paired_table
+from common.statistics import student_t_mean_interval
 
-from experiments.paper.recommendation_shared.storage import read_table, write_table
+from ehk.analysis.storage import read_table, write_table
 
 METRICS = {"Ip": "I_p", "Is": "I_s", "Ih": "I_h"}
 GRIDS = ("prepared", "baseline_adaptive", "candidate_adaptive")
@@ -323,7 +323,7 @@ def paired_trajectory_effects(paths, baseline_pairs):
                     exact = frame[f"delta_baseline_{quantity}"]
                     for mode in ("fixed", "adaptive"):
                         approximate = frame[f"delta_{mode}_{quantity}"]
-                        exact_interval,approximate_interval = mean_interval(exact),mean_interval(approximate)
+                        exact_interval,approximate_interval = student_t_mean_interval(exact),student_t_mean_interval(approximate)
                         error = _error_summary(approximate - exact)
                         rows.append((*key,scope,size,quantity,mode,
                             *(getattr(exact_interval,name) for name in ("n","mean","lo","hi")),
@@ -497,7 +497,7 @@ def report(preparation,baseline_report,collection,output,*,make_figures=True,all
     output = Path(output).resolve()
     load_inputs(preparation,baseline_report,collection,allow_partial=allow_partial)
     inputs = ReportInputs(sha(Path(preparation)/"preparation.json"),sha(Path(collection)/"collection.json"),
-        {str(Path(inspect.getfile(mean_interval)).resolve()):sha(inspect.getfile(mean_interval)),
+        {str(Path(inspect.getfile(student_t_mean_interval)).resolve()):sha(inspect.getfile(student_t_mean_interval)),
          str(Path(__file__).resolve()):sha(__file__),str(Path(baseline_report)/"report.json"):sha(Path(baseline_report)/"report.json")},
         make_figures,allow_partial)
     if output.exists() and any(output.iterdir()) and not (output/"report_inputs.json").is_file():

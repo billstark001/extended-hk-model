@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 
 from ehk.plotting.landscape import potential_from_force
-from experiments.drift_probe.analyze import load_probe_landscape
-from experiments.drift_probe.scenarios import SCENARIO_ORDER, SCENARIOS
+from experiments.paper.mechanisms.force_landscape.analyze import load_probe_landscape
+from experiments.paper.mechanisms.force_landscape.scenarios import SCENARIO_ORDER, SCENARIOS
 
 
 class LandscapeUtilityTests(unittest.TestCase):
@@ -60,8 +60,8 @@ def test_standalone_probe_uses_shared_selection_plan_and_execution(tmp_path, mon
     import json
 
     from common.experiments.plans import read_plan
-    from experiments.drift_probe import run
-    from experiments.drift_probe.scenarios import TASKS
+    from experiments.paper.mechanisms.force_landscape import run
+    from experiments.paper.mechanisms.force_landscape.scenarios import TASKS
 
     assert tuple(s.key for s in TASKS.select("all")) == SCENARIO_ORDER
     binary = tmp_path / "probe"

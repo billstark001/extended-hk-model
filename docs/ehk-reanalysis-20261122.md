@@ -39,7 +39,7 @@ From this repository in PowerShell:
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 $env:MKL_NUM_THREADS = '1'
-.\.venv\Scripts\python.exe -m experiments.paper.analysis.run gradation `
+.\.venv\Scripts\python.exe -m experiments.paper.analyze gradation `
   --raw-root F:/pathway-index-scan/data2/run `
   --metadata-source original-design --origin original-data2 `
   --database outputs/paper/reanalysis_20261127/original/stats.sqlite --concurrency 4
@@ -65,7 +65,7 @@ failed and stale tasks remain visible. Incomplete commands return nonzero.
 For the main original-design descriptive summary (St0; Op0/2/6):
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.paper.pathway_index.grouped_summary `
+.\.venv\Scripts\python.exe -m experiments.paper.mechanisms.network_structure.grouped_summary `
   --database outputs/paper/reanalysis_20261127/original/stats.sqlite `
   --origin original-data2 --history-scope original-design --cutoff 0.6 `
   --output outputs/paper/reanalysis_20261127/groups
@@ -90,7 +90,7 @@ The canonical study directory contains plan.json, executable bindings and
 analysis.sqlite. Existing JSON datasets are imported explicitly once:
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.paper.recommendation_shared.import_json `
+.\.venv\Scripts\python.exe -m tools.paper_records.import_json `
   --source F:/ehk_cache/run/staged `
   --raw-root F:/ehk_cache/run/staged `
   --output outputs/paper/reanalysis_20261127/staged
@@ -112,7 +112,7 @@ state metrics and statistical summaries can be recomputed from saved inputs.
 Export authenticated SQLite observations and analysis tables:
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.paper.recommendation_shared.bundle export `
+.\.venv\Scripts\python.exe -m tools.paper_records.bundle export `
   --dataset outputs/paper/reanalysis_20261127/staged `
   --output outputs/paper/reanalysis_20261127/staged-bundle --require-complete
 ```
@@ -126,10 +126,10 @@ the backup API, including committed WAL content. CSVs are explicit exports.
 Prepare one or more authenticated bundles, then collect, align and report:
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.paper.metric_comparison prepare `
+.\.venv\Scripts\python.exe -m experiments.paper.validation.pathway_metrics.alignment prepare `
   --bundle outputs/paper/reanalysis_20261127/staged-bundle `
   --output outputs/paper/reanalysis_20261127/paired-preparation
-.\.venv\Scripts\python.exe -m experiments.paper.metric_comparison.run `
+.\.venv\Scripts\python.exe -m experiments.paper.validation.pathway_metrics.alignment.run `
   --preparation outputs/paper/reanalysis_20261127/paired-preparation `
   --output outputs/paper/reanalysis_20261127/paired-metrics --workers 4
 ```

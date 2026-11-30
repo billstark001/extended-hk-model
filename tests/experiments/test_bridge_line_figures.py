@@ -13,7 +13,7 @@ from matplotlib.collections import PathCollection
 import matplotlib.pyplot as plt
 import numpy as np
 
-from experiments.paper.bridge_dynamics import line_figures as lines
+from experiments.paper.reposting.natural_evolution import line_figures as lines
 
 
 def point(identifier, value, *, policy="OpinionM9", cell="A", metric="mean_count", channel="U", p=0.):

@@ -4,11 +4,11 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from experiments.paper.analysis.models import AnalysisProtocol
+from ehk.analysis.models import AnalysisProtocol
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.analysis.selection import is_high_iw, is_low_iw, read_statistics
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.selection import is_high_iw, is_low_iw, read_statistics
 
 
 @pytest.fixture(autouse=True)
@@ -202,8 +202,8 @@ def test_missing_recorded_convention_is_not_assigned_a_default(tmp_path):
 
 def test_main_and_raw_pool_original_design_but_keep_explicit_history_controls():
     from experiments.paper.main_scan.plot import create_heatmap_evaluator
-    from experiments.paper.pathway_index.bar_plot import summarize_bar
-    from experiments.paper.pathway_index.plot_raw import k_filters_1, k_filters_2
+    from experiments.paper.mechanisms.network_structure.bar_plot import summarize_bar
+    from experiments.paper.mechanisms.network_structure.plot_raw import k_filters_1, k_filters_2
 
     rows = [
         _record(f"s_grad_fixture_{history}", history=history, value=value)

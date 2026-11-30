@@ -5,8 +5,9 @@ import numpy as np
 
 from common.plotting import plt_figure, plt_save_and_close
 
-from ..recommendation_shared.plot import label, measurement_label
-from . import design as cfg
+from experiments.paper.interventions.staged_switching.labels import label
+from ehk.plotting.effects import measurement_label
+from experiments.paper.interventions.staged_switching import design as cfg
 
 
 def plot_bridge_replicates(runs, output, settings):

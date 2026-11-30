@@ -12,24 +12,24 @@ from ehk.domain import Binding, FullResult, freeze_plan, to_wire
 from tests.experiments.recommendation_fixtures import (
     arm as fixture_arm, point as fixture_point, exposure, plan as fixture_plan, stage, staged,
     bundle_manifest, report as fixture_report)
-from experiments.paper.recommendation.figure_models import (
+from experiments.paper.interventions.staged_switching.figure_models import (
     BridgePanel, CaseCurve, CasePanel, IllustrativeCase, PairedEffectRow,
     PanelSpecifications, PlotLayout, PlotStyle, Thresholds)
-from experiments.paper.recommendation.figure_models import parse_panel
+from experiments.paper.interventions.staged_switching.figure_models import parse_panel
 from common.io.json import atomic_json, sha
 from common.storage.documents import DocumentStore
-from experiments.paper.recommendation import manuscript
-from experiments.paper.recommendation.design import DESIGN_VERSION, generate_tasks
-from experiments.paper.recommendation_shared import bundle as shared_bundle
-from experiments.paper.recommendation_shared.analysis import (
+from experiments.paper.interventions.staged_switching import manuscript
+from experiments.paper.interventions.staged_switching.design import DESIGN_VERSION, generate_tasks
+from ehk.analysis import bundle as shared_bundle
+from ehk.analysis.arms import (
     EXPOSURE_COUNTS,
     SLOT_MEASURES,
     SLOT_SOURCES,
     paired_effects,
 )
-from experiments.paper.recommender_variants import design as variants_design
-from experiments.paper.recommender_variants.design import variant_arms
-from experiments.paper.recommendation_shared.storage import DATABASE, StudyStore
+from experiments.paper.sensitivity.recommender_variants import design as variants_design
+from experiments.paper.sensitivity.recommender_variants.design import variant_arms
+from ehk.analysis.storage import DATABASE, StudyStore
 
 
 def _point(step, start):

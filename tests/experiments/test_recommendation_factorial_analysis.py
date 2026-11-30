@@ -7,10 +7,10 @@ from dataclasses import replace
 from ehk.domain import Binding, FullResult
 from tests.experiments.recommendation_fixtures import arm as fixture_arm, point, plan as fixture_plan
 
-from experiments.paper.recommendation_shared import analysis as shared_analysis
-from experiments.paper.recommendation_shared import plot
-from experiments.paper.recommender_variants import analysis
-from experiments.paper.recommender_variants import design as cfg
+from ehk.analysis import arms as shared_analysis
+from ehk.plotting import effects as plot
+from experiments.paper.sensitivity.recommender_variants import analysis
+from experiments.paper.sensitivity.recommender_variants import design as cfg
 
 
 def _plan():

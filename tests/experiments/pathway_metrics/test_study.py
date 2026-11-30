@@ -8,8 +8,8 @@ import pytest
 
 from common.storage.documents import DocumentStore
 from common.io.json import atomic_json, fingerprint, sha
-from experiments.paper.pathway_metrics import study
-from experiments.paper.pathway_metrics import collection as core
+from experiments.paper.validation.pathway_metrics import study
+from experiments.paper.validation.pathway_metrics import collection as core
 from ehk.micro.scenarios import create_scenario_metadata
 
 

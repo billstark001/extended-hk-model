@@ -13,8 +13,8 @@ from common.io.json import sha, canonical, fingerprint
 from common.runtime.git import git_fingerprint
 from ehk.micro.simulation import SimulationAdapter
 
-from . import scenarios as cfg
-from .analysis.models import AnalysisOutcome
+from experiments.paper import protocols as cfg
+from ehk.analysis.models import AnalysisOutcome
 
 
 def make_plan(name, *, seed_namespace=cfg.SEED_NAMESPACE) -> Plan[OriginalProtocol]:

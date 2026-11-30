@@ -1,13 +1,13 @@
 """Paper viewports leave signed scientific trajectories unchanged."""
 
 import pytest
-from experiments.paper.analysis.records import ScenarioStatistics
+from ehk.analysis.records import ScenarioStatistics
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import Normalize
 
-from experiments.paper.pathway_index import plot_trajectories as plotting
+from experiments.paper.main_scan import plot_trajectories as plotting
 
 
 def test_negative_trajectory_values_are_preserved_with_fixed_paper_viewport(monkeypatch):

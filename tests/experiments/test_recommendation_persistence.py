@@ -16,12 +16,12 @@ from dataclasses import replace
 from tests.experiments import recommendation_fixtures as fixtures
 from common.io.json import sha
 from ehk.micro.scenarios import create_scenario_metadata
-from experiments.paper.recommendation import analysis, design, study
-from experiments.paper.recommendation_shared import runtime
-from experiments.paper.recommendation_shared.storage import StudyStore, TASKS
+from experiments.paper.interventions.staged_switching import analysis, design, study
+from ehk.micro import paired as runtime
+from ehk.analysis.storage import StudyStore, TASKS
 from common.storage.documents import DocumentStore
-from experiments.paper.recommender_variants import design as variants_design
-from experiments.paper.recommender_variants import study as variants_study
+from experiments.paper.sensitivity.recommender_variants import design as variants_design
+from experiments.paper.sensitivity.recommender_variants import study as variants_study
 
 
 @pytest.fixture(scope="module")
@@ -58,10 +58,10 @@ def _opinion_history(directory, arm):
 
 def _render_study(directory, profile, task, result):
     if profile == "recommender_variants":
-        from experiments.paper.recommender_variants.plot import analyze
+        from experiments.paper.sensitivity.recommender_variants.plot import analyze
         protocol = variants_design.design_protocol()
     else:
-        from experiments.paper.recommendation.plot import analyze
+        from experiments.paper.interventions.staged_switching.plot import analyze
         protocol = design.design_protocol(profile)
 
     plan=freeze_plan(directory/"plan.json",Plan(schema=design.DESIGN_VERSION,study="paper_recommendation",
@@ -260,7 +260,7 @@ def test_plan_only_lists_all_designs_without_starting_processes(small_design, mo
 
 
 def test_explicit_job_migration_preserves_full_checkpoint(smp_binary, tmp_path, small_design):
-    from experiments.paper.recommendation_shared.migrate_jobs import migrate_jobs
+    from tools.paper_records.migrate_jobs import migrate_jobs
     from common.io.json import atomic_json
     from common.runtime.failures import ProtocolError
 
@@ -326,7 +326,7 @@ def test_staged_partial_arms_commit_for_resume_without_entering_analysis(
 
 
 def test_timing_pending_arms_resume_without_false_completion(smp_binary, tmp_path, small_design, monkeypatch):
-    from experiments.paper.recommendation_shared.analysis import read_study as read_observations
+    from ehk.analysis.arms import read_study as read_observations
 
     monkeypatch.setattr(design, "generate_tasks", lambda profile: [small_design])
     monkeypatch.setattr(analysis, "read_study", lambda *args:(replace(study.make_plan("staged"),tasks=(),plan_fingerprint="gate-fixture"),{}))

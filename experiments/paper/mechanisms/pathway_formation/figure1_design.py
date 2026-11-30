@@ -13,7 +13,7 @@ from common.experiments.plans import freeze_manifest, freeze_plan
 from common.io.json import canonical
 from ehk.domain import Coordinates, HKParams, RecommenderParams, Rng, ScenarioMetadata, Task, TrajectoryPrecision
 from ehk.micro.simulation import SimulationAdapter
-from experiments.paper.study import execution_provenance
+from ehk.micro.original import execution_provenance
 from experiments.paths import SMP_BINARY
 
 SNAPSHOT_TIMES = (0.1, 0.25, 0.5, 1.0)

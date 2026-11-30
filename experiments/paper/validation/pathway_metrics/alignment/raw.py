@@ -25,16 +25,16 @@ from ehk.domain import Rng, RecommenderParams, ScenarioMetadata, parse_binding, 
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.protocol import metric_protocol
 from ehk.metrics.state import MeasurementRecord
-from experiments.paper.recommendation_shared.storage import read_table, write_table
+from ehk.analysis.storage import read_table, write_table
 
-from .contracts import (
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
     CacheCounts, CollectionConfiguration, CollectionJob, CollectionManifest, CollectionOutcome,
     CollectionProgress, CollectionReceipt, DistanceParameters, EvaluationRecord, MetricPoint,
     PathJob, PathMeasurement, PathMetric, PathProvenance, PathStatus, PreparedPath, PreparedPoint,
     SourceConfiguration, StatusCounts, table_records,
 )
-from .core import IW_SAMPLING_METHOD
-from .receipts import receipt
+from experiments.paper.validation.pathway_metrics.alignment.core import IW_SAMPLING_METHOD
+from experiments.paper.validation.pathway_metrics.alignment.receipts import receipt
 
 PATH_KEYS = ("profile", "task_id", "stage", "arm")
 SOURCE_KEYS = ("plan_fingerprint", "binary_sha256", "raw_record")
@@ -273,8 +273,8 @@ def _collect_group(job: CollectionJob) -> CollectionOutcome:
 
 def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, workers=1,
                 endpoint_complement=True) -> CollectionManifest:
-    from . import core
-    from .core import authenticate_preparation
+    from experiments.paper.validation.pathway_metrics.alignment import core
+    from experiments.paper.validation.pathway_metrics.alignment.core import authenticate_preparation
 
     preparation, output = Path(preparation).resolve(), Path(output).resolve()
     manifest = authenticate_preparation(preparation)

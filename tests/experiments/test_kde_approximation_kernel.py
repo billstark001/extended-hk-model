@@ -14,7 +14,7 @@ from ehk.metrics.state import MeasurementState
 from ehk.metrics.density import DensityDiagnostics, linear_binned_gaussian
 from ehk.domain import to_wire
 from ehk.metrics.polarization import DistanceCalculator, clustered_objective_density
-from experiments.paper.kde_approximation import kernel
+from experiments.paper.validation.numerical_measurement import kernel
 
 
 @pytest.fixture(autouse=True)

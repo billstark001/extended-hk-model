@@ -20,8 +20,8 @@ from common.experiments.plans import freeze_plan
 from common.io.json import sha
 from common.runtime.process import run_isolated
 from ehk.plotting.landscape import potential_from_force
-from experiments.drift_probe.plot import plot_results
-from experiments.drift_probe.scenarios import (
+from experiments.paper.mechanisms.force_landscape.plot import plot_results
+from experiments.paper.mechanisms.force_landscape.scenarios import (
     INPUT_DIR,
     NORMALIZED_TIMES,
     OUTPUT_DIR,

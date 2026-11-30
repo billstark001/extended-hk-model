@@ -10,8 +10,8 @@ from common.experiments.plans import freeze_manifest
 from common.io.json import sha
 from ehk.metrics.pathway import EXCESS_THRESHOLD
 
-from ..recommendation_shared import runtime
-from . import design as cfg
+from ehk.micro import paired as runtime
+from experiments.paper.interventions.staged_switching import design as cfg
 
 
 def make_plan(study):
@@ -84,7 +84,7 @@ def run_study(study, directory, binary, workers, *, stage_evidence=None):
     if study not in cfg.STUDIES:
         raise ValueError(f"unknown intervention study: {study}")
     if study == "staged_timing":
-        from .analysis import read_study, stage_gate
+        from experiments.paper.interventions.staged_switching.analysis import read_study, stage_gate
 
         source = Path(stage_evidence).resolve() if stage_evidence else Path(directory).resolve().parent / "staged"
         source_plan, records = read_study(source, "staged")
@@ -123,7 +123,7 @@ def run_campaign(directory, binary, workers):
     """Run the staged study and release timing only after its evidence gate."""
     from common.io.json import atomic_json
 
-    from .analysis import read_study, stage_gate
+    from experiments.paper.interventions.staged_switching.analysis import read_study, stage_gate
 
     directory = Path(directory).resolve()
     if not 1 <= workers <= 6:

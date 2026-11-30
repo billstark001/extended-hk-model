@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from experiments.paper.analysis import tasks
+from experiments.paper import analysis_designs as tasks
 
 
 def test_plan_selection_creates_no_output_and_rejects_unknown_tasks(tmp_path):

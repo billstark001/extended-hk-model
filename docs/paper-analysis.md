@@ -19,7 +19,7 @@ Run from the model repository using its installed environment:
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
-.\.venv\Scripts\python.exe -m experiments.paper.analysis.run gradation `
+.\.venv\Scripts\python.exe -m experiments.paper.analyze gradation `
   --raw-root F:/pathway-index-scan/data2/run `
   --metadata-source original-design --origin original-data2 `
   --database outputs/paper/reanalysis_20261127/stats.sqlite --concurrency 4
@@ -54,7 +54,7 @@ Same-named runs from different sources retain their separate identities.
 
 Formal figures default to the original design: StructureM9 history 0 and
 OpinionM9 histories 0/2/6. The auxiliary `--history-scope zero` writes a separate
-subdirectory. See [formal plotting commands](../pathway_index/README.md) for the
+subdirectory. See [formal plotting commands](../experiments/paper/main_scan/README.md) for the
 current data2/data3 database, full commands and output conventions.
 
 Plans, tasks, parameters, source identities and statistics are explicit dataclasses.
@@ -67,5 +67,5 @@ first-passage labels and requires the selected native probe executable. Ordinary
 four-index analysis requires no native executable. The descriptive `I_w` split
 is specified independently; it is not a first-passage classifier.
 
-See [the workflow guide](../../../docs/ehk-reanalysis-20261122.md) for paired-study
+See [the workflow guide](ehk-reanalysis-20261122.md) for paired-study
 SQLite import, full metric collection and figure entry points.

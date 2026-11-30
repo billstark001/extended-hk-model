@@ -8,10 +8,10 @@ from ehk.domain import Coordinates, to_wire
 import pytest
 
 from ehk.micro.simulation import SimulationAdapter
-from experiments.paper.pathway_controls.design import ARMS, arm_metadata
-from experiments.paper.pathway_controls.design import make_plan as control_plan
-from experiments.paper.scenarios import execution_tasks, generate_tasks
-from experiments.paper.study import make_plan
+from experiments.paper.mechanisms.pathway_formation.design import ARMS, arm_metadata
+from experiments.paper.mechanisms.pathway_formation.design import make_plan as control_plan
+from experiments.paper.protocols import execution_tasks, generate_tasks
+from experiments.paper.protocols import make_plan
 
 
 def test_seeded_execution_retains_historical_names_and_has_independent_coordinates():

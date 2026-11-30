@@ -7,8 +7,8 @@ from pathlib import Path
 from common.io.json import sha
 from ehk.domain import Binding, FullResult, Plan, PolicyChange, parse_binding, to_wire
 
-from ..recommendation_shared import runtime
-from . import design as cfg
+from ehk.micro import paired as runtime
+from experiments.paper.sensitivity.recommender_variants import design as cfg
 
 
 def make_plan():

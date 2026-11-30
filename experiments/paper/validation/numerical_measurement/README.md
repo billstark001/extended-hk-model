@@ -18,7 +18,7 @@ Run from the model repository, using a new destination:
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 \
-python -m experiments.paper.kde_approximation \
+python -m experiments.paper.validation.numerical_measurement \
   --preparation outputs/paper/metric_comparison_preparation_20261122_ready \
   --baseline outputs/paper/metric_comparison_20261125 \
   --output outputs/paper/kde_approximation_20261125/pilot \

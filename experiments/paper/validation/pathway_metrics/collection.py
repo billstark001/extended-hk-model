@@ -29,11 +29,11 @@ from ehk.metrics.pathway import (
     EXCESS_THRESHOLD, OBSERVATION_INTERVAL, SEPARATION_THRESHOLD, first_passage,
 )
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from experiments.paper.analysis.records import StatisticsStore
-from experiments.paper.analysis.statistics import source_identity
-from experiments.paper.paths import resolve_statistics_databases
+from ehk.analysis.records import StatisticsStore
+from ehk.analysis.statistics import source_identity
+from ehk.analysis.locations import resolve_statistics_databases
 
-from .primary_sources import PRIMARY_READER_SOURCES, primary_database_paths
+from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, primary_database_paths
 
 NAMESPACE = "ehk-iw-pe-comparison-v1"
 PLAN_NAMESPACE = "ehk-iw-pe-comparison-plans-v1"
@@ -119,7 +119,7 @@ def make_protocol(binary: Path) -> ComparisonProtocol:
     binding = Path(smp_bindings.__file__).resolve().parent
     root = Path(__file__).resolve().parents[3]
     files = [Path(__file__), root / "src/ehk/metrics/pathway.py",
-             root / "experiments/paper/analysis/statistics.py"]
+             root / "src/ehk/analysis/statistics.py"]
     files.extend(root / name for name in PRIMARY_READER_SOURCES)
     files.extend(binding / name for name in
                  ("record.py", "probe.py", "domain.py", "model_state.py", "events_db.py", "trajectory.py", "process.py"))

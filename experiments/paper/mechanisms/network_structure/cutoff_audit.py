@@ -85,7 +85,7 @@ def history_statistics(data, cutoff):
 
 def plot(summary, cutoff, destination):
     from common.plotting import plt_save_and_close
-    from experiments.paper.pathway_index.bar_plot import render_figure5
+    from experiments.paper.mechanisms.network_structure.bar_plot import render_figure5
 
     fig, _ = render_figure5(summary)
     plt_save_and_close(fig, str(destination / f"figure5_iw_{cutoff:.1f}"))
@@ -197,7 +197,7 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
               "- [各历史条件均值／SD／n／权重](history_groups.csv)", "- [全部柱](grouped_metric_summary.csv) · [全部比较](grouped_metric_contrasts.csv)",
               "- [组数](group_counts.csv) · [kh／p／D／来源组成](group_composition.csv)",
               "- [阈值变化](threshold_changes.csv) · [高低组差距排序](group_gap_comparison.csv) · [来源凭证](provenance.csv)", "",
-              "本目录只保留说明、紧凑汇总和图形；代码位于模型仓库 `experiments/paper/pathway_metrics/figure5.py`。本图生成仅写 artifacts，不替换正文图5；SI 另说明设计范围。既有 kh=0 辅助展品保留不覆盖。", ""]
+              "本目录只保留说明、紧凑汇总和图形；代码位于模型仓库 `experiments/paper/mechanisms/network_structure/cutoff_audit.py`。本图生成仅写 artifacts，不替换正文图5；SI 另说明设计范围。既有 kh=0 辅助展品保留不覆盖。", ""]
     (destination/"README.md").write_text("\n".join(readme), encoding="utf-8")
 
 
@@ -208,10 +208,10 @@ def main():
     parser.add_argument("--history-scope", choices=("zero", "original-design"), default="original-design")
     parser.add_argument("--expected-runs", type=int, help="Optional explicit override of the scope's frozen cohort check")
     args = parser.parse_args()
-    from experiments.paper.paths import resolve_statistics_databases
-    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
-    from experiments.paper.analysis.records import ScenarioStatistics
-    from experiments.paper.pathway_index.grouped_summary import history_in_scope, summarize
+    from ehk.analysis.locations import resolve_statistics_databases
+    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
+    from ehk.analysis.records import ScenarioStatistics
+    from experiments.paper.mechanisms.network_structure.grouped_summary import history_in_scope, summarize
 
     source_hash = hashlib.sha256()
     records = []
@@ -281,7 +281,7 @@ def main():
         gaps.append(dict(metric=metric, comparison="Op high-minus-low gap minus St high-minus-low gap",
                          gap_difference_at_0_6=values[0], gap_difference_at_0_7=values[1],
                          direction_reversed=bool(values[0]*values[1] < 0)))
-    from experiments.paper.pathway_index.bar_plot import FIGURE5_AXES, FIGURE5_AXIS_DESCRIPTION
+    from experiments.paper.mechanisms.network_structure.bar_plot import FIGURE5_AXES, FIGURE5_AXIS_DESCRIPTION
     limits = FIGURE5_AXES
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -304,9 +304,9 @@ def main():
                    "See group_counts.csv and group_composition.csv for the unequal group sizes and pooled parameter composition.\n")
         (args.output / f"figure5_iw_{cutoff:.1f}_caption.txt").write_text(caption, encoding="utf-8")
 
-    source_files = ("experiments/paper/pathway_index/plot.py", "experiments/paper/pathway_index/bar_plot.py",
-                    "experiments/paper/pathway_index/grouped_summary.py",
-                    "experiments/paper/pathway_index/data_utils.py", "src/common/plotting/core.py",
+    source_files = ("experiments/paper/mechanisms/network_structure/plot.py", "experiments/paper/mechanisms/network_structure/bar_plot.py",
+                    "experiments/paper/mechanisms/network_structure/grouped_summary.py",
+                    "src/ehk/analysis/trajectories.py", "src/common/plotting/core.py",
                     *PRIMARY_READER_SOURCES)
     provenance = dict(databases=[str(path.resolve()) for path in databases], analysis_id=ANALYSIS, origins=["original-data2", "original-data3"],
                       formal_all_history_runs=formal_n, selected_runs=len(records), history_scope=args.history_scope,

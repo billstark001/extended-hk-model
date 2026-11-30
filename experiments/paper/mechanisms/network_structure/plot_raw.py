@@ -5,10 +5,11 @@ from functools import partial
 from pathlib import Path
 
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
-from experiments.paper.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.bar_plot import apply_figure5_axis, plot_grouped_bars, write_bar_caption
-from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, _metrics, history_in_scope
+from ehk.analysis.selection import descriptive_iw_cutoff, read_statistics
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.mechanisms.network_structure.bar_plot import apply_figure5_axis, plot_grouped_bars, write_bar_caption
+from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, _metrics, history_in_scope
 
 setup_paper_params()
 
@@ -65,7 +66,7 @@ def main(argv=None):
     parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
     parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
-    parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve())
+    parser.add_argument("--output", type=Path, default=NETWORK_STRUCTURE_OUTPUT.resolve())
     parser.add_argument("--cutoff", type=float)
     parser.add_argument("--history-scope", choices=HISTORY_SCOPES, default="original-design")
     args = parser.parse_args(argv)

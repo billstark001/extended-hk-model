@@ -14,9 +14,9 @@ from common.experiments.plans import freeze_plan
 from common.io.json import canonical, fingerprint, sha
 from ehk.domain import InputIdentity, FileIdentity
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from .models import (AnalysisIdentity, AnalysisJob, AnalysisOptions, AnalysisOutcome, AnalysisPlan,
+from ehk.analysis.models import (AnalysisIdentity, AnalysisJob, AnalysisOptions, AnalysisOutcome, AnalysisPlan,
                      AnalysisProtocol, AnalysisSelection, AnalysisTask, ProbeIdentity)
-from .records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
 
 
 def source_identity(directory) -> InputIdentity:
@@ -47,9 +47,9 @@ def analysis_protocol(options: AnalysisOptions | None = None) -> AnalysisProtoco
         "src/ehk/metrics/protocol.py", "src/ehk/metrics/polarization.py", "src/ehk/metrics/homophily.py",
         "src/ehk/metrics/state.py", "src/ehk/metrics/density.py", "src/ehk/metrics/evaluation.py",
         "src/ehk/metrics/trajectory.py", "src/ehk/micro/observables.py", "src/ehk/domain.py",
-        "experiments/paper/analysis/tasks.py", "experiments/paper/analysis/models.py",
+        "src/ehk/analysis/tasks.py", "src/ehk/analysis/models.py",
         "src/common/numerics/adaptive.py", "src/common/numerics/arrays.py", "src/common/numerics/kde.py",
-        "src/common/pipeline.py", "experiments/paper/analysis/statistics.py", "experiments/paper/analysis/records.py",
+        "src/common/pipeline.py", "src/ehk/analysis/statistics.py", "src/ehk/analysis/records.py",
         "src/common/storage/documents.py",
     )]
     versions = {"python": sys.version.split()[0]}

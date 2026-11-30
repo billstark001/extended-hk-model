@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 from dataclasses import replace
 from ehk.domain import to_wire
-from .contracts import RunStatus, RunPaths
+from experiments.paper.validation.numerical_measurement.contracts import RunStatus, RunPaths
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.io.json import atomic_json, sha
 
-from . import collector, report
+from experiments.paper.validation.numerical_measurement import collector, report
 
 
 def run(preparation, baseline, output, *, bins=collector.DEFAULT_BINS, workers=4, max_tasks=32, full=False,

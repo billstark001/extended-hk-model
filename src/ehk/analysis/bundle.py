@@ -13,8 +13,8 @@ from common.io.json import atomic_json, sha
 from common.experiments.lifecycle import session_lock
 from common.storage.documents import DocumentStore, DocumentWriter
 
-from .analysis import read_study
-from .storage import DATABASE, LOCATIONS, DatasetLocation, dataset_raw_root
+from ehk.analysis.arms import read_study
+from ehk.analysis.storage import DATABASE, LOCATIONS, DatasetLocation, dataset_raw_root
 
 SCHEMA = 2
 

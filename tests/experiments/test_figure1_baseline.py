@@ -13,7 +13,7 @@ from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.trajectory import pathway_index
 from ehk.micro.observables import calc_active_step
-from experiments.paper.mechanism_cases import plot_baseline as plot
+from experiments.paper.mechanisms.pathway_formation import plot_baseline as plot
 
 
 class SavedStateFixture:

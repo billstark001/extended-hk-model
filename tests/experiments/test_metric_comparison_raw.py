@@ -10,9 +10,9 @@ import pytest
 from common.io.json import atomic_json,canonical,sha
 from ehk.domain import rows_frame,parse_metadata,RecommenderParams
 from ehk.metrics.evaluation import MeasurementEvaluator
-from experiments.paper.metric_comparison import core,raw
-from experiments.paper.metric_comparison.contracts import PreparedPoint
-from experiments.paper.recommendation_shared.storage import write_table
+from experiments.paper.validation.pathway_metrics.alignment import core,raw
+from experiments.paper.validation.pathway_metrics.alignment.contracts import PreparedPoint
+from ehk.analysis.storage import write_table
 from tests.experiments import numerical_fixtures as f
 
 @pytest.fixture(autouse=True)

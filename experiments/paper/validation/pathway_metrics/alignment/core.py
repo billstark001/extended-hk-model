@@ -21,10 +21,10 @@ from ehk.domain import (
     ArmObservation, Binding, BundleManifest, FullResult, Plan, RecommendationProtocol,
     RecommenderParams, StagedResult, Task, parse_binding, parse_dataclass, read_plan, rows_frame,
 )
-from experiments.paper.recommendation_shared.bundle import read_bundle_manifest
-from experiments.paper.recommendation_shared.storage import StudyStore, read_table, write_table
+from ehk.analysis.bundle import read_bundle_manifest
+from ehk.analysis.storage import StudyStore, read_table, write_table
 
-from .contracts import (
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
     ArtifactManifest, ComparisonManifest, Coverage, PathProvenance, PreparedPath, PreparedPoint,
     PreparationInput, PreparationInputs, PreparationManifest, PreparationSource,
     PreparedTaskCheckpoint, PreparedTaskRow, Weighting,
@@ -158,7 +158,7 @@ def _arms(result: StagedResult | FullResult):
 
 def _prepare_task(layout: BundleLayout, task: Task, result: StagedResult | FullResult,
                   input_fingerprint: str) -> PreparedTaskCheckpoint:
-    from .raw import _required_files
+    from experiments.paper.validation.pathway_metrics.alignment.raw import _required_files
 
     metadata, profile = task.metadata, layout.plan.profile
     task_row = PreparedTaskRow(profile, task.id, layout.plan.plan_fingerprint, fingerprint(task), canonical(metadata))
@@ -211,7 +211,7 @@ def _export_frame(output, name, frame, *, writer=None):
 
 def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
     """Resume per-task extraction; no raw trajectory or metric calculation runs."""
-    from experiments.paper.recommendation_shared import storage
+    from ehk.analysis import storage
     import ehk.domain
     import smp_bindings.domain
 
@@ -259,7 +259,7 @@ def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
                         extracted = (PreparedTaskCheckpoint(fingerprint(inputs), fingerprint(task), False, task_row, (), ())
                                      if saved is None else _prepare_task(layout, task, saved.result, fingerprint(inputs)))
                         writer.put("metric_comparison.prepare_tasks", key, extracted)
-                    from .raw import _required_files
+                    from experiments.paper.validation.pathway_metrics.alignment.raw import _required_files
                     refreshed = tuple(replace(path,available=not (missing_files := _required_files(Path(path.raw_directory))),
                         missing_files=canonical(missing_files)) for path in extracted.paths)
                     if refreshed != extracted.paths:
@@ -349,7 +349,7 @@ class ComparisonInputs:
 def compare(preparation, collection, output) -> ComparisonManifest:
     preparation, collection, output = (Path(path).resolve() for path in (preparation, collection, output))
     authenticate_preparation(preparation)
-    from .contracts import CollectionManifest
+    from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest
     source = load_contract(collection / "collection.json", CollectionManifest)
     _authenticate_files(collection, source)
     if source.preparation_sha256 != sha(preparation / "preparation.json"):

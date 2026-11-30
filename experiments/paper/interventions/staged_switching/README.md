@@ -1,6 +1,6 @@
 # Staged recommendation interventions in EHK
 
-This package owns the `staged` and `staged_timing` designs, scheduling and analysis. [`recommender_variants`](../recommender_variants/README.md) owns full-trajectory implementation comparisons. [`recommendation_shared`](../recommendation_shared/README.md) supplies persistent execution, paired statistics and bundle export.
+This package owns the `staged` and `staged_timing` designs, scheduling and analysis. [`recommender_variants`](../../sensitivity/recommender_variants/README.md) owns full-trajectory implementation comparisons. [`recommendation_shared`](../../../../docs/paired-datasets.md) supplies persistent execution, paired statistics and bundle export.
 
 Existing data directories, plan schemas, task IDs, seeds and per-arm executable provenance are retained. Historical `campaign.order` metadata preserves frozen fingerprints; the current entry point controls scheduling order.
 
@@ -20,7 +20,7 @@ Tasks are ordered by replicate, then parameter cell, covering all cells at repea
 
 - Opinion separation maximizes twice the smaller population fraction in two opinion intervals of width at most `epsilon/2`, separated by a gap strictly greater than `epsilon`. Its first-passage threshold is 0.40. Excess edge concordance subtracts the current distinct-node-pair concordance from directed-edge concordance, retaining its sign; its threshold is 0.10. Classification uses each measure's first recorded crossing, retaining simultaneous crossings and cases with no crossing by the window endpoint.
 - Cross-camp exposure counts actual displayed recommendation slots. Recipient and post opinions must lie on opposite sides of zero, each more than `epsilon/4` from zero. Confidence eligibility uses the post–recipient opinion difference. Rewiring eligibility additionally requires a discordant followee post and an author who can be newly followed. Late figures separate ranked slots; the bridge arm includes inserted posts in that category. Records retain insertion counts, fill rates, completed rewirings and total absolute opinion displacement.
-- The four-index family uses equal-user mean endpoint concordance for `I_h` among positive-outdegree users, with uniform baseline `epsilon-epsilon**2/4`. Concordance of received followee posts is separate. `I_p,I_s` use `1 - JS_distance(observed, clustered) / JS_distance(clustered, random)`, with finite-grid density normalization and default Gaussian linear binning at B=4081. They measure similarity to their clustered references, can be negative and are at most one; consensus need not give `I_p=0`. `I_w` uses chronological signed trapezoids plus `(1-I_p(T))*I_h(T)` by default; the shared analysis and metric-comparison collectors accept `--no-endpoint-complement` for the observed integral alone and record the choice. Existing frozen outputs retain their original convention. The historical 0.6 split is descriptive and requires reassessment separately from first-passage labels; see the [reanalysis guide](../analysis/README.md).
+- The four-index family uses equal-user mean endpoint concordance for `I_h` among positive-outdegree users, with uniform baseline `epsilon-epsilon**2/4`. Concordance of received followee posts is separate. `I_p,I_s` use `1 - JS_distance(observed, clustered) / JS_distance(clustered, random)`, with finite-grid density normalization and default Gaussian linear binning at B=4081. They measure similarity to their clustered references, can be negative and are at most one; consensus need not give `I_p=0`. `I_w` uses chronological signed trapezoids plus `(1-I_p(T))*I_h(T)` by default; the shared analysis and metric-comparison collectors accept `--no-endpoint-complement` for the observed integral alone and record the choice. Existing frozen outputs retain their original convention. The historical 0.6 split is descriptive and requires reassessment separately from first-passage labels; see the [reanalysis guide](../../../../docs/paper-analysis.md).
 - Endpoints report confidence-component classification and KDE opinion-peak counts separately. Confidence-component outcomes that do not meet the absorbing-state criterion are unresolved. Stage contrasts use paired differences. Trajectory shading is one standard error; endpoint and cross-stage differences use 95% t intervals.
 
 Formal runs use persistent `smp`. Each arm's `raw_record` points to `raw/<task>/<phase>/<arm>` under the dataset. Records contain float64 opinions and opinion sums, per-user counters, rewiring/repost events, model snapshots and metadata. `AgentNumber`, `OpinionSum`, `RewiringEvent` and `PostEvent` are enabled; `ViewPostsEvent` and `ViewPostsDetails` are disabled to avoid duplicating every feed in SQLite. Branches replay the common reference prefix from the same initialization, then apply the intervention. Physical checkpoint state and RNG are verified before switching. Raw histories remain readable from step 0; the shared prefix is excluded from intervention-window exposure denominators.
@@ -42,7 +42,7 @@ Build the persistent simulator and offline probe with `make build build-probe` i
 
 ```sh
 python -m experiments.paper.run recommendation --workspace WORKSPACE --concurrency 6
-python -m experiments.paper.recommendation.plot /path/to/staged
+python -m experiments.paper.interventions.staged_switching.plot /path/to/staged
 ```
 
 The `recommendation` campaign runs `staged`, then `staged_timing` if its gate passes, through one Python scheduler with at most six native workers. Each study uses its own workspace subdirectory; campaign status is in `recommendation_runtime/status.json`. Implementation comparisons run independently through `recommender_variants`. Individual `staged` and `staged_timing` entry points remain available. Avoid simultaneous schedulers that collectively exceed the intended worker limit.
@@ -53,7 +53,7 @@ Frozen plans and executable bindings are immutable. Changed parameters, addition
 
 After `kill -TERM PID`, repeat the same command to resume. Persistent arm snapshots are retained; completed tasks with valid raw records are skipped. Resume requires the frozen design and bound executable SHA. Changed parameters or executables require a new dataset directory. Run one scheduler per dataset.
 
-Analysis defaults to the dataset's `analysis/` directory and exports run metrics, trajectories, paired differences and per-condition completion/stage coverage. Core and sensitivity figures have separate directories such as `core_e45_kh0/` and `epsilon_e35_kh0/`. Different `epsilon` or `k_h` values are not pooled. Original-paper reanalysis uses a separate `stats-v3.sqlite` document database, with optional read-only archived-score comparisons; see the [reanalysis workflow](../../../docs/ehk-reanalysis-20261122.md).
+Analysis defaults to the dataset's `analysis/` directory and exports run metrics, trajectories, paired differences and per-condition completion/stage coverage. Core and sensitivity figures have separate directories such as `core_e45_kh0/` and `epsilon_e35_kh0/`. Different `epsilon` or `k_h` values are not pooled. Original-paper reanalysis uses a separate `stats-v3.sqlite` document database, with optional read-only archived-score comparisons; see the [reanalysis workflow](../../../../docs/ehk-reanalysis-20261122.md).
 
 During execution, `--output` can select an independent analysis directory. Analysis reads the completed-record snapshot at entry and records the plan, record SHAs, executable bindings and time in `coverage.json`. Coverage tables/plots distinguish unfinished from unplanned cells. Cell titles show completed and planned repeat counts. `complete_cells/` includes only fully replicated cells. Completed cells in a sequential run need not represent the entire design; partial cells remain in run tables and their own figures.
 
@@ -68,13 +68,13 @@ Persistent SMP runs use `ViewPostsDetails=true` to collect per-slot detail. `Vie
 Shared bundle export validates and copies saved summaries and computes compressed CSV tables locally. The frozen `profile` selects the staged or implementation analyzer. Export does not start simulations.
 
 ```sh
-python -m experiments.paper.recommendation_shared.bundle export \
+python -m tools.paper_records.bundle export \
   --dataset /path/to/staged --output /path/to/staged-bundle --require-complete
-python -m experiments.paper.recommendation.manuscript prepare \
+python -m experiments.paper.interventions.staged_switching.manuscript prepare \
   --bundle /path/to/staged-bundle --output /path/to/plots
-python -m experiments.paper.recommendation.manuscript compose --directory /path/to/plots
+python -m experiments.paper.interventions.staged_switching.manuscript compose --directory /path/to/plots
 ```
 
 `manuscript prepare` creates self-contained `plot_data.json` and editable `layout.json` from a local bundle. `compose` reads only these files and works without the raw volume. `panels` can additionally export individual SVG/PDF/PNG panels; whole-figure composition does not read panel images. Keep full records in model `outputs/`; the manuscript needs compact plot data, layouts, vector figures and provenance.
 
-The staged `manuscript` entry supports `prepare`, `panels` and `compose`. [`recommendation_shared`](../recommendation_shared/README.md) owns export and authenticated JSON import commands; [`recommender_variants`](../recommender_variants/README.md) owns factorial figures.
+The staged `manuscript` entry supports `prepare`, `panels` and `compose`. [`recommendation_shared`](../../../../docs/paired-datasets.md) owns export and authenticated JSON import commands; [`recommender_variants`](../../sensitivity/recommender_variants/README.md) owns factorial figures.

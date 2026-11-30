@@ -11,8 +11,8 @@ import pandas as pd
 import pytest
 
 from common.io.json import atomic_json, sha
-from experiments.paper.recommendation_shared.storage import write_table
-from experiments.paper.kde_approximation.report import (
+from ehk.analysis.storage import write_table
+from experiments.paper.validation.numerical_measurement.report import (
     benchmark_summary,
     load_inputs,
     paired_effects,
@@ -20,13 +20,13 @@ from experiments.paper.kde_approximation.report import (
     report,
     trajectory_errors,
 )
-from experiments.paper.metric_comparison.core import PATH_KEYS
+from experiments.paper.validation.pathway_metrics.alignment.core import PATH_KEYS
 from tests.experiments import numerical_fixtures as fixtures
-from experiments.paper.kde_approximation.collector import _source_configuration
-from experiments.paper.kde_approximation.contracts import Configuration, Selection, ReportIdentity, CollectionManifest
-from experiments.paper.metric_comparison.contracts import PathKey
+from experiments.paper.validation.numerical_measurement.collector import _source_configuration
+from experiments.paper.validation.numerical_measurement.contracts import Configuration, Selection, ReportIdentity, CollectionManifest
+from experiments.paper.validation.pathway_metrics.alignment.contracts import PathKey
 from ehk.metrics.protocol import metric_protocol
-from experiments.paper.metric_comparison.report import paired_table
+from experiments.paper.validation.pathway_metrics.alignment.report import paired_table
 
 
 @pytest.fixture(autouse=True)
@@ -140,7 +140,7 @@ def test_report_authenticates_counts_and_never_fills_unmeasured_candidate_states
     assert "不能外推整轮加速" in (destination / "report.md").read_text(encoding="utf-8")
     def forbidden(*args,**kwargs):
         pytest.fail("resuming the authenticated report started a new calculation")
-    monkeypatch.setattr("experiments.paper.kde_approximation.report._produce_report",forbidden)
+    monkeypatch.setattr("experiments.paper.validation.numerical_measurement.report._produce_report",forbidden)
     assert report(prep,baseline,collection,destination,make_figures=False) == result
 
 

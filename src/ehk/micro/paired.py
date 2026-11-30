@@ -13,7 +13,7 @@ from ehk.domain import (Binding, FullResult, Plan, PolicyChange, RecommenderPara
                         Task, TrajectoryPrecision, freeze_plan)
 from common.io.json import sha
 from ehk.micro.persistent import observe_persistent
-from .storage import StudyStore, raw_availability
+from ehk.analysis.storage import StudyStore, raw_availability
 
 
 def observe(

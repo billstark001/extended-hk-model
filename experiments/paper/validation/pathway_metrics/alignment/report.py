@@ -26,15 +26,15 @@ from ehk.metrics.pathway import (
     first_passage,
 )
 from ehk.metrics.polarization import opinion_peak_count
-from experiments.paper.recommendation_shared.analysis import mean_interval
+from common.statistics import student_t_mean_interval
 
-from .core import (PATH_KEYS, POINT_KEYS, _arms, _authenticate_files, _bundle_layout, authenticate_preparation,
+from experiments.paper.validation.pathway_metrics.alignment.core import (PATH_KEYS, POINT_KEYS, _arms, _authenticate_files, _bundle_layout, authenticate_preparation,
                    endpoint_mode, validate_endpoint_column, load_contract)
-from .contracts import (AlignedEvidence, ComparisonManifest, ReportManifest, PeakAudit, ReportInputs,
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (AlignedEvidence, ComparisonManifest, ReportManifest, PeakAudit, ReportInputs,
     EndpointRequest, ArchivedPeak, EndpointFeature, PathKey, PathwayInput, ClassifiedPath, table_records)
 
-from experiments.paper.recommendation_shared.storage import read_table, write_table, task_digest
-from experiments.paper.recommendation_shared.analysis import read_study
+from ehk.analysis.storage import read_table, write_table, task_digest
+from ehk.analysis.arms import read_study
 
 STATE_METRICS = ("separation", "I_p", "excess_concordance", "I_h", "I_s", "edge_concordance", "pair_concordance")
 LABELS = {"separation": "P", "I_p": "$I_p$", "excess_concordance": "E", "I_h": "$I_h$",
@@ -326,7 +326,7 @@ def effect_summaries(pairs, *, by_cell=False):
             matched = group[group["metric_pair_available"]]
             for metric in STATE_METRICS:
                 values = matched[f"delta_{metric}"]
-                interval = mean_interval(values)
+                interval = student_t_mean_interval(values)
                 rows.append((*key, scope, metric, len(group), len(group) - len(matched),
                     interval.n, interval.mean, interval.lo, interval.hi, values.sum() if len(values) else np.nan,
                     int((values < 0).sum()), int((values == 0).sum()), int((values > 0).sum()),
@@ -508,7 +508,7 @@ def report(preparation, comparison, output, *, make_figures=True, allow_partial=
     load_aligned(preparation, comparison, allow_partial=allow_partial)
     inputs = ReportInputs(sha(Path(preparation) / "preparation.json"), sha(Path(comparison) / "comparison.json"),
         {str(Path(inspect.getfile(helper)).resolve()): sha(inspect.getfile(helper))
-         for helper in (report,opinion_peak_count,first_passage,mean_interval)},
+         for helper in (report,opinion_peak_count,first_passage,student_t_mean_interval)},
         make_figures, allow_partial)
     if output.exists() and any(output.iterdir()) and not (output / "report_inputs.json").is_file():
         raise ValueError("report output already exists without matching inputs")

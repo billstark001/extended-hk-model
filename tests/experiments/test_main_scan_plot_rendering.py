@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from experiments.paper.analysis.records import ScenarioStatistics
+from ehk.analysis.records import ScenarioStatistics
 from experiments.paper.main_scan import plot
 
 

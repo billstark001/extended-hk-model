@@ -25,11 +25,11 @@ This independent design contains four existing mechanism cases (`baseline_pbs`, 
 The design saves ordinary SMP raw histories, rewiring/repost events, float64 opinions and opinion sums, plus full recovery checkpoints at fixed steps `0,16,64,256,1024,2048`. Recommendations and repost generation remain active in both controls. `q=0` removes tie replacement; `alpha=0` removes opinion movement. The arms share their root streams, rather than assuming identical process draws after their dynamics diverge.
 
 ```sh
-PYTHONPATH=src:. python -m experiments.paper.pathway_controls plan
-PYTHONPATH=src:. python -m experiments.paper.pathway_controls freeze --directory /path/to/controls
-PYTHONPATH=src:. python -m experiments.paper.pathway_controls run --directory /path/to/controls --concurrency 4
-PYTHONPATH=src:. python -m experiments.paper.pathway_controls analyze --directory /path/to/controls --concurrency 4
-PYTHONPATH=src:. python -m experiments.paper.pathway_controls plot --directory /path/to/controls
+PYTHONPATH=src:. python -m experiments.paper.mechanisms.pathway_formation plan
+PYTHONPATH=src:. python -m experiments.paper.mechanisms.pathway_formation freeze --directory /path/to/controls
+PYTHONPATH=src:. python -m experiments.paper.mechanisms.pathway_formation run --directory /path/to/controls --concurrency 4
+PYTHONPATH=src:. python -m experiments.paper.mechanisms.pathway_formation analyze --directory /path/to/controls --concurrency 4
+PYTHONPATH=src:. python -m experiments.paper.mechanisms.pathway_formation plot --directory /path/to/controls
 ```
 
 `run` reuses an existing frozen design when no design overrides are supplied. For a small transport test, add `--cases baseline --replicates 1 --nodes 16 --follow-count 4 --horizon 16 --snapshot-steps 0 4 8 16` when freezing. This is a workflow test, not evidence for the 500-node scientific results.

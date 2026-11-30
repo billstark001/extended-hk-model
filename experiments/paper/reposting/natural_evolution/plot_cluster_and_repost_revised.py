@@ -25,11 +25,12 @@ import numpy as np
 from common.plotting import setup_paper_params
 from common.io.json import atomic_json, sha
 from common.io.paths import reject_output_overlap
-from experiments.paper.analysis.selection import read_statistics
-from experiments.paper.bridge_dynamics import line_figures as bridge_lines
-from experiments.paper.mechanism_cases.plot_cluster_and_repost import _moving_curve, fit_uncertainty_limits
-from experiments.paper.paths import MECHANISM_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.grouped_summary import history_in_scope
+from ehk.analysis.selection import read_statistics
+from experiments.paper.reposting.natural_evolution import line_figures as bridge_lines
+from experiments.paper.reposting.natural_evolution.plot_cluster_and_repost import _moving_curve, fit_uncertainty_limits
+from experiments.paper.paths import REPOSTING_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.mechanisms.network_structure.grouped_summary import history_in_scope
 
 
 POLICIES = ("StructureM9", "OpinionM9")
@@ -270,7 +271,7 @@ def main(argv=None):
     if not args.preview and args.bridge_analysis is None:
         parser.error("--bridge-analysis is required for a complete figure; use --preview for an incomplete layout")
     databases = () if args.preview else resolve_statistics_databases(args.database)
-    output = (args.output if args.output is not None else MECHANISM_OUTPUT.resolve()/"figures/revised").resolve()
+    output = (args.output if args.output is not None else REPOSTING_OUTPUT.resolve()/"figures/revised").resolve()
     reject_output_overlap(output, databases)
     bridge_data = (bridge_lines.load_line_data(args.bridge_analysis, output)
                    if args.bridge_analysis is not None else None)

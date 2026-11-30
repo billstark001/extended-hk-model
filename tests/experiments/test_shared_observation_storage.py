@@ -13,9 +13,9 @@ from ehk.micro.scenarios import create_scenario_metadata
 from common.experiments.lifecycle import session_lock
 from common.io.json import atomic_json, fingerprint, save_result, sha
 from common.storage.documents import DocumentStore, DocumentWriter, DocumentWrite
-from experiments.paper.recommendation_shared.analysis import read_study
-from experiments.paper.recommendation_shared.import_json import import_dataset
-from experiments.paper.recommendation_shared.storage import StudyStore, ARMS, TASKS
+from experiments.paper.interventions.timing.analysis import read_study
+from tools.paper_records.import_json import import_dataset
+from ehk.analysis.storage import StudyStore, ARMS, TASKS
 
 
 @dataclass
@@ -133,7 +133,7 @@ def test_explicit_import_canonicalizes_windows_relative_paths(tmp_path):
 
 
 def test_bundle_export_and_manifest_validation_share_one_exclusive_session(tmp_path, monkeypatch):
-    from experiments.paper.recommendation_shared import bundle
+    from ehk.analysis import bundle
 
     source, output = tmp_path / "source", tmp_path / "bundle"
     task, plan, _, result = fixture_study(source)
@@ -150,7 +150,7 @@ def test_bundle_export_and_manifest_validation_share_one_exclusive_session(tmp_p
 @pytest.mark.parametrize("corruption", ["task_schema", "task_id", "task_plan", "arm_key", "arm_schema", "arm_id", "arm_plan", "arm_stage", "arm_name"])
 def test_stored_reference_rejects_another_identity(tmp_path, corruption):
     from ehk.domain import parse_dataclass
-    from experiments.paper.recommendation_shared.storage import TaskIndex, ArmIndex, ArmReference, FullIndex
+    from ehk.analysis.storage import TaskIndex, ArmIndex, ArmReference, FullIndex
 
     task, plan, binding, result = fixture_study(tmp_path)
     with StudyStore(tmp_path) as store:

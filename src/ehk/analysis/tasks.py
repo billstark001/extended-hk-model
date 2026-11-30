@@ -7,16 +7,16 @@ from typing import Callable
 
 import numpy as np
 
-import experiments.paper.scenarios as cfg
+import experiments.paper.protocols as cfg
 from common.experiments.registry import TaskRegistry
 from ehk.domain import ScenarioMetadata, parse_metadata
-from .models import AnalysisOptions, FirstPassage, PlanSummary
+from ehk.analysis.models import AnalysisOptions, FirstPassage, PlanSummary
 from ehk.metrics.pathway import EXCESS_THRESHOLD, OBSERVATION_INTERVAL, SEPARATION_THRESHOLD
 from ehk.metrics.protocol import METRIC_REVISION
 from ehk.micro.observables import c
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.statistics import analyze_statistics
-from experiments.paper.paths import statistics_database
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.statistics import analyze_statistics
+from ehk.analysis.locations import statistics_database
 from experiments.paths import SMP_PROBE_BINARY
 from experiments.workspaces import instance_name as resolve_instance_name
 from experiments.workspaces import workspace_dir

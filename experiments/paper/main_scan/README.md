@@ -31,27 +31,27 @@ if ($LASTEXITCODE -ne 0) { throw 'main_scan plotting failed' }
 
 # Figure 5, algorithm/repost bars with history controls, and cluster/repost plot.
 foreach ($FigureCutoff in @('0.6', '0.7')) {
-  & $FigurePython -m experiments.paper.pathway_index.plot @FigureSelection `
+  & $FigurePython -m experiments.paper.mechanisms.network_structure.plot @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
     --output "$FigureOutput/iw-$FigureCutoff/pathway_index"
   if ($LASTEXITCODE -ne 0) { throw 'Figure 5 plotting failed' }
-  & $FigurePython -m experiments.paper.pathway_index.plot_raw @FigureSelection `
+  & $FigurePython -m experiments.paper.mechanisms.network_structure.plot_raw @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
     --output "$FigureOutput/iw-$FigureCutoff/pathway_index"
   if ($LASTEXITCODE -ne 0) { throw 'history-control plotting failed' }
-  & $FigurePython -m experiments.paper.mechanism_cases.plot_cluster_and_repost @FigureSelection `
+  & $FigurePython -m experiments.paper.reposting.natural_evolution.plot_cluster_and_repost @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
     --output "$FigureOutput/iw-$FigureCutoff/mechanism_cases"
   if ($LASTEXITCODE -ne 0) { throw 'cluster/repost plotting failed' }
 }
 
 # This figure already separates St0/Op0/Op2/Op6 and repost probabilities.
-& $FigurePython -m experiments.paper.pathway_index.plot_trajectories @FigureSelection `
+& $FigurePython -m experiments.paper.main_scan.plot_trajectories @FigureSelection `
   --output "$FigureOutput/pathway_index"
 if ($LASTEXITCODE -ne 0) { throw 'trajectory plotting failed' }
 
 # Optional auxiliary subset: separate zero/figures, without overwriting main figures.
-& $FigurePython -m experiments.paper.pathway_index.plot @FigureSelection `
+& $FigurePython -m experiments.paper.mechanisms.network_structure.plot @FigureSelection `
   --history-scope zero --cutoff 0.6 --output "$FigureOutput/iw-0.6/pathway_index"
 if ($LASTEXITCODE -ne 0) { throw 'zero-history plotting failed' }
 ```
@@ -101,7 +101,7 @@ $OriginalSelection = @('--origin', 'original-data1', '--origin', 'original-data2
 foreach ($OriginalDatabase in $OriginalDatabases) {
   $OriginalSelection += @('--database', $OriginalDatabase)
 }
-& $FigurePython -m experiments.paper.pathway_index.grouped_summary @OriginalSelection `
+& $FigurePython -m experiments.paper.mechanisms.network_structure.grouped_summary @OriginalSelection `
   --cutoff 0.6 --history-scope original-design --output "$FigureOutput/all-original-summary"
 if ($LASTEXITCODE -ne 0) { throw 'combined-source summary failed' }
 ```
@@ -140,7 +140,7 @@ The 2026-11-29 manuscript refresh uses all three batches for Figures 3 and 5,
 the activity-time heatmap, history bars and trajectory facets. Its commands,
 source receipts and compact summaries are recorded in the paper repository's
 [redraw artifact](../../../../extended-hk-model-paper/artifacts/ehk_formal_redraw_20261129/README.md).
-The revised manuscript Figure 4 belongs to `experiments.paper.bridge_dynamics`;
+The revised manuscript Figure 4 belongs to `experiments.paper.reposting.natural_evolution`;
 the older cluster/repost plotting command above produces a separate diagnostic.
 
 ## Computation, display and audit
@@ -168,7 +168,7 @@ history weights, group migration and direction changes. Its explicit `--output`
 is an artifact directory, unlike the formal figure roots above:
 
 ```powershell
-& $FigurePython -m experiments.paper.pathway_metrics.figure5 `
+& $FigurePython -m experiments.paper.mechanisms.network_structure.cutoff_audit `
   --database $FigureDatabase --history-scope original-design `
   --output "$FigureOutput/figure5-audit"
 if ($LASTEXITCODE -ne 0) { throw 'Figure 5 audit failed' }

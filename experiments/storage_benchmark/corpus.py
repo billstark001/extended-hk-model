@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.paper.scenarios import TASKS, execution_tasks
+from experiments.paper.protocols import TASKS, execution_tasks
 
 ROOT = Path(__file__).resolve().parents[2]
 STUDY = ROOT / "outputs/paper/recommendation_manuscript/completed_20261119/data/study"
@@ -137,7 +137,7 @@ def load_sources():
             "actual_plan": _source(STUDY / "plan.json"),
             "actual_records": real_files,
             "mechanism_probes": [_source(path) for path in probe_files],
-            "original_scenario_source": _source(ROOT / "experiments/paper/scenarios.py"),
+            "original_scenario_source": _source(ROOT / "experiments/paper/protocols.py"),
             "original_mode_counts": dict(Counter(task["mode"] for task in paper_tasks)),
             "observed_reference_lengths": dict(references),
             "observed_branch_lengths": dict(branches),

@@ -19,9 +19,8 @@ from common.storage.documents import DocumentStore
 from ehk.micro.bridge_collection import (
     assert_collection_idle, collection_client, collect_saved_run, native_options, probe_binding,
 )
-from .design import (DEFAULT_DATASET, DEFAULT_DATA_ROOT, PRIMARY_NAMESPACE, DESIGNS, authenticate_task,
-                     code_identity, coordinates, load_manifest, observed_source, protocol, source_selection)
-from .types import StudyManifest, StudyTask
+from experiments.paper.reposting.natural_evolution.design import DEFAULT_DATASET, DEFAULT_DATA_ROOT, PRIMARY_NAMESPACE, DESIGNS, authenticate_task, code_identity, coordinates, load_manifest, observed_source, protocol, source_selection
+from experiments.paper.reposting.natural_evolution.types import StudyManifest, StudyTask
 
 
 def _separate(study: Path, source: Path) -> None:

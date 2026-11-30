@@ -2,7 +2,7 @@
 
 This workflow measures **saved simulations**. It does not rerun the dynamics.
 The design and interpretation are fixed in the paper's
-[Figure 4 plan](../../../../extended-hk-model-paper/docs/bridge_figure4_plan.md).
+[Figure 4 plan](../../../../../extended-hk-model-paper/docs/bridge_figure4_plan.md).
 Go owns group detection, bridge qualification and lifecycle ledgers;
 `ehk.bridges` owns collection decoding and exact window statistics;
 `common.survival` owns weighted survival estimation. This study selects records,
@@ -56,11 +56,11 @@ Set-Location 'D:/Research/extended-hk-model'
 $BridgePython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
 $BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-v2'
 $BridgeAnalysis = "$BridgeStudy/analysis-reused-new"
-& $BridgePython -m experiments.paper.bridge_dynamics analyze `
+& $BridgePython -m experiments.paper.reposting.natural_evolution analyze `
   --study $BridgeStudy --output $BridgeAnalysis --allow-unavailable `
   --reuse-statistics "$BridgeStudy/analysis-recovered-20261129"
 if ($LASTEXITCODE -ne 0) { throw 'Analysis failed or measurable records remain missing' }
-& $BridgePython -m experiments.paper.bridge_dynamics plot `
+& $BridgePython -m experiments.paper.reposting.natural_evolution plot `
   --analysis $BridgeAnalysis --output "$BridgeStudy/figures-reused-new"
 ```
 
@@ -89,7 +89,7 @@ Source batches and database files are configurable independently:
 For example, select another archive batch with the same conventions:
 
 ```powershell
-& $BridgePython -m experiments.paper.bridge_dynamics prepare `
+& $BridgePython -m experiments.paper.reposting.natural_evolution prepare `
   --profile six_point --study 'E:/ResearchData/ehk/bridge-data3-new' `
   --dataset data3 --data-root 'F:/pathway-index-scan'
 ```
@@ -97,7 +97,7 @@ For example, select another archive batch with the same conventions:
 For a differently located archive and matching primary database:
 
 ```powershell
-& $BridgePython -m experiments.paper.bridge_dynamics prepare `
+& $BridgePython -m experiments.paper.reposting.natural_evolution prepare `
   --profile six_point --study 'E:/ResearchData/ehk/bridge-custom-new' `
   --dataset batch-a --run-root 'G:/saved-model-runs' `
   --primary-database 'G:/statistics/stats-v3.sqlite' `
@@ -124,18 +124,18 @@ Set-Location 'D:/Research/extended-hk-model'
 $BridgePython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
 $BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-new'
 
-& $BridgePython -m experiments.paper.bridge_dynamics prepare `
+& $BridgePython -m experiments.paper.reposting.natural_evolution prepare `
   --profile six_point --study $BridgeStudy
 if ($LASTEXITCODE -ne 0) { throw 'Bridge preparation failed; inspect preparation.json' }
 
 # Only this command starts bridge measurement of the saved records.
-& $BridgePython -m experiments.paper.bridge_dynamics collect `
+& $BridgePython -m experiments.paper.reposting.natural_evolution collect `
   --study $BridgeStudy --workers 4 --resume
 if ($LASTEXITCODE -ne 0) { throw 'Collection incomplete; inspect status and resume' }
 
-& $BridgePython -m experiments.paper.bridge_dynamics analyze `
+& $BridgePython -m experiments.paper.reposting.natural_evolution analyze `
   --study $BridgeStudy --output "$BridgeStudy/analysis"
-& $BridgePython -m experiments.paper.bridge_dynamics plot `
+& $BridgePython -m experiments.paper.reposting.natural_evolution plot `
   --analysis "$BridgeStudy/analysis" --output "$BridgeStudy/figures"
 ```
 

@@ -11,12 +11,12 @@ from common.experiments.lifecycle import RunStatus
 from ehk.domain import Binding, FullResult, PolicyChange, Rng, StageGate, freeze_plan, to_wire, RANKED_TIE_RULE
 from tests.experiments.recommendation_fixtures import arm, exposure, point, plan as fixture_plan
 from common.io.json import atomic_json, fingerprint, sha
-from experiments.paper.recommendation import analysis as staged_analysis
-from experiments.paper.recommendation import study as staged_study
-from experiments.paper.recommendation_shared import analysis as shared_analysis
-from experiments.paper.recommendation_shared import runtime
-from experiments.paper.recommendation_shared.storage import StudyStore
-from experiments.paper.recommender_variants import analysis, design, study
+from experiments.paper.interventions.staged_switching import analysis as staged_analysis
+from experiments.paper.interventions.staged_switching import study as staged_study
+from ehk.analysis import arms as shared_analysis
+from ehk.micro import paired as runtime
+from ehk.analysis.storage import StudyStore
+from experiments.paper.sensitivity.recommender_variants import analysis, design, study
 
 # Captured from the complete, unmodified plans before the package separation.
 PLAN_FINGERPRINTS = {
@@ -207,7 +207,7 @@ def test_staged_campaign_releases_timing_without_waiting_for_variants(tmp_path, 
 
 
 def test_independent_variants_cli_prints_its_frozen_plan(monkeypatch, capsys):
-    from experiments.paper.recommender_variants.study import main
+    from experiments.paper.sensitivity.recommender_variants.study import main
 
     def forbidden(*args, **kwargs):
         pytest.fail("plan-only invoked a simulation or the staged campaign")
@@ -219,7 +219,7 @@ def test_independent_variants_cli_prints_its_frozen_plan(monkeypatch, capsys):
 
 
 def test_independent_variants_cli_runs_without_stage_campaign(tmp_path, monkeypatch):
-    from experiments.paper.recommender_variants.study import main
+    from experiments.paper.sensitivity.recommender_variants.study import main
 
     calls = []
     directory, binary = tmp_path / "variants", tmp_path / "binary"

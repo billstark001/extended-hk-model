@@ -27,9 +27,9 @@ from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.trajectory import pathway_index
 from ehk.micro.observables import calc_active_step
 from ehk.micro.simulation import SimulationAdapter
-from experiments.paper.analysis.statistics import analysis_protocol, source_identity
-from experiments.paper.mechanism_cases.figure1_design import SNAPSHOT_TIMES, figure1_tasks
-from experiments.paper.paths import MECHANISM_OUTPUT
+from ehk.analysis.statistics import analysis_protocol, source_identity
+from experiments.paper.mechanisms.pathway_formation.figure1_design import SNAPSHOT_TIMES, figure1_tasks
+from experiments.paper.paths import PATHWAY_FORMATION_OUTPUT
 from experiments.workspaces import workspace_dir
 
 if TYPE_CHECKING:
@@ -368,7 +368,7 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path, help="Figure directory; defaults to EHK_MECHANISM_OUTPUT_DIR/figures.")
     args = parser.parse_args(argv)
     root = args.workspace.expanduser().resolve() if args.workspace is not None else workspace_dir("local_mech")
-    output = args.output.expanduser().resolve() if args.output is not None else MECHANISM_OUTPUT.resolve() / "figures"
+    output = args.output.expanduser().resolve() if args.output is not None else PATHWAY_FORMATION_OUTPUT.resolve() / "figures"
     from smp_bindings import RawSimulationRecord
 
     tasks = figure1_tasks()
@@ -388,8 +388,8 @@ def main(argv=None) -> int:
     pair = (cases[0], cases[1])
     output.mkdir(parents=True, exist_ok=True)
     implementation = {
-        "experiments/paper/mechanism_cases/plot_baseline.py": sha(__file__),
-        "experiments/paper/mechanism_cases/figure1_design.py": sha(Path(__file__).with_name("figure1_design.py")),
+        "experiments/paper/mechanisms/pathway_formation/plot_baseline.py": sha(__file__),
+        "experiments/paper/mechanisms/pathway_formation/figure1_design.py": sha(Path(__file__).with_name("figure1_design.py")),
         "src/common/plotting/core.py": sha(Path(__file__).resolve().parents[3] / "src/common/plotting/core.py"),
     }
     protocol = analysis_protocol()

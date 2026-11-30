@@ -6,7 +6,7 @@ from itertools import product
 from ehk.micro.scenarios import reproducible_metadata
 from ehk.domain import Coordinates, ControlProtocol, Plan, Task, RANKED_TIE_RULE
 
-from ..scenarios import MECHANISM_CASES
+from experiments.paper.protocols import MECHANISM_CASES
 
 CASES = ("baseline_pbs", "baseline_sbp", "baseline", "op_recsys")
 ARMS = ("full", "q_zero", "alpha_zero")

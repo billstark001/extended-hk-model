@@ -4,13 +4,13 @@ import matplotlib as mpl
 import numpy as np
 import pandas as pd
 
-from .storage import task_digest, dataset_raw_root
+from ehk.analysis.storage import task_digest, dataset_raw_root
 from ehk.domain import AnalysisReport, PooledCoverage
 from common.plotting import plt_figure, plt_save_and_close
 from common.plotting.figures import save
 from ehk.metrics.pathway import PATHWAY_LABELS
 
-from .analysis import OUTCOMES, PEAK_GROUPS
+from ehk.analysis.arms import OUTCOMES, PEAK_GROUPS
 
 METRICS = {
     "separation_change": "Change in opinion separation",

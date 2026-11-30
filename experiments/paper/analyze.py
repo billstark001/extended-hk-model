@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from common.io.json import json_default
 
-from experiments.paper.analysis.tasks import get_mode_names, run_mode
+from experiments.paper.analysis_designs import get_mode_names, run_mode
 
 DEFAULT_STAT_CONCURRENCY = 6
 
@@ -18,7 +18,7 @@ def _positive_int(value):
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m experiments.paper.analysis.run",
+        prog="python -m experiments.paper.analyze",
         description="Generate scenario statistics and upsert them into stats DB.",
     )
     parser.add_argument("mode", choices=get_mode_names(), help="Statistic mode to run.")

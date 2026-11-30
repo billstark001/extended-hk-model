@@ -29,7 +29,7 @@ from common.statistics import box_summary
 from common.storage.tables import RowTables
 from ehk.bridges.types import Scope, Weighting
 
-from .figure_style import CHANNELS
+from experiments.paper.reposting.natural_evolution.figure_style import CHANNELS
 
 IDENTITY_FIELDS = ("id", "run_id", "dataset", "replicate", "alpha", "q", "p", "policy",
                    "parameter_cell", "region", "pathway")
@@ -60,7 +60,7 @@ def _analysis_sources() -> dict[str, str]:
     import ehk.bridges.store
     import ehk.bridges.types
     import ehk.micro.bridge_collection
-    from . import study
+    from experiments.paper.reposting.natural_evolution import study
 
     modules = (common.io.json, common.io.paths, common.statistics, common.storage.tables,
                common.survival, common.experiments.progress, ehk.bridges.episodes, ehk.bridges.statistics,
@@ -564,7 +564,7 @@ def analyze(study_directory, output_directory, *, preliminary=False, allow_unava
             reuse_statistics: Path | None = None):
     """Export a frozen collection snapshot; incomplete designs need an explicit flag."""
     from ehk.bridges import Reader
-    from .study import validate_native_collection
+    from experiments.paper.reposting.natural_evolution.study import validate_native_collection
 
     study, output = Path(study_directory).resolve(), Path(output_directory).resolve()
     source = Path(reuse_statistics).resolve() if reuse_statistics is not None else None

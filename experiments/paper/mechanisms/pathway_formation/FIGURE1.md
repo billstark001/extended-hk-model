@@ -5,7 +5,7 @@
 The main-paper entry point draws the compact network-and-trajectory comparison:
 
 ```bash
-python -m experiments.paper.mechanism_cases.plot_baseline \
+python -m experiments.paper.mechanisms.pathway_formation.plot_baseline \
   --workspace RAWROOT \
   --output OUTPUTDIR
 ```
@@ -36,12 +36,12 @@ Both seed pairs use the simulator's `pcg64-dxsm-v1` algorithm. Simulation seeds 
 To generate these two raw records in a new root, use the fixed design module with the built SMP executable:
 
 ```bash
-python -m experiments.paper.mechanism_cases.figure1_design \
+python -m experiments.paper.mechanisms.pathway_formation.figure1_design \
   --run-dir RAWROOT \
   --smp-binary ../social-media-models/smp \
   --concurrency 2
 
-python -m experiments.paper.mechanism_cases.plot_baseline \
+python -m experiments.paper.mechanisms.pathway_formation.plot_baseline \
   --workspace RAWROOT \
   --output OUTPUTDIR
 ```
@@ -78,14 +78,14 @@ Force layout uses `networkx.spring_layout`, explicit `method="force"`, seed `42`
 `plot_supplement` retains the observational KDE and frozen-state counterfactual-probe landscape comparison for the supplementary mechanism cases:
 
 ```bash
-python -m experiments.paper.mechanism_cases.plot_supplement \
+python -m experiments.paper.mechanisms.pathway_formation.plot_supplement \
   --landscape observational
 
-python -m experiments.paper.mechanism_cases.plot_supplement \
+python -m experiments.paper.mechanisms.pathway_formation.plot_supplement \
   --landscape probe
 ```
 
-Probe input generation and its force/potential definitions are described in [`experiments/drift_probe/README.md`](../../drift_probe/README.md). The analytic ideal-state landscape remains in `theory.force_landscape.plot`.
+Probe input generation and its force/potential definitions are described in [`experiments/drift_probe/README.md`](../force_landscape/README.md). The analytic ideal-state landscape remains in `theory.force_landscape.plot`.
 
 ## Revised Figure 4
 
@@ -109,7 +109,7 @@ All three source origins are selected explicitly.
 Set-Location 'D:/Research/extended-hk-model'
 $Figure4Python = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
 $Figure4Output = 'E:/ResearchData/ehk/original/20261129/figure4-revised-lines'
-& $Figure4Python -X utf8 -m experiments.paper.mechanism_cases.plot_cluster_and_repost_revised `
+& $Figure4Python -X utf8 -m experiments.paper.mechanisms.pathway_formation.plot_cluster_and_repost_revised `
   --database 'E:/ResearchData/ehk/original/20261127/data1/stats-v3.sqlite' `
   --database 'E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite' `
   --origin original-data1 --origin original-data2 --origin original-data3 `

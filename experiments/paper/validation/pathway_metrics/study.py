@@ -20,7 +20,7 @@ from common.io.json import atomic_json, canonical, fingerprint, sha
 from common.storage.documents import DocumentStore
 from ehk.domain import parse_dataclass
 
-from . import collection as core
+from experiments.paper.validation.pathway_metrics import collection as core
 
 
 @dataclass(frozen=True)
@@ -187,7 +187,7 @@ def status(directory, *, verify_sources=False):
             "plan_id": manifest.plan_id, "state": state, "planned": len(manifest.tasks),
             **counts, "observations": observations, "adopted_complete": len(manifest.adopted_complete_keys),
             "comparison_database": manifest.comparison_database, "errors": errors,
-            "resume_command": [sys.executable, "-m", "experiments.paper.pathway_metrics.study",
+            "resume_command": [sys.executable, "-m", "experiments.paper.validation.pathway_metrics.study",
                                "collect", "--study", str(directory), "--resume", "--workers", "4"]}
 
 

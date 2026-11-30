@@ -1,6 +1,6 @@
 # Full-trajectory comparisons of EHK recommendation implementations
 
-This package owns the `recommender_variants` design, scheduling, analysis and figures. It compares recommendation implementations over complete trajectories from matched initial states. [`recommendation`](../recommendation/README.md) owns staged switching and online timing; [`recommendation_shared`](../recommendation_shared/README.md) supplies shared runtime and analysis services.
+This package owns the `recommender_variants` design, scheduling, analysis and figures. It compares recommendation implementations over complete trajectories from matched initial states. [`recommendation`](../../interventions/staged_switching/README.md) owns staged switching and online timing; [`recommendation_shared`](../../../../docs/paired-datasets.md) supplies shared runtime and analysis services.
 
 ## Design and data compatibility
 
@@ -22,14 +22,14 @@ Preview the design from the EHK repository:
 
 ```sh
 python -m experiments.paper.run recommender_variants --plan-only
-python -m experiments.paper.recommender_variants.study --plan-only
+python -m experiments.paper.sensitivity.recommender_variants.study --plan-only
 ```
 
 Run through a configured `sim_ws.json` workspace, or pass the study directory directly:
 
 ```sh
 python -m experiments.paper.run recommender_variants --workspace WORKSPACE --concurrency 6
-python -m experiments.paper.recommender_variants.study \
+python -m experiments.paper.sensitivity.recommender_variants.study \
   /path/to/recommender_variants --smp-binary /path/to/smp --concurrency 6
 ```
 
@@ -42,8 +42,8 @@ Frozen plans and executable bindings are immutable. Additional arms, changed par
 ## Analysis and figures
 
 ```sh
-python -m experiments.paper.recommender_variants.plot /path/to/recommender_variants
-python -m experiments.paper.recommender_variants.plot /path/to/recommender_variants \
+python -m experiments.paper.sensitivity.recommender_variants.plot /path/to/recommender_variants
+python -m experiments.paper.sensitivity.recommender_variants.plot /path/to/recommender_variants \
   --output /path/to/analysis --tables-only
 ```
 
@@ -60,12 +60,12 @@ Analysis reads saved `P`, `E`, 16-step first-passage labels, confidence-componen
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
 factorial_bundle=outputs/paper/recommender-variants-bundle
-python -m experiments.paper.recommendation_shared.bundle export \
+python -m tools.paper_records.bundle export \
   --dataset /path/to/recommender_variants \
   --output "$factorial_bundle" --require-complete
-python -m experiments.paper.recommender_variants.variants_review prepare \
+python -m experiments.paper.sensitivity.recommender_variants.variants_review prepare \
   --bundle "$factorial_bundle" --output "$factorial_bundle/plots"
-python -m experiments.paper.recommender_variants.variants_review compose \
+python -m experiments.paper.sensitivity.recommender_variants.variants_review compose \
   --directory "$factorial_bundle/plots"
 ```
 
@@ -74,8 +74,8 @@ python -m experiments.paper.recommender_variants.variants_review compose \
 Rebuild cell-level figures from exported summaries:
 
 ```sh
-python -m experiments.paper.recommender_variants.plot \
+python -m experiments.paper.sensitivity.recommender_variants.plot \
   "$factorial_bundle/data/study" --output "$factorial_bundle/detail"
 ```
 
-This package owns design, execution, reading, analysis and factorial figures for implementation comparisons. The staged package rejects implementation-comparison data. [`recommendation_shared`](../recommendation_shared/README.md) owns bundle export and authenticated JSON import.
+This package owns design, execution, reading, analysis and factorial figures for implementation comparisons. The staged package rejects implementation-comparison data. [`recommendation_shared`](../../../../docs/paired-datasets.md) owns bundle export and authenticated JSON import.

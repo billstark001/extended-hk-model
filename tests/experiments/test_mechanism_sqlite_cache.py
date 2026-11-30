@@ -3,14 +3,14 @@
 from dataclasses import dataclass
 from pathlib import Path
 from ehk.domain import ScenarioMetadata
-from experiments.paper.analysis.models import AnalysisProtocol
+from ehk.analysis.models import AnalysisProtocol
 from ehk.micro.scenarios import create_scenario_metadata
 
 import numpy as np
 import numpy.testing
 
 from common.storage.documents import DocumentStore
-from experiments.paper.mechanism_cases import plot_supplement as mechanism
+from experiments.paper.mechanisms.force_landscape import plot_supplement as mechanism
 
 
 def test_mechanism_cache_reuses_arrays_and_invalidates_same_name_changed_source(tmp_path, monkeypatch):

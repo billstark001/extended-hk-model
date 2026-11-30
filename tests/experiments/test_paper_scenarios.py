@@ -5,7 +5,7 @@ from math import prod
 import pytest
 
 from common.io.json import fingerprint
-from experiments.paper.scenarios import SCENARIO_AXES, TASKS, generate_tasks
+from experiments.paper.protocols import SCENARIO_AXES, TASKS, generate_tasks
 
 
 @pytest.mark.parametrize(

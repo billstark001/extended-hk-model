@@ -44,10 +44,10 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, str(args.model_root / "src"))
     sys.path.insert(0, str(args.model_root))
-    from experiments.paper.paths import resolve_statistics_databases
-    from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
+    from ehk.analysis.locations import resolve_statistics_databases
+    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
     from ehk.metrics.trajectory import pathway_index
-    from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
+    from ehk.analysis.trajectories import piecewise_linear_integral_trapz
 
     args.output.mkdir(parents=True, exist_ok=True)
     databases = resolve_statistics_databases(args.database)

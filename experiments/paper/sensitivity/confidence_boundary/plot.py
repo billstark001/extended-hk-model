@@ -4,11 +4,11 @@ from typing import Iterable, TypeVar
 
 import numpy as np
 
-import experiments.paper.scenarios as cfg
+import experiments.paper.protocols as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import read_statistics, select_statistics
-from experiments.paper.paths import EPSILON_SCAN_OUTPUT
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import read_statistics, select_statistics
+from experiments.paper.paths import CONFIDENCE_BOUNDARY_OUTPUT
 
 T = TypeVar("T")
 T1 = TypeVar("T1")
@@ -57,7 +57,7 @@ def main(argv=None):
     parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
     parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
-    parser.add_argument("--output", type=Path, default=EPSILON_SCAN_OUTPUT.resolve())
+    parser.add_argument("--output", type=Path, default=CONFIDENCE_BOUNDARY_OUTPUT.resolve())
     args = parser.parse_args(argv)
     stats_session = read_statistics(args.database, mode="epsilon", origins=args.origin, analysis_id=args.analysis_id)
 

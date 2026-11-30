@@ -8,11 +8,12 @@ from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from sklearn.cluster import KMeans
 
-import experiments.paper.scenarios as cfg
+from experiments.paper.main_scan import design as cfg
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.analysis.selection import read_statistics, select_statistics, source_counts
-from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
+from ehk.analysis.records import ScenarioStatistics
+from ehk.analysis.selection import read_statistics, select_statistics, source_counts
+from experiments.paper.paths import MAIN_SCAN_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
 
 retweet_groups: List[float] = list(cfg.REPOST_AXIS)
 rs_groups: List[Tuple[str, int]] = [(rs, int(retain)) for rs, retain in cfg.GRADATION_RECOMMENDATIONS.values()]
@@ -269,7 +270,7 @@ def main(argv=None):
     parser.add_argument("--database", type=Path, action="append", help="Statistics SQLite input; repeat to read multiple databases.")
     parser.add_argument("--origin", action="append", help="Repeat to explicitly pool named sources.")
     parser.add_argument("--analysis-id", action="append", help="Analysis revision to include; repeat to select multiple revisions.")
-    parser.add_argument("--output", type=Path, default=PATHWAY_OUTPUT.resolve())
+    parser.add_argument("--output", type=Path, default=MAIN_SCAN_OUTPUT.resolve())
     args = parser.parse_args(argv)
     databases = resolve_statistics_databases(args.database)
     figure_dir = args.output / "figures"

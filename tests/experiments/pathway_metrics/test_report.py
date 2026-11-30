@@ -10,7 +10,7 @@ import pytest
 from common.io.json import fingerprint, sha
 from common.storage.documents import DocumentStore
 from ehk.metrics import pathway
-from experiments.paper.pathway_metrics import report
+from experiments.paper.validation.pathway_metrics import report
 
 
 def freeze_study(tmp_path, *, completed=8):

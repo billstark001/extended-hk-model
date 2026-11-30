@@ -17,25 +17,25 @@ from common.experiments.lifecycle import interruptible, session_lock
 from common.experiments.plans import freeze_manifest
 from common.io.json import atomic_json, fingerprint, sha
 from common.runtime.process import run_tasks
-from experiments.paper.metric_comparison import core, raw
-from experiments.paper.metric_comparison import report as baseline_reporting
+from experiments.paper.validation.pathway_metrics.alignment import core, raw
+from experiments.paper.validation.pathway_metrics.alignment import report as baseline_reporting
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.density import DensityDiagnostics
 from ehk.domain import parse_dataclass, rows_frame
 from common.experiments.progress import Progress
-from experiments.paper.metric_comparison.contracts import (CollectionConfiguration, CollectionManifest as MainCollection,
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (CollectionConfiguration, CollectionManifest as MainCollection,
     CollectionReceipt, PipelineStatus, ReportManifest, PreparedPath, PathKey, table_records, CollectionProgress, CacheCounts, StatusCounts)
-from experiments.paper.recommendation_shared.storage import write_table
-from .kernel import KernelDiagnostics
-from .contracts import (
+from ehk.analysis.storage import write_table
+from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
+from experiments.paper.validation.numerical_measurement.contracts import (
     ActivityConfiguration, AdaptiveConfiguration, BaselineEvidence, BaselinePoint, BenchmarkKey,
     CollectionManifest, Configuration, DiagnosticObservation, GroupResult, Job,
     NumericalSources, PathEntry, PathResult, PathRow, PathStatus, PointRow, Receipt, ReportIdentity,
     Selection, TimingRow,
 )
 from common.storage.documents import DocumentWrite, DocumentWriter, encode_document
-from experiments.paper.metric_comparison.receipts import receipt
+from experiments.paper.validation.pathway_metrics.alignment.receipts import receipt
 
 PATH_KEYS = ("profile", "task_id", "stage", "arm")
 DEFAULT_BINS = (1021, 2041, 4081, 8161)
@@ -43,7 +43,7 @@ METRICS = ("Ip", "Is", "Ih")
 
 
 def _calculator():
-    from .kernel import BinnedDistanceCalculator
+    from experiments.paper.validation.numerical_measurement.kernel import BinnedDistanceCalculator
 
     return BinnedDistanceCalculator()
 
@@ -56,7 +56,7 @@ def _source_configuration():
 
     from ehk.micro import observables
 
-    from . import kernel
+    from experiments.paper.validation.numerical_measurement import kernel
 
     sources = {Path(__file__), Path(__file__).with_name("__main__.py"), Path(kernel.__file__),
                Path(inspect.getfile(observables.get_indices)), Path(inspect.getfile(MeasurementEvaluator)),

@@ -4,8 +4,9 @@ from dataclasses import dataclass
 import pandas as pd
 
 from ehk.domain import MeanInterval, rows_frame
-from experiments.paper.recommendation_shared import analysis as shared
-from . import design as cfg
+from ehk.analysis import arms as shared
+from experiments.paper.sensitivity.recommender_variants import design as cfg
+from common.statistics import student_t_mean_interval
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,7 @@ def opinion_random_factorial(plan, runs):
                     if set(keys) <= set(paired.columns):
                         observations = paired[keys].astype(float).dropna()
                         values = sum(observations[term.factors] * term.coefficient for term in contrast.terms)
-                    estimate = shared.mean_interval(values)
+                    estimate = student_t_mean_interval(values)
                     summaries.append(FactorialSummary(
                         sensitivity=identifying.sensitivity, epsilon=identifying.epsilon, history=identifying.history,
                         setting=identifying.setting, repost=identifying.repost, stage=stage, contrast=name, metric=metric,

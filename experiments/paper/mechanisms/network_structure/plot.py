@@ -6,12 +6,13 @@ import argparse
 from pathlib import Path
 
 from common.plotting import plt_save_and_close
-from experiments.paper.analysis.selection import descriptive_iw_cutoff, read_statistics
-from experiments.paper.paths import PATHWAY_OUTPUT, resolve_statistics_databases
-from experiments.paper.pathway_index.bar_plot import (
+from ehk.analysis.selection import descriptive_iw_cutoff, read_statistics
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
+from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.mechanisms.network_structure.bar_plot import (
     figure5_summary_details, render_figure5, write_figure5_caption,
 )
-from experiments.paper.pathway_index.grouped_summary import HISTORY_SCOPES, history_in_scope, summarize
+from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, history_in_scope, summarize
 
 
 # Retained category selectors use the formal original-design collection by default.
@@ -49,7 +50,7 @@ def main(argv=None):
     cutoff = descriptive_iw_cutoff() if args.cutoff is None else args.cutoff
     data, summary, contrasts = summarize(records, cutoff, history_scope=args.history_scope)
     figure, _ = render_figure5(summary)
-    output = args.output if args.output is not None else PATHWAY_OUTPUT.resolve()
+    output = args.output if args.output is not None else NETWORK_STRUCTURE_OUTPUT.resolve()
     if args.history_scope == "zero":
         output = output / "zero"
     output = output / "figures"

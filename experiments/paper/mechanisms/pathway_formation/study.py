@@ -13,14 +13,14 @@ from common.io.json import fingerprint, sha
 from common.storage.documents import DocumentStore, DocumentWriter
 from ehk.domain import FullResult, freeze_plan, parse_dataclass, parse_metadata, read_plan, rows_frame
 from ehk.micro.persistent import observe_persistent
-from experiments.paper.analysis.models import AnalysisOptions
-from experiments.paper.analysis.statistics import analysis_protocol, source_identity
-from experiments.paper.recommendation_shared.storage import write_table
-from ..recommendation_shared import runtime
-from ..study import execution_provenance
-from .contracts import (AnalysisSummary, ArmIdentity, ArmJob, ArmMeasurement, IndexRow, IntegralRow,
+from ehk.analysis.models import AnalysisOptions
+from ehk.analysis.statistics import analysis_protocol, source_identity
+from ehk.analysis.storage import write_table
+from ehk.micro import paired as runtime
+from ehk.micro.original import execution_provenance
+from experiments.paper.mechanisms.pathway_formation.contracts import (AnalysisSummary, ArmIdentity, ArmJob, ArmMeasurement, IndexRow, IntegralRow,
                         MetricReceipt, SnapshotEntry, SnapshotIndex, SnapshotInput, SnapshotPosts)
-from .design import ARMS, ControlDesign, arm_metadata
+from experiments.paper.mechanisms.pathway_formation.design import ARMS, ControlDesign, arm_metadata
 
 
 def freeze(directory, binary, design: ControlDesign | None = None):

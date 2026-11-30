@@ -26,8 +26,8 @@ from common.io.paths import reject_output_overlap
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from common.plotting.figures import decorate
 
-from .analysis import AnalysisTables
-from .figure_style import CHANNELS, CHANNEL_COLORS, EVENT_HATCHES, POLICIES, P_VALUES
+from experiments.paper.reposting.natural_evolution.analysis import AnalysisTables
+from experiments.paper.reposting.natural_evolution.figure_style import CHANNELS, CHANNEL_COLORS, EVENT_HATCHES, POLICIES, P_VALUES
 
 PANELS = {
     "d": ("mean_count",),

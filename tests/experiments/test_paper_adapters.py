@@ -4,12 +4,12 @@ import numpy as np
 from dataclasses import replace
 from ehk.domain import Rng
 from ehk.micro.scenarios import create_scenario_metadata
-from experiments.paper.analysis.models import AnalysisOptions
+from ehk.analysis.models import AnalysisOptions
 
 from common.experiments.execution import execute_tasks
 from ehk.metrics.protocol import METRIC_REVISION
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.analysis.statistics import analyze_statistics
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.statistics import analyze_statistics
 
 
 def fake_statistics(metadata, base, origin, previous):

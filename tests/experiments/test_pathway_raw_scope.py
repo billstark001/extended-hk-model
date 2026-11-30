@@ -9,8 +9,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from experiments.paper.analysis.records import ScenarioStatistics
-from experiments.paper.pathway_index import plot_raw
+from ehk.analysis.records import ScenarioStatistics
+from experiments.paper.mechanisms.network_structure import plot_raw
 
 
 def test_zero_scope_limits_main_bars_but_keeps_opinion_history_control(tmp_path, monkeypatch):

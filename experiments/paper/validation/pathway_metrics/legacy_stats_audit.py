@@ -25,10 +25,10 @@ import numpy as np
 
 from common.storage.documents import DocumentStore, DocumentWrite
 from ehk.metrics.trajectory import pathway_index
-from experiments.paper.pathway_index.data_utils import piecewise_linear_integral_trapz
-from experiments.paper.paths import resolve_statistics_databases
+from ehk.analysis.trajectories import piecewise_linear_integral_trapz
+from ehk.analysis.locations import resolve_statistics_databases
 
-from .primary_sources import PRIMARY_READER_SOURCES, statistics_documents
+from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
 ROOT = Path(__file__).resolve().parents[3]
 PRIMARY = "e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e"
@@ -277,7 +277,7 @@ def analyze(legacy_database, database, output):
         script_sha256=sha(__file__), archived_Iw_max_integration_residual=max_old_iw_residual,
         analysis_source_sha256={name: sha(ROOT/name) for name in (
             'src/ehk/metrics/trajectory.py', 'src/common/numerics/arrays.py',
-            'experiments/paper/pathway_index/data_utils.py', *PRIMARY_READER_SOURCES)},
+            'src/ehk/analysis/trajectories.py', *PRIMARY_READER_SOURCES)},
         python_version=sys.version.split()[0], numpy_version=np.__version__,
         baseline_only_high_Op_vs_St_triads_percent_bounds=baseline_contrast,
         interpretation='Sequential descriptive bridge, order-dependent; not causal contribution shares. Baseline bounds retain clipping uncertainty. Archived DB has no frozen execution-source or raw hashes.')

@@ -6,8 +6,9 @@ from itertools import combinations
 import pandas as pd
 
 from ehk.domain import Endpoint, MeanInterval, StageGate, Task, rows_frame
-from experiments.paper.recommendation_shared import analysis as shared
-from . import design as cfg
+from ehk.analysis import arms as shared
+from experiments.paper.interventions.staged_switching import design as cfg
+from common.statistics import student_t_mean_interval
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,7 @@ def stage_gate(tasks, records) -> StageGate:
                 effects.append(arms["switch"].endpoints[-1].pathway.separation
                                - arms["hold"].endpoints[-1].pathway.separation)
             differences.append(effects[1] - effects[0])
-    estimate = shared.mean_interval(differences)
+    estimate = student_t_mean_interval(differences)
     completed = sum(task.id in records for task in core)
     complete = bool(core) and completed == len(core)
     passed = bool(complete and estimate.lo is not None and estimate.hi is not None
@@ -166,7 +167,7 @@ def stage_interactions(runs):
             effects = (treated[metric].astype(float) - control[metric].astype(float)).unstack("stage")
             for earlier, later in combinations(cfg.STAGES, 2):
                 values = effects[later] - effects[earlier] if {earlier, later} <= set(effects.columns) else []
-                estimate = shared.mean_interval(values)
+                estimate = student_t_mean_interval(values)
                 rows.append(StageInteraction(
                     sensitivity=identifying.sensitivity, epsilon=identifying.epsilon, history=identifying.history,
                     setting=identifying.setting, repost=identifying.repost, earlier=earlier, later=later,

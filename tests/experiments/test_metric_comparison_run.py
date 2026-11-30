@@ -5,12 +5,12 @@ import subprocess
 from dataclasses import replace
 from ehk.domain import to_wire
 from tests.experiments import numerical_fixtures as f
-from experiments.paper.metric_comparison.contracts import PathStatus,PipelineStatus,PipelinePaths
+from experiments.paper.validation.pathway_metrics.alignment.contracts import PathStatus,PipelineStatus,PipelinePaths
 
 import pytest
 
 from common.experiments.lifecycle import session_lock
-from experiments.paper.metric_comparison import run as runner
+from experiments.paper.validation.pathway_metrics.alignment import run as runner
 
 
 @pytest.fixture(autouse=True)

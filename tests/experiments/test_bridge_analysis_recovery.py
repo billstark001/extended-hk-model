@@ -10,8 +10,8 @@ from unittest import mock
 
 from common.io.json import sha
 from common.storage.tables import RowTables
-from experiments.paper.bridge_dynamics import analysis
-from experiments.paper.bridge_dynamics.__main__ import main
+from experiments.paper.reposting.natural_evolution import analysis
+from experiments.paper.reposting.natural_evolution.__main__ import main
 from tests.experiments.test_bridge_dynamics_analysis import task, write_study
 
 
@@ -20,7 +20,7 @@ class AnalysisRecoveryTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        validator = mock.patch("experiments.paper.bridge_dynamics.study.validate_native_collection")
+        validator = mock.patch("experiments.paper.reposting.natural_evolution.study.validate_native_collection")
         validator.start()
         self.addCleanup(validator.stop)
         self.stderr = redirect_stderr(io.StringIO())

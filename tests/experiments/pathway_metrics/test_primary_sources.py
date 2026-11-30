@@ -10,10 +10,10 @@ from common.storage.documents import DocumentStore
 from ehk.domain import InputIdentity
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 from ehk.micro.scenarios import create_scenario_metadata
-from experiments.paper.analysis.models import AnalysisProtocol
-from experiments.paper.analysis.records import ScenarioStatistics, StatisticsStore
-from experiments.paper.pathway_metrics import collection
-from experiments.paper.pathway_metrics.primary_sources import statistics_documents
+from ehk.analysis.models import AnalysisProtocol
+from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from experiments.paper.validation.pathway_metrics import collection
+from experiments.paper.validation.pathway_metrics.primary_sources import statistics_documents
 
 
 NAMESPACE = "ehk-paper-statistics-v3"

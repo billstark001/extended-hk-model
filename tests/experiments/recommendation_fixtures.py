@@ -6,8 +6,8 @@ from ehk.domain import (AnalysisReport, ArmObservation, Binding, BundleManifest,
                         Pathway, Plan, SlotCounts, StageResult, StagedResult, TerminalResult)
 from ehk.domain import PooledCoverage
 from smp_bindings.domain import TerminalMargins
-from experiments.paper.recommendation import study as staged_study
-from experiments.paper.recommender_variants import study as variants_study
+from experiments.paper.interventions.staged_switching import study as staged_study
+from experiments.paper.sensitivity.recommender_variants import study as variants_study
 
 
 def empty_slots():

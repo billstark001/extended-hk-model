@@ -10,7 +10,7 @@ from pathlib import Path
 def main(argv=None) -> int:
     from common.runtime.environment import runtime_environment
     os.environ.update(runtime_environment())
-    from .design import DEFAULT_ANALYSIS_ID, DEFAULT_DATASET, DEFAULT_DATA_ROOT, DEFAULT_PRIMARY, PRIMARY_NAMESPACE, DESIGNS
+    from experiments.paper.reposting.natural_evolution.design import DEFAULT_ANALYSIS_ID, DEFAULT_DATASET, DEFAULT_DATA_ROOT, DEFAULT_PRIMARY, PRIMARY_NAMESPACE, DESIGNS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -51,7 +51,7 @@ def main(argv=None) -> int:
     plot_parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args(argv)
     if args.action == 'prepare':
-        from .study import prepare
+        from experiments.paper.reposting.natural_evolution.study import prepare
         manifest = prepare(args.study, data_root=args.data_root, primary_database=args.primary_database,
                            analysis_id=args.analysis_id, micro_root=args.micro_root, binary=args.probe,
                            profile=args.profile, stop_at_contact=args.stop_at_contact, dataset=args.dataset,
@@ -60,18 +60,18 @@ def main(argv=None) -> int:
                       source_selection=manifest.get('source_selection'),
                       unauthenticated=sum(t.get('preparation_status') == 'failed' for t in manifest['tasks']))
     elif args.action == 'collect':
-        from .study import collect
+        from experiments.paper.reposting.natural_evolution.study import collect
         result = collect(args.study, workers=args.workers, resume=args.resume, limit=args.limit,
                          skip_unavailable=args.skip_unavailable)
     elif args.action == 'status':
-        from .study import status
+        from experiments.paper.reposting.natural_evolution.study import status
         result = status(args.study, verify_source=args.verify_sources, verify_payloads=args.verify_payloads)
     elif args.action == 'analyze':
-        from .analysis import analyze
+        from experiments.paper.reposting.natural_evolution.analysis import analyze
         result = analyze(args.study, args.output, preliminary=args.preliminary, allow_unavailable=args.allow_unavailable,
                          reuse_statistics=args.reuse_statistics)
     else:
-        from .figures import render
+        from experiments.paper.reposting.natural_evolution.figures import render
         result = render(args.analysis, args.output)
     print(json.dumps(result, ensure_ascii=False, default=str))
     return 2 if result.get('unauthenticated', 0) else 0

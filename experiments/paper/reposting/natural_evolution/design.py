@@ -14,7 +14,7 @@ from common.experiments.registry import TaskRegistry
 from common.io.json import fingerprint, sha
 from common.storage.documents import DocumentStore
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from .types import SourceSelection, StudyManifest, StudyTask
+from experiments.paper.reposting.natural_evolution.types import SourceSelection, StudyManifest, StudyTask
 
 POINTS = ((.03, .01), (.03, .03), (.03, .1), (.1, .03), (.1, .1), (.1, .3))
 AXIS = (.005, .01, .03, .05, .1, .3, .5, 1.)
