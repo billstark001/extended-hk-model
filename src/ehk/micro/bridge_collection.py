@@ -9,27 +9,43 @@ import subprocess
 from typing import Any, Mapping, cast
 
 from common.experiments.plans import freeze_manifest
+from common.io.atomic import atomic_path
 from common.io.json import fingerprint, sha
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
+from common.runtime.locks import file_lock
 
 
-def probe_binding(directory: Path, micro_root: Path, binary: Path | None = None) -> dict[str, Any]:
-    """Build or authenticate a probe without modifying the solver checkout."""
+def probe_inputs(micro_root: Path, *, external=False) -> dict[str, Any]:
+    """Return the existing source/SDK/toolchain identity used by probe receipts."""
     import smp_bindings
 
-    directory, micro_root = directory.resolve(), micro_root.resolve()
-    directory.mkdir(parents=True, exist_ok=True)
     sources = source_manifest(micro_root)
     bindings_root = Path(smp_bindings.__file__).resolve().parent
     bindings = {p.relative_to(bindings_root).as_posix(): sha(p)
                 for p in sorted(bindings_root.rglob('*.py')) if '__pycache__' not in p.parts}
-    configured = binary or (Path(os.environ['SMP_PROBE_BINARY']) if os.environ.get('SMP_PROBE_BINARY') else None)
-    target = configured.resolve() if configured else directory / ('smp-probe.exe' if os.name == 'nt' else 'smp-probe')
-    identity = dict(source=fingerprint(sources), sources=sources, bindings=fingerprint(bindings),
+    return dict(source=fingerprint(sources), sources=sources, bindings=fingerprint(bindings),
                     binding_files=bindings, go_version=subprocess.check_output(['go', 'version'], text=True).strip(),
                     build_flags=['-trimpath', '-buildvcs=false'],
-                    binary_origin='external_source_unverified' if configured else 'local_authenticated_build')
+                    binary_origin='external_source_unverified' if external else 'local_authenticated_build')
+
+
+def probe_binding(directory: Path, micro_root: Path, binary: Path | None = None) -> dict[str, Any]:
+    """Build or authenticate a probe without modifying the solver checkout.
+
+    Preserve the receipt schema and build flags used by existing collections;
+    serialize independent builders and publish complete executables atomically.
+    """
+    directory, micro_root = directory.resolve(), micro_root.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    with file_lock(directory / 'probe.lock', timeout=180.):
+        return _locked_probe_binding(directory, micro_root, binary)
+
+
+def _locked_probe_binding(directory, micro_root, binary):
+    configured = binary or (Path(os.environ['SMP_PROBE_BINARY']) if os.environ.get('SMP_PROBE_BINARY') else None)
+    target = configured.resolve() if configured else directory / ('smp-probe.exe' if os.name == 'nt' else 'smp-probe')
+    identity = probe_inputs(micro_root, external=configured is not None)
     manifest_path = directory / 'probe.json'
     if manifest_path.exists():
         saved = json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -44,9 +60,12 @@ def probe_binding(directory: Path, micro_root: Path, binary: Path | None = None)
         temporary = directory / 'tmp'
         temporary.mkdir(exist_ok=True)
         environment.update(GOTMPDIR=str(temporary), TMPDIR=str(temporary))
-        subprocess.run(['go', 'build', *identity['build_flags'], '-o', str(target), './cmd/smp-probe'],
-                       cwd=micro_root, env=environment, check=True, capture_output=True)
-    if source_manifest(micro_root) != sources:
+        with atomic_path(target) as staged:
+            subprocess.run(['go', 'build', *identity['build_flags'], '-o', str(staged), './cmd/smp-probe'],
+                           cwd=micro_root, env=environment, check=True, capture_output=True)
+            if source_manifest(micro_root) != identity['sources']:
+                raise ValueError('Probe source changed during build')
+    if source_manifest(micro_root) != identity['sources']:
         raise ValueError('Probe source changed during build')
     result = dict(binary=str(target), sha256=sha(target), inputs=identity)
     freeze_manifest(manifest_path, result)
@@ -56,12 +75,10 @@ def probe_binding(directory: Path, micro_root: Path, binary: Path | None = None)
 def native_options(binary: str, *, stop_at_contact: bool = False) -> dict[str, Any]:
     """Resolve complete versioned options in Go, then freeze explicit overrides."""
     from smp_bindings.probe import ProbeClient
+    from ehk.micro.probe import probe_defaults
 
-    state = dict(step=0, opinions=[0.], graph=dict(directed=True, nodes={0: {}}, adjacency={0: {}}, graph={}),
-                 posts={0: [dict(AgentID=0, Step=-1, Opinion=0.)]})
     with ProbeClient(binary) as client:
-        response = client.run(dict(version=1, epsilon=.45, measurements=['groups', 'bridges'], states=[state]))
-    options = response['analysis']
+        options = probe_defaults(client)
     bridges = dict(options['bridge_options'], branch_sides=True, stop_at_contact=stop_at_contact)
     return dict(groups=options['group_options'], bridges=bridges)
 
@@ -87,24 +104,8 @@ def assert_collection_idle(directory: Path) -> None:
         raise ValueError('Native collection lock cannot be an alias')
     if not lock.exists():
         return
-    with lock.open('r+b') as stream:
-        try:
-            if os.name == 'nt':
-                import msvcrt
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                unix_lock = cast(Any, fcntl)
-                unix_lock.flock(stream.fileno(), unix_lock.LOCK_EX | unix_lock.LOCK_NB)
-        except OSError as error:
-            raise RuntimeError('Native collection is still active: ' + str(directory)) from error
-        else:
-            if os.name == 'nt':
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                unix_lock.flock(stream.fileno(), unix_lock.LOCK_UN)
+    with file_lock(lock, create=False, busy_message='Native collection is still active: ' + str(directory)):
+        pass
 
 
 def collect_saved_run(source: Path, output: Path, metadata: Mapping[str, Any], *, binary: str,
