@@ -130,7 +130,7 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=No
     windows = window_cohort(rows) if rows is not None else None
     activity = merged_windows(windows, cutoff) if windows is not None else []
     setup_paper_params()
-    fig, axes = plt.subplots(2, 3, figsize=(13.8, 7.5), layout="constrained")
+    fig, axes = plt.subplots(2, 3, figsize=(13.8, 6.9), layout="constrained")
     engine = fig.get_layout_engine()
     if isinstance(engine, ConstrainedLayoutEngine):
         engine.set(w_pad=.07, h_pad=.10, wspace=.06, hspace=.13)
@@ -138,24 +138,27 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=No
         fig.suptitle(sample_label, fontsize=10, color=".35")
     a, b, c, d, e, f = axes.flat
 
-    a.set_title("(a) Terminal opinion peaks", loc="left", pad=28)
+    a.set_title("(a) Terminal opinion peaks", loc="left", pad=6)
     a.set_ylabel("Terminal peak composition")
     a.set_xticks(range(4), ["PbS, !R", "PbS, R", "SbP, !R", "SbP, R"])
     a.set_xlim(-.55, 3.55)
-    a.set_xlabel("Left: structure   Right: opinion")
     a.legend(handles=[Patch(facecolor=color, label=label) for color, label in
              zip(PEAK_COLORS, ("1 peak", "2 peaks", r"$\geq 3$ peaks"))],
-             loc="lower left", bbox_to_anchor=(0, 1.005), ncol=3, fontsize=9,
+             loc="upper center", bbox_to_anchor=(.5, .995), ncol=3, fontsize=9,
              handlelength=1, columnspacing=.8, framealpha=1.)
-    a.set_ylim(0, 1)
+    a.text(.5, .835, "Left: structure   Right: opinion", ha="center", va="center",
+           transform=a.transAxes, fontsize=9)
+    # Headroom holds the annotations; a unit share still means exactly 100%.
+    a.set_ylim(0, 1.3)
+    a.set_yticks(np.linspace(0, 1, 5))
     a.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     if rows is None:
-        a.set_ylim(0, 1)
         for preview_x in range(4):
             for offset in (-.18, .18):
                 a.add_patch(plt.Rectangle((preview_x+offset-.15, .02), .30, .23,
                                          facecolor="none", edgecolor=".8", linestyle=":"))
-        pending(a, r"Full statistics required"+"\n"+r"$I_w < 0.6$: PbS; $I_w \geq 0.6$: SbP".replace("0.6", f"{cutoff:g}"))
+        pending(a, r"Full statistics required"+"\n"+r"$I_w < 0.6$: PbS; $I_w \geq 0.6$: SbP".replace("0.6", f"{cutoff:g}"),
+                yscale_unknown=False)
     else:
         for group_index in range(4):
             for policy_index in range(2):
@@ -170,7 +173,7 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=No
                     a.bar(x, value, .30, bottom=bottom, color=color, edgecolor="white", linewidth=.5)
                     bottom += value
 
-    b.set_title("(b) Mean opinion change", loc="left", pad=28)
+    b.set_title("(b) Mean opinion change", loc="left", pad=6)
     b.set_ylabel("Mean cumulative opinion change")
     b.set_xlabel(r"Normalized time interval $t_n$")
     b.set_xticks(range(3), ["0-0.2", "0.2-0.4", "0.4-1.0"])
@@ -194,7 +197,7 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=No
         b.legend(loc="upper right", ncol=2, fontsize=9)
     b.set_ylim(0, .5)
 
-    c.set_title(r"(c) Mean op. diff. ($t_n \in [0.2,0.4)$)", loc="left", pad=28)
+    c.set_title(r"(c) Mean op. diff. ($t_n \in [0.2,0.4)$)", loc="left", pad=6)
     c.set_xlabel(r"$I_w$")
     if windows is None:
         pending(c, "Original panel (f)\nRetained from the source PDF")
@@ -235,7 +238,6 @@ def render_revised(records=None, cutoff=.6, *, sample_label=None, bridge_data=No
     else:
         bridge_lines.draw_line_panels((d, e, f), bridge_data["summaries"],
                                       policy="pooled", tau=bridge_data["tau"])
-        fig.supxlabel(bridge_lines.line_caption(bridge_data), fontsize=8)
     for ax in axes.flat:
         ax.grid(True, alpha=.3)
         ax.set_axisbelow(True)
@@ -292,6 +294,9 @@ def main(argv=None):
                       if bridge_data else "Data pending: planned six-point study, 576 runs; line plots, policies pooled"),
         history_scope="Structure k_h=0; Opinion k_h=0,2,6; all saved runs equally weighted",
         terminal_axis="Each policy/pathway/repost bar normalized to 100%; terminal peaks 1, 2, >=3",
+        layout=dict(figure_footer=False, terminal_legend="inside panel a",
+                    terminal_policy_note="inside panel a", terminal_axis_limits=list(fig.axes[0].get_ylim()),
+                    terminal_axis_ticks=list(fig.axes[0].get_yticks()), terminal_percent_unit=1.),
         intervals=[[0,.2],[.2,.4],[.4,1]], late_interval="Sum of saved per-run means at indices 2:5",
         activity_spread="Population SD between merged per-run means; not within-agent SD or confidence intervals",
         activity_groups="PbS,!R / PbS,R / SbP,!R / SbP,R; policies pooled within each group",

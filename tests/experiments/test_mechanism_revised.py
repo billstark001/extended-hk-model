@@ -78,6 +78,35 @@ def test_terminal_shares_sum_to_one_independent_of_policy_sample_size():
                for item in table if not item["n_observed"] for k in (1, 2, 3))
 
 
+def test_compact_layout_keeps_percent_semantics_and_annotations_inside_panel_a():
+    import matplotlib.pyplot as plt
+
+    summaries = [dict(policy="pooled", p=p, channel=channel, metric=metric,
+                      median=3., q1=1., q3=5., status="estimated")
+                 for p in plot.bridge_lines.P_VALUES for channel in plot.bridge_lines.CHANNELS
+                 for metric in plot.bridge_lines.METRICS]
+    figure, _ = plot.render_revised(bridge_data=dict(summaries=summaries, tau=16))
+    try:
+        figure.canvas.draw()
+        axis = figure.axes[0]
+        assert figure._supxlabel is None
+        assert axis.get_xlabel() == ""
+        assert figure.get_figheight() < 7.5
+        assert axis.get_ylim()[1] > 1
+        np.testing.assert_allclose(axis.get_yticks(), [0, .25, .5, .75, 1])
+        formatter = axis.yaxis.get_major_formatter()
+        assert formatter(0) == "0%" and formatter(1) == "100%"
+        note = next(item for item in axis.texts if item.get_text().startswith("Left: structure"))
+        renderer = figure.canvas.get_renderer()
+        bounds = axis.get_window_extent(renderer)
+        for artist in (axis.get_legend(), note):
+            box = artist.get_window_extent(renderer)
+            assert bounds.x0 <= box.x0 < box.x1 <= bounds.x1
+            assert bounds.y0 <= box.y0 < box.y1 <= bounds.y1
+    finally:
+        plt.close(figure)
+
+
 def test_late_window_sums_displacements_and_pools_policies_within_pathway():
     rows = [
         observation(pathway_integral=.2, recsys_type="StructureM9"),
