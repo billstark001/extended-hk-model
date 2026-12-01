@@ -89,6 +89,6 @@ def test_primary_smp_adapter_isolates_mutable_metadata_in_parallel(tmp_path, mon
 
     monkeypatch.setattr(binding, "run_simulation", single)
     monkeypatch.setattr(binding, "is_simulation_finished", lambda workspace, metadata: metadata.UniqueName in finished)
-    execute_tasks(tasks, SimulationAdapter(tmp_path / "smp", tmp_path), workers=2)
+    execute_tasks(tasks, SimulationAdapter(tmp_path / "smp", tmp_path), concurrency=2)
     assert finished == {task.id for task in tasks}
     assert [task.metadata for task in tasks] == originals

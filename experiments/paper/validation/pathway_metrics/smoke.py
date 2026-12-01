@@ -1,4 +1,6 @@
 """Measure native P/E on a complete explicit subset of the new main scan."""
+
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 import argparse
 from pathlib import Path
 
@@ -20,7 +22,8 @@ def selection(origin, analysis_id):
         tasks=[dict(origin=origin, name=task.id) for task in tasks])
 
 
-def run(main_scan, output, probe, *, workers=3, observations=None):
+def run(main_scan, output, probe, *, concurrency=3, observations=None):
+    validate_concurrency(concurrency)
     main_scan, output = Path(main_scan).resolve(), Path(output).resolve()
     source = read_json(main_scan / 'verification.json')
     if source['state'] != 'complete':
@@ -29,7 +32,7 @@ def run(main_scan, output, probe, *, workers=3, observations=None):
     freeze_manifest(output / 'input-selection.json', chosen)
     study.prepare(output / 'study', [Path(source['primary_database'])], source['analysis_id'],
         output / 'input-selection.json', observations or output / 'observations.sqlite', probe, expected_runs=6)
-    measured = study.collect(output / 'study', resume=True, workers=workers)
+    measured = study.collect(output / 'study', resume=True, concurrency=concurrency)
     if measured['state'] != 'complete':
         raise RuntimeError(f'P/E smoke incomplete: {measured}')
     result = report.analyze(output / 'study', output / 'report')
@@ -44,10 +47,10 @@ def main(argv=None):
     parser.add_argument('--main-scan', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--probe', type=Path, required=True)
-    parser.add_argument('--workers', type=int, default=3)
+    parser.add_argument('--concurrency', type=parse_concurrency, default=3)
     parser.add_argument('--observations', type=Path, help='Explicit authenticated measurement database to reuse.')
     args = parser.parse_args(argv)
-    return run(args.main_scan, args.output, args.probe, workers=args.workers, observations=args.observations)
+    return run(args.main_scan, args.output, args.probe, concurrency=args.concurrency, observations=args.observations)
 
 
 if __name__ == '__main__':

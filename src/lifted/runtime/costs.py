@@ -1,5 +1,7 @@
 """Pure task-cost estimates from authenticated pilot records, with explicit extrapolation."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import math
 
 import numpy as np
@@ -75,9 +77,8 @@ def task_cost(task, measurements):
     return float(np.median(estimates)), nearest > 1e-10
 
 
-def plan_cost(tasks, measurements, *, workers, reserve_seconds, cache=None):
-    if workers < 1:
-        raise ValueError("positive worker count required")
+def plan_cost(tasks, measurements, *, concurrency, reserve_seconds, cache=None):
+    validate_concurrency(concurrency)
     by_kind: dict[str, float] = {}
     extrapolated: list[str] = []
     cache = {} if cache is None else cache
@@ -88,7 +89,7 @@ def plan_cost(tasks, measurements, *, workers, reserve_seconds, cache=None):
         by_kind[task["kind"]] = by_kind.get(task["kind"], 0) + cost
         if extrapolate:
             extrapolated.append(task["id"])
-    compute = sum(by_kind.values()) / workers * 1.15
+    compute = sum(by_kind.values()) / concurrency * 1.15
     return dict(
         expected_hours=(compute + reserve_seconds) / 3600,
         solver_wall_seconds=compute,

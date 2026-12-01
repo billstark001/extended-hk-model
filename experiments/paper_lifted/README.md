@@ -9,9 +9,9 @@ See the [repository architecture](../../docs/architecture.md) for shared-service
 Run from the model repository with the installed runtime bindings. Each new validation run needs a new output directory. The default backend is Accelerate; pass `--backend purego` when that backend is unavailable.
 
 ```sh
-python -m experiments.paper_lifted smoke --work-dir /absolute/new-smoke --workers 4
-python -m experiments.paper_lifted pilot --work-dir /absolute/new-pilot --workers 4
-python -m experiments.paper_lifted freeze --pilot-dir /absolute/new-pilot --work-dir /absolute/new-formal --workers 4 --budget-hours 7
+python -m experiments.paper_lifted smoke --work-dir /absolute/new-smoke --concurrency 4
+python -m experiments.paper_lifted pilot --work-dir /absolute/new-pilot --concurrency 4
+python -m experiments.paper_lifted freeze --pilot-dir /absolute/new-pilot --work-dir /absolute/new-formal --concurrency 4 --budget-hours 7
 python -m experiments.paper_lifted status --work-dir /absolute/new-formal
 ```
 
@@ -22,8 +22,8 @@ python -m experiments.paper_lifted status --work-dir /absolute/new-formal
 Formal execution is a separate, explicit action:
 
 ```sh
-python -m experiments.paper_lifted run --work-dir /absolute/new-formal --workers 4
-python -m experiments.paper_lifted resume --work-dir /absolute/new-formal --workers 4
+python -m experiments.paper_lifted run --work-dir /absolute/new-formal --concurrency 4
+python -m experiments.paper_lifted resume --work-dir /absolute/new-formal --concurrency 4
 python -m experiments.paper_lifted analyze --work-dir /absolute/new-formal
 python -m experiments.paper_lifted plot --work-dir /absolute/new-formal
 ```
@@ -31,8 +31,8 @@ python -m experiments.paper_lifted plot --work-dir /absolute/new-formal
 The three phases are named **run / analyze / plot**, matching `paper_theory`. By default `run` and `resume` perform all three. Select execution alone with `--phase run`; repeat `--phase` to select several phases in that order:
 
 ```sh
-python -m experiments.paper_lifted run --work-dir /absolute/new-formal --workers 4 --phase run
-python -m experiments.paper_lifted resume --work-dir /absolute/new-formal --workers 4 --phase run
+python -m experiments.paper_lifted run --work-dir /absolute/new-formal --concurrency 4 --phase run
+python -m experiments.paper_lifted resume --work-dir /absolute/new-formal --concurrency 4 --phase run
 python -m experiments.paper_lifted analyze --work-dir /absolute/new-formal
 python -m experiments.paper_lifted plot --work-dir /absolute/new-formal
 ```
@@ -47,7 +47,7 @@ Backend must match the frozen cost calibration. Workers are a runtime option; ne
 
 ```sh
 python -m experiments.paper_lifted resume --work-dir /path/to/frozen-run \
-  --workers 4 --schedule balanced --core-only --wall-hours 20
+  --concurrency 4 --schedule balanced --core-only --wall-hours 20
 python -m experiments.paper_lifted status --work-dir /path/to/frozen-run \
   --watch --interval 15
 python -m experiments.paper_lifted status --work-dir /path/to/frozen-run --progress
@@ -57,7 +57,7 @@ python -m experiments.paper_lifted status --work-dir /path/to/frozen-run --progr
 
 `--core-only` completes the fixed frozen tasks before optional adaptive work. It retains core mesoscopic, size, bridge, moment, reference and noise-control tasks, suppressing only subsequent adaptive tail/validation/window selection. The configured analysis reserve remains available; the unused adaptive reserve can serve fixed work. A later resume without this option can execute separately frozen follow-ups.
 
-`balanced` schedules dependency-ready tasks round-robin across scientific families and ratios. Children become ready only after their parent commits; initial replica chunks cover queried states before additional chunks. Free workers take the next ready task without a batch barrier. `--schedule stages` retains staged ordering. Worker count may change within 1–8; task IDs, seeds, checkpoints, sample counts and backend remain fixed. Concurrency changes affect operational cost estimates.
+`balanced` schedules dependency-ready tasks round-robin across scientific families and ratios. Children become ready only after their parent commits; initial replica chunks cover queried states before additional chunks. Free workers take the next ready task without a batch barrier. `--schedule stages` retains staged ordering. Concurrency may be any positive integer; task IDs, seeds, checkpoints, sample counts and backend remain fixed. Concurrency changes affect operational cost estimates.
 
 The read-only status watcher uses journal increments and small metadata samples. Interrupting it leaves the experiment running. Ordinary status and scientific exports retain their full authentication checks. Heartbeats separate committed/cache successes, failures, deferrals, pending work and remaining budget. ETA becomes unknown when available timing evidence does not support an estimate; these estimates do not enter scientific statistics.
 

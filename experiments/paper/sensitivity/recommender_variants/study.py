@@ -1,5 +1,7 @@
 """Independent scheduler for full-trajectory recommendation implementations."""
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -59,10 +61,11 @@ def _cache_valid(task, result, plan, binding):
     )
 
 
-def run_study(directory, binary, workers):
+def run_study(directory, binary, concurrency):
+    validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
     return runtime.run_dataset(
-        directory, binary, workers, plan_factory=make_plan, binding_factory=_binding,
+        directory, binary, concurrency, plan_factory=make_plan, binding_factory=_binding,
         task_runner=lambda task, plan, binding, previous, progress: run_task(
             binary, directory, task, protocol=plan.protocol, existing=previous,
             on_progress=progress, arm_binary_sha256=binding.arm_binary_sha256,
@@ -75,7 +78,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, nargs="?", help="Existing or new variants dataset directory.")
     parser.add_argument("--smp-binary", type=Path)
-    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args(argv)
     if args.plan_only:

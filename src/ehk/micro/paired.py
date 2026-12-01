@@ -1,5 +1,7 @@
 """Persistent paired execution, independent of any scientific study protocol."""
 
+from common.runtime.concurrency import validate_concurrency
+
 from pathlib import Path
 import sys
 
@@ -105,12 +107,11 @@ def storage_preflight(binary, control, task_metadata):
         observe_persistent(binary, control / "preflight", metadata, [0, 2], fixed_horizon=True)
 
 
-def run_dataset(directory, binary, workers, *, plan_factory, binding_factory, task_runner,
+def run_dataset(directory, binary, concurrency, *, plan_factory, binding_factory, task_runner,
                 result_arms, resume=False, cache_valid=None, task_cache_valid=None):
     """Schedule frozen paired tasks while each study owns its scientific callbacks."""
+    validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
-    if not 1 <= workers <= 6:
-        raise ValueError("recommendation studies support 1 through 6 concurrent simulation processes")
     control = directory / "runtime"
     with session_lock(control), interruptible():
         workflow = Workflow(
@@ -160,7 +161,7 @@ def run_dataset(directory, binary, workers, *, plan_factory, binding_factory, ta
                     else:
                         pending.append(task)
                 adapter = TaskAdapter(lambda task: task.id, cached, run, save)
-                execute_tasks(pending, adapter, workers=workers, journal=journal, progress=progress, raise_failures=False)
+                execute_tasks(pending, adapter, concurrency=concurrency, journal=journal, progress=progress, raise_failures=False)
             except BaseException as error:
                 state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
                 raise

@@ -149,7 +149,7 @@ def evidence(tmp_path, monkeypatch):
 def test_three_grids_keep_baseline_curve_and_activity_cost_separate(tmp_path, evidence):
     preparation, baseline, _ = evidence
     output = tmp_path / "experiment"
-    result = collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1)
+    result = collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1)
     assert result.status == "complete" and result.completed_paths == 4
     points = pd.read_csv(output / "points.csv.gz")
     paths = pd.read_csv(output / "paths.csv.gz")
@@ -177,7 +177,7 @@ def test_three_grids_keep_baseline_curve_and_activity_cost_separate(tmp_path, ev
 def test_benchmark_repetitions_pair_exact_totals_and_deduplicate_actual_inputs(tmp_path, evidence):
     preparation, baseline, _ = evidence
     output = tmp_path / "experiment"
-    collector.collect(preparation, baseline, output, workers=1, benchmark_states=8, repeats=3)
+    collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=8, repeats=3)
     bench = pd.read_csv(output / "benchmarks.csv")
     assert not bench.duplicated(["same_input_sha", "repeat", "bins"]).any()
     assert set(bench["repeat"]) == {0, 1, 2}
@@ -190,7 +190,7 @@ def test_benchmark_repetitions_pair_exact_totals_and_deduplicate_actual_inputs(t
 def test_receipt_recovery_does_not_repeat_computation(tmp_path, evidence, monkeypatch):
     preparation, baseline, _ = evidence
     output = tmp_path / "experiment"
-    options = {"workers": 1, "benchmark_states": 2, "repeats": 1}
+    options = {"concurrency": 1, "benchmark_states": 2, "repeats": 1}
     collector.collect(preparation, baseline, output, **options)
     with DocumentStore(output / "analysis.sqlite", readonly=True) as store:
         original = list(store.values("kde_approximation.paths"))
@@ -218,7 +218,7 @@ def test_explicit_integral_only_baseline_keeps_fixed_and_adaptive_consistent(tmp
             saved["result"]["path"].update(I_w=.016, endpoint_complement=False)
             store.put("metric_comparison.paths", fingerprint(saved["identity"]), saved)
     output = tmp_path / "integral-only"
-    collected = collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1,
+    collected = collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1,
                                   endpoint_complement=False)
     assert collected.status == "complete" and collected.endpoint_complement is False
     rows = pd.read_csv(output / "paths.csv.gz")
@@ -230,13 +230,13 @@ def test_explicit_integral_only_baseline_keeps_fixed_and_adaptive_consistent(tmp
 def test_changed_configuration_and_raw_inputs_cannot_reuse_receipts(tmp_path, evidence):
     preparation, baseline, frames = evidence
     output = tmp_path / "experiment"
-    collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1)
+    collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1)
     with pytest.raises(ValueError, match="manifest changed"):
-        collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=2)
+        collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=2)
     raw_directory = Path(frames[1].iloc[0]["raw_directory"])
     (raw_directory / "input").write_bytes(b"changed")
     with pytest.raises(ValueError, match="frozen formal baseline"):
-        collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1)
+        collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1)
 
 
 def test_representative_selection_is_deterministic_and_keeps_complete_groups(evidence):
@@ -272,14 +272,14 @@ def test_process_dispatch_groups_all_paths_of_each_initial_state(tmp_path, evide
     preparation, baseline, _ = evidence
     jobs = []
 
-    def execute(function, tasks, workers, *, executor, on_result,event):
-        assert workers == 2 and executor == "process"
+    def execute(function, tasks, concurrency, *, executor, on_result,event):
+        assert concurrency == 2 and executor == "process"
         for job in tasks:
             jobs.append(job)
             on_result(job, function(job))
 
     monkeypatch.setattr(collector, "run_tasks", execute)
-    result = collector.collect(preparation, baseline, tmp_path / "experiment", workers=2, benchmark_states=2, repeats=1)
+    result = collector.collect(preparation, baseline, tmp_path / "experiment", concurrency=2, benchmark_states=2, repeats=1)
     assert result.status == "complete" and len(jobs) == 4
     assert all(len(job.entries) == 1 for job in jobs)
 
@@ -298,12 +298,12 @@ def test_interrupt_commits_finished_paths_and_resumes_only_remaining_work(tmp_pa
 
     monkeypatch.setattr(collector, "_measure_path", interrupted)
     with pytest.raises(KeyboardInterrupt, match="one receipt"):
-        collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1)
+        collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1)
     with DocumentStore(output / "analysis.sqlite", readonly=True) as store:
         assert len(list(store.values("kde_approximation.paths"))) == 1
     assert json.loads((output / "collection.json").read_text())["status"] == "interrupted"
     monkeypatch.setattr(collector, "_measure_path", original)
-    assert collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1).status == "complete"
+    assert collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1).status == "complete"
 
 
 def test_current_sources_must_still_match_the_baseline(tmp_path,monkeypatch):
@@ -312,7 +312,7 @@ def test_current_sources_must_still_match_the_baseline(tmp_path,monkeypatch):
     atomic_json(preparation/"preparation.json",prep)
     monkeypatch.setattr(collector.baseline_reporting,"load_aligned",lambda *args:(None,None,AlignedEvidence(prep,f.comparison())))
     monkeypatch.setattr(collector.core,"_authenticate_files",lambda *args:None)
-    status=PipelineStatus(schema=1,state="complete",phase="report",attempt=1,workers=1,attempts=1,
+    status=PipelineStatus(schema=1,state="complete",phase="report",attempt=1,concurrency=1,attempts=1,
         make_figures=False,endpoint_complement=True,runner_sha256="run",paths=PipelinePaths("p","o","c","a","r","g"))
     atomic_json(baseline/"run_status.json",status)
     atomic_json(baseline/"collection/collection.json",f.collection())
@@ -329,7 +329,7 @@ def test_missing_raw_is_pending_and_never_zero_filled(tmp_path, evidence):
     preparation, baseline, frames = evidence
     Path(frames[1].iloc[0]["raw_directory"], "input").unlink()
     output = tmp_path / "experiment"
-    result = collector.collect(preparation, baseline, output, workers=1, benchmark_states=2, repeats=1)
+    result = collector.collect(preparation, baseline, output, concurrency=1, benchmark_states=2, repeats=1)
     assert result.status == "pending" and result.pending_paths == 1
     assert pd.read_csv(output / "paths.csv.gz")["task_id"].count() == 3 * 4
 
@@ -340,7 +340,7 @@ def test_cli_automatically_reports_complete_collection_and_stops_partial(tmp_pat
     monkeypatch.setattr(cli.collector, "collect", lambda *args, **kwargs: (calls.append((args, kwargs)) or
                         KdeCollectionFixture("complete")))
     monkeypatch.setattr(cli.report, "report", lambda *args, **kwargs: (calls.append((args, kwargs)) or KdeReportFixture()))
-    assert cli.run(preparation, baseline, output, workers=1, make_figures=False).state == "complete"
+    assert cli.run(preparation, baseline, output, concurrency=1, make_figures=False).state == "complete"
     assert calls[0][0] == (preparation, baseline, output / "collection")
     assert calls[1] == ((preparation, baseline / "report", output / "collection", output / "report"), {"make_figures": False})
     calls.clear()
@@ -368,7 +368,7 @@ def test_cli_options_are_routed_to_the_new_experiment(tmp_path, monkeypatch, cap
     calls = []
     monkeypatch.setattr(cli, "run", lambda *args, **kwargs: calls.append((args, kwargs)) or RunStatus(1,"pending","collect","run",True,RunPaths("p","b","c","r")))
     args = ["--preparation", str(tmp_path / "prepared"), "--baseline", str(tmp_path / "baseline"),
-            "--output", str(tmp_path / "experiment"), "--workers", "1", "--max-tasks", "1",
+            "--output", str(tmp_path / "experiment"), "--concurrency", "1", "--max-tasks", "1",
             "--bins", "1021", "2041", "--benchmark-states", "2", "--repeats", "1", "--no-figures"]
     assert cli.main(args) == 1
     assert calls[0][1]["bins"] == [1021, 2041] and calls[0][1]["max_tasks"] == 1
@@ -407,13 +407,13 @@ def test_completed_paired_timings_survive_failure_before_path_commit(tmp_path,ev
     monkeypatch.setattr(collector,"_timing",measured)
     monkeypatch.setattr(collector,"_measure_path",interrupted)
     with pytest.raises(KeyboardInterrupt,match="before receipt"):
-        collector.collect(preparation,baseline,output,workers=1,benchmark_states=2,repeats=1)
+        collector.collect(preparation,baseline,output,concurrency=1,benchmark_states=2,repeats=1)
     before=len(timing_calls)
     assert before>0
     with DocumentStore(output/"analysis.sqlite",readonly=True) as store:
         assert list(store.values("kde_approximation.paths"))==[]
     monkeypatch.setattr(collector,"_measure_path",original_measure)
-    result=collector.collect(preparation,baseline,output,workers=1,benchmark_states=2,repeats=1)
+    result=collector.collect(preparation,baseline,output,concurrency=1,benchmark_states=2,repeats=1)
     assert result.status=="complete" and len(timing_calls)==before
     timings=pd.read_csv(output/"benchmarks.csv")
     assert not timings.empty and set(timings.bins)==set(collector.DEFAULT_BINS)

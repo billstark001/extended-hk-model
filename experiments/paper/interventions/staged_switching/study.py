@@ -1,5 +1,7 @@
 """Stage-checkpoint and online-timing intervention scheduling."""
 
+from common.runtime.concurrency import validate_concurrency
+
 from pathlib import Path
 from dataclasses import replace
 from ehk.domain import (Plan, PolicyChange, StagedResult, StageResult, Binding,
@@ -65,17 +67,16 @@ def run_task(study, binary, directory, task, *, existing=None, on_progress=None)
     return StagedResult(reference=reference,stages=phases)
 
 
-def run_study(study, directory, binary, workers):
+def run_study(study, directory, binary, concurrency):
+    validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
-    if not 1 <= workers <= 6:
-        raise ValueError("recommendation studies support 1 through 6 concurrent simulation processes")
     if study != cfg.STUDY:
         raise ValueError(f"unknown intervention study: {study}")
     def result_arms(result):
         return [result.reference, *(arm for stage in result.stages.values() for arm in stage.arms.values())]
 
     return runtime.run_dataset(
-        directory, binary, workers, plan_factory=lambda: make_plan(study),
+        directory, binary, concurrency, plan_factory=lambda: make_plan(study),
         binding_factory=lambda plan, path, binary_sha: Binding(binary_sha256=binary_sha),
         task_runner=lambda task, plan, binding, previous, progress: run_task(
             study, binary, Path(directory).resolve(), task, existing=previous, on_progress=progress,
@@ -88,15 +89,14 @@ def _preflight(binary, control):
     runtime.storage_preflight(binary, control, cfg.generate_tasks("staged")[0].metadata)
 
 
-def run_campaign(directory, binary, workers):
+def run_campaign(directory, binary, concurrency):
     """Run the staged study and release timing only after its evidence gate."""
+    validate_concurrency(concurrency)
     from common.io.json import atomic_json
 
     from experiments.paper.interventions.staged_switching.analysis import read_study, stage_gate
 
     directory = Path(directory).resolve()
-    if not 1 <= workers <= 6:
-        raise ValueError("recommendation studies support 1 through 6 concurrent simulation processes")
     control = directory / "recommendation_runtime"
     with session_lock(control), interruptible():
         freeze_manifest(control / "binding.json", Binding(binary_sha256=sha(binary)))
@@ -105,14 +105,14 @@ def run_campaign(directory, binary, workers):
             atomic_json(control / "status.json", CampaignStatus(state="running",action="preflight",results=outcomes))
             _preflight(binary, control)
             atomic_json(control / "status.json", CampaignStatus(state="running",study="staged",results=outcomes))
-            outcomes["staged"] = run_study("staged", directory / "staged", binary, workers)
+            outcomes["staged"] = run_study("staged", directory / "staged", binary, concurrency)
             plan, records = read_study(directory / "staged", "staged")
             gate = stage_gate(plan.tasks, records)
             atomic_json(control / "timing_gate.json", gate)
             if gate.passed:
                 from experiments.paper.interventions.timing.study import run_study as run_timing
 
-                outcomes["staged_timing"] = run_timing("staged_timing", directory / "staged_timing", binary, workers)
+                outcomes["staged_timing"] = run_timing("staged_timing", directory / "staged_timing", binary, concurrency)
             else:
                 outcomes["staged_timing"] = DeferredRun(state="deferred",reason="stage evidence gate did not pass")
         except BaseException as error:

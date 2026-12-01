@@ -1,5 +1,7 @@
 """CLI for a frozen process-control dataset and its network inputs."""
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -23,7 +25,7 @@ def main(argv=None):
     parser.add_argument("--follow-count", type=int)
     parser.add_argument("--snapshot-steps", nargs="+", type=int)
     parser.add_argument("--seed-namespace")
-    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     parser.add_argument("--endpoint-complement", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--force", action="store_true", help="Recompute the selected control metrics.")
     args = parser.parse_args(argv)

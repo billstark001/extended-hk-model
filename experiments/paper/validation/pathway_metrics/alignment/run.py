@@ -1,5 +1,7 @@
 """Collect saved metrics, align them and produce a report in one resumable run."""
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -34,14 +36,15 @@ def _retryable(result: CollectionManifest) -> bool:
             and all(item.error == RETRYABLE_SOURCE_CHANGE for item in failures))
 
 
-def run(preparation, output, *, collection=None, workers=6, attempts=2, make_figures=True, endpoint_complement=True):
+def run(preparation, output, *, collection=None, concurrency=6, attempts=2, make_figures=True, endpoint_complement=True):
     """Finish an offline comparison, stopping explicitly when any data remain missing.
 
     Collection owns authenticated per-path recovery. Only source-change failures
     may retry; authenticated alignment and report artifacts are resumed.
     """
-    if type(workers) is not int or workers < 1 or type(attempts) is not int or attempts < 1:
-        raise ValueError("workers and attempts must be positive integers")
+    validate_concurrency(concurrency)
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("concurrency and attempts must be positive integers")
     preparation, output = Path(preparation).expanduser().resolve(), Path(output).expanduser().resolve()
     collection = Path(collection).expanduser().resolve() if collection is not None else output / "collection"
     alignment, destination = output / "alignment", output / "report"
@@ -53,7 +56,7 @@ def run(preparation, output, *, collection=None, workers=6, attempts=2, make_fig
     ):
         raise ValueError("collection must be separate from alignment and report destinations")
     status = PipelineStatus(schema=1, state="running", phase="preflight", attempt=0,
-        workers=workers, attempts=attempts, make_figures=make_figures,
+        concurrency=concurrency, attempts=attempts, make_figures=make_figures,
         endpoint_complement=endpoint_complement, runner_sha256=sha(Path(__file__)),
         paths=PipelinePaths(str(preparation), str(output), str(collection), str(alignment),
                             str(destination), str(collection / "progress.json")))
@@ -71,7 +74,7 @@ def run(preparation, output, *, collection=None, workers=6, attempts=2, make_fig
                     raise ValueError(f"pipeline destination already exists without matching inputs: {target}")
             for attempt in range(1, attempts + 1):
                 publish("collect", "running", attempt=attempt)
-                collected = raw.collect_raw(preparation, collection, workers=workers, endpoint_complement=endpoint_complement)
+                collected = raw.collect_raw(preparation, collection, concurrency=concurrency, endpoint_complement=endpoint_complement)
                 status = replace(status, collection=_collection_summary(collected))
                 if _complete_collection(collected):
                     break
@@ -108,12 +111,12 @@ def main(argv=None):
     parser.add_argument("--preparation", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--collection", type=Path, help="Reuse an existing collection and its committed path receipts")
-    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=6)
     parser.add_argument("--attempts", type=int, default=2)
     parser.add_argument("--no-figures", action="store_true")
     parser.add_argument("--endpoint-complement", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args(argv)
-    result = run(args.preparation, args.output, collection=args.collection, workers=args.workers,
+    result = run(args.preparation, args.output, collection=args.collection, concurrency=args.concurrency,
                  attempts=args.attempts, make_figures=not args.no_figures, endpoint_complement=args.endpoint_complement)
     print(json.dumps(to_wire(result), indent=2))
     return 0 if result.state == "complete" else 1

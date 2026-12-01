@@ -115,7 +115,7 @@ def test_another_protocol_is_not_counted_as_completed(prepared):
 def test_prepare_status_and_plan_only_never_start_measurement(prepared):
     # The fixture has already prepared the study with both computation entry
     # points replaced by failures. The plan must retain the unmeasured task.
-    result = study.collect(prepared.directory, plan_only=True, workers=2)
+    result = study.collect(prepared.directory, plan_only=True, concurrency=2)
     assert result["action"] == "plan_only"
     assert result["would_measure"] == result["missing"] == 1
     with pytest.raises(ValueError, match="explicit --resume"):

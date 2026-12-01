@@ -130,7 +130,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Bridge preparation failed; inspect preparation
 
 # Only this command starts bridge measurement of the saved records.
 & $BridgePython -m experiments.paper.reposting.natural_evolution collect `
-  --study $BridgeStudy --workers 4 --resume
+  --study $BridgeStudy --concurrency 4 --resume
 if ($LASTEXITCODE -ne 0) { throw 'Collection incomplete; inspect status and resume' }
 
 & $BridgePython -m experiments.paper.reposting.natural_evolution analyze `

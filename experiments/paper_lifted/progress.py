@@ -1,5 +1,7 @@
 """Read-only journal monitoring and live, stratified cost estimates; no model launch."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import json
 import sys
 import threading
@@ -13,12 +15,14 @@ from common.io.json import atomic_json
 from lifted.runtime.forecast import ContinuationCosts
 
 from .evidence.costs import load_pilot_measurements, read_cost_metadata
-from .policy import control_directory, reference_workers
+from .policy import control_directory, reference_concurrency
 from .scheduling import family
 
 
 class OverallProgress:
-    def __init__(self, root, plan, *, workers=None, core_deadline=None, interval=15):
+    def __init__(self, root, plan, *, concurrency=None, core_deadline=None, interval=15):
+        if concurrency is not None:
+            validate_concurrency(concurrency)
         self.root, self.plan = Path(root), plan
         self.tasks = {t["id"]: t for t in plan["tasks"]}
         followup = self.root / "followup/plan.json"
@@ -37,8 +41,8 @@ class OverallProgress:
                 for p in raw.iterdir()
                 if p.name.endswith(".msgpack.lz4") and not p.name.startswith("._")
             )
-        self.auto_workers = workers is None
-        self.workers = workers or reference_workers(plan)
+        self.auto_concurrency = concurrency is None
+        self.concurrency = concurrency or reference_concurrency(plan)
         self.core_deadline, self.interval = core_deadline, interval
         self.lock = threading.RLock()
         self.costs = ContinuationCosts(
@@ -90,12 +94,12 @@ class OverallProgress:
             ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else None
             execution_path = self.root / "execution.json"
             execution = json.loads(execution_path.read_text()) if execution_path.exists() else {}
-            if refresh and self.auto_workers:
-                self.workers = execution.get("workers", self.workers)
+            if refresh and self.auto_concurrency:
+                self.concurrency = execution.get("concurrency", self.concurrency)
             if refresh and ledger and not ledger["active"]:
                 active = {}
             now = time.time()
-            forecast = remaining_work(self.tasks, done, active, self.costs.predict, self.workers, now=now)
+            forecast = remaining_work(self.tasks, done, active, self.costs.predict, self.concurrency, now=now)
             used = (ledger["used"] + (max(0, now - ledger["started_wall"]) if ledger["active"] else 0)) if ledger else 0
             remaining = max(0, ledger["seconds"] - used) if ledger else None
             core_left = max(0, self.core_deadline - time.monotonic()) if self.core_deadline is not None else None
@@ -122,7 +126,7 @@ class OverallProgress:
                 active_groups=dict(Counter(family(self.tasks[i]) for i in active)),
                 failed=len(self.index.failed - done),
                 deferred=len(self.index.deferred - done),
-                workers=self.workers,
+                concurrency=self.concurrency,
                 groups=dict(groups),
                 **forecast,
                 estimate_quality="rough: native rates/original mother futures; pilot fallback for unobserved strata",

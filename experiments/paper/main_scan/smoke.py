@@ -1,6 +1,8 @@
 """Run an explicit bounded main-scan cohort through generation and rendering."""
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 from dataclasses import replace
 from pathlib import Path
@@ -27,7 +29,8 @@ def smoke_plan(*, horizon=2048, seed_namespace=SEED_NAMESPACE):
                     axes=design.AXES, legacy_unique_names=True, ranked_tie_rule=RANKED_TIE_RULE), tasks=tasks)
 
 
-def run(directory, binary, *, workers=4, horizon=2048):
+def run(directory, binary, *, concurrency=4, horizon=2048):
+    validate_concurrency(concurrency)
     from experiments.paper.analysis_designs import run_mode
     from experiments.paper.main_scan.plot import main as plot
     from experiments.paper.main_scan.plot_trajectories import main as trajectories
@@ -37,10 +40,10 @@ def run(directory, binary, *, workers=4, horizon=2048):
     freeze_manifest(directory / 'selection.json', dict(schema=1, scope='bounded workflow verification',
         parameter_points=POINTS, replicate=0, horizon=horizon, node_count=500, expected_runs=len(plan.tasks),
         tasks=[task.id for task in plan.tasks], full_scan_size=12288))
-    generated = run_simulations(plan, directory / 'raw', binary, workers)
+    generated = run_simulations(plan, directory / 'raw', binary, concurrency)
     if generated.state != 'complete':
         raise RuntimeError(f'main-scan generation incomplete: {generated.state}')
-    measured = run_mode('gradation', None, workers, raw_root=directory / 'raw', origin='main-scan-smoke-20261201',
+    measured = run_mode('gradation', None, concurrency, raw_root=directory / 'raw', origin='main-scan-smoke-20261201',
         database=directory / 'statistics/stats-v3.sqlite', metadata_source='record',
         task_names=[task.id for task in plan.tasks])
     if measured.state != 'complete':
@@ -64,12 +67,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--smp-binary', type=Path, required=True)
-    parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--concurrency', type=parse_concurrency, default=4)
     parser.add_argument('--horizon', type=int, default=2048)
     args = parser.parse_args(argv)
-    if args.workers < 1:
-        parser.error('--workers must be positive')
-    return run(args.directory, args.smp_binary, workers=args.workers, horizon=args.horizon)
+    if args.concurrency < 1:
+        parser.error('--concurrency must be positive')
+    return run(args.directory, args.smp_binary, concurrency=args.concurrency, horizon=args.horizon)
 
 
 if __name__ == '__main__':

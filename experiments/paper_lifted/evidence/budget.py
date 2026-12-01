@@ -1,5 +1,7 @@
 """Freeze a new formal design from complete pilot costs without building or running models."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import json
 from pathlib import Path
 
@@ -18,14 +20,16 @@ def generation_sources(binding):
     return scientific_sources(binding)
 
 
-def freeze(pilot, destination, *, workers=None, hours=7):
+def freeze(pilot, destination, *, concurrency=None, hours=7):
+    if concurrency is not None:
+        validate_concurrency(concurrency)
     pilot, destination = Path(pilot).resolve(), Path(destination).resolve()
     # Reference concurrency describes a cost measurement, not a scientific execution constraint.
     status_file = pilot / "status.json"
-    reference = json.loads(status_file.read_text()).get("workers", 4) if status_file.exists() else 4
-    workers = reference if workers is None else workers
-    if not 6 <= hours <= 8 or not 1 <= workers <= 8 or destination == pilot:
-        raise ValueError("new formal directory, 6..8 hours and 1..8 workers required")
+    reference = json.loads(status_file.read_text()).get("concurrency", 4) if status_file.exists() else 4
+    concurrency = reference if concurrency is None else concurrency
+    if not 6 <= hours <= 8 or (type(concurrency) is not int or concurrency < 1) or destination == pilot:
+        raise ValueError("new formal directory, 6..8 hours and positive integer concurrency required")
     plan, tasks = plans(pilot)
     current = sources()
     if (
@@ -49,7 +53,7 @@ def freeze(pilot, destination, *, workers=None, hours=7):
                         initials=initials, mothers=mothers, micro_paths=micro_paths, meso_paths=meso_paths, budget={}
                     )
                     estimate = plan_cost(
-                        candidate["tasks"], measurements, workers=workers, reserve_seconds=reserve, cache=cache
+                        candidate["tasks"], measurements, concurrency=concurrency, reserve_seconds=reserve, cache=cache
                     )
                     if 6 <= estimate["expected_hours"] <= hours:
                         # Prefer independent initial coverage and mothers, then inner replication.
@@ -70,7 +74,7 @@ def freeze(pilot, destination, *, workers=None, hours=7):
     receipt = {
         "target_hours": hours,
         "hard_hours": 8,
-        "reference_workers": workers,
+        "reference_concurrency": concurrency,
         "analysis_reserve_seconds": 40 * 60,
         "followup_reserve_seconds": 45 * 60,
         "pilot_dir": str(pilot),

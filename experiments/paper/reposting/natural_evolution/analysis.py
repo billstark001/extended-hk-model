@@ -78,7 +78,7 @@ def _analysis_sources() -> dict[str, str]:
 def _phase(label: str, identifiers: Sequence[str], *,
            groups: Mapping[str, Hashable] | None = None) -> Progress:
     """Reporting policy only; timing, throughput and ETA belong to Progress."""
-    return Progress(len(identifiers), identifiers=identifiers, groups=groups, workers=1,
+    return Progress(len(identifiers), identifiers=identifiers, groups=groups, concurrency=1,
                     label="bridge analyze/" + label, interval=10, min_interval=1,
                     stream=sys.stderr)
 

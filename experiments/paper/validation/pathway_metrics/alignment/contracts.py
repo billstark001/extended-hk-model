@@ -221,7 +221,7 @@ class StatusCounts:
 @dataclass(frozen=True, slots=True)
 class CollectionProgress:
     state: str
-    workers: int
+    concurrency: int
     planned_paths: int
     selected_paths: int
     completed_paths: int
@@ -357,7 +357,7 @@ class PipelineStatus:
     state: str
     phase: str
     attempt: int
-    workers: int
+    concurrency: int
     attempts: int
     make_figures: bool
     endpoint_complement: bool

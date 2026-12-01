@@ -131,7 +131,7 @@ Prepare one or more authenticated bundles, then collect, align and report:
   --output outputs/paper/reanalysis_20261127/paired-preparation
 .\.venv\Scripts\python.exe -m experiments.paper.validation.pathway_metrics.alignment.run `
   --preparation outputs/paper/reanalysis_20261127/paired-preparation `
-  --output outputs/paper/reanalysis_20261127/paired-metrics --workers 4
+  --output outputs/paper/reanalysis_20261127/paired-metrics --concurrency 4
 ```
 
 Repeat --bundle to include timing and implementation-comparison studies. These

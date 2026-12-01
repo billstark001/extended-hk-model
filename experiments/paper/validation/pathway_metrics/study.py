@@ -6,6 +6,8 @@ Preparation, status and a collection plan never launch scientific computation.
 
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 import math
@@ -188,7 +190,7 @@ def status(directory, *, verify_sources=False):
             **counts, "observations": observations, "adopted_complete": len(manifest.adopted_complete_keys),
             "comparison_database": manifest.comparison_database, "errors": errors,
             "resume_command": [sys.executable, "-m", "experiments.paper.validation.pathway_metrics.study",
-                               "collect", "--study", str(directory), "--resume", "--workers", "4"]}
+                               "collect", "--study", str(directory), "--resume", "--concurrency", "4"]}
 
 
 def prepare(directory, database, analysis_id, selection, comparison_database, probe, *, expected_runs=512):
@@ -357,12 +359,13 @@ def _batch_summary(manifest: StudyManifest, tasks, batch_id, selection):
             "observations": observations, "errors": errors, "selection_file": str(selection)}
 
 
-def collect(directory, *, resume=False, plan_only=False, workers=4, limit=None, batch_selection=None):
+def collect(directory, *, resume=False, plan_only=False, concurrency=4, limit=None, batch_selection=None):
     """Only explicit execution resumes measurement; plan-only is read-only."""
+    validate_concurrency(concurrency)
     if not plan_only and not resume:
         raise ValueError("collection requires explicit --resume; use --plan-only to inspect")
-    if workers < 1 or (limit is not None and limit < 1):
-        raise ValueError("workers and limit must be positive")
+    if (limit is not None and limit < 1):
+        raise ValueError("concurrency and limit must be positive")
     directory = Path(directory).resolve()
     manifest = load_manifest(directory)
     validate_binding(manifest, verify_sources=True)
@@ -385,7 +388,7 @@ def collect(directory, *, resume=False, plan_only=False, workers=4, limit=None, 
     execution_tasks = [task for task in selected_tasks
                        if (task.result_protocol_id or manifest.protocol_id) == manifest.protocol_id]
     if plan_only:
-        return {**before, "action": "plan_only", "workers": workers,
+        return {**before, "action": "plan_only", "concurrency": concurrency,
                 **({"batch": batch} if batch is not None else {}),
                 "would_measure": min(selected_status["missing"] + selected_status["failed"], limit)
                 if limit is not None else selected_status["missing"] + selected_status["failed"]}
@@ -393,7 +396,7 @@ def collect(directory, *, resume=False, plan_only=False, workers=4, limit=None, 
         try:
             if batch_selection is not None:
                 selection_path, batch_tasks, batch_id = _execution_batch(directory, manifest, batch_selection, freeze=True)
-            atomic_json(directory / "runtime/run_status.json", {"action": "collect", "state": "running", "workers": workers})
+            atomic_json(directory / "runtime/run_status.json", {"action": "collect", "state": "running", "concurrency": concurrency})
             if execution_tasks and selected_status["missing"] + selected_status["failed"]:
                 if retained:
                     # Existing measurements keep their actual protocol and
@@ -405,7 +408,7 @@ def collect(directory, *, resume=False, plan_only=False, workers=4, limit=None, 
                     selection_path = directory / "runtime/executions" / execution_id[:20] / "selection.json"
                     freeze_manifest(selection_path, execution)
                 core.analyze(manifest.primary_databases, manifest.analysis_id, selection_path,
-                             manifest.comparison_database, manifest.protocol.probe_binary, workers=workers, limit=limit)
+                             manifest.comparison_database, manifest.protocol.probe_binary, concurrency=concurrency, limit=limit)
             result = status(directory)
             if batch_selection is not None:
                 result["batch"] = _batch_summary(manifest, batch_tasks, batch_id, selection_path)
@@ -442,7 +445,7 @@ def main():
     mode = collect_parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--plan-only", action="store_true")
-    collect_parser.add_argument("--workers", type=int, default=4)
+    collect_parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     collect_parser.add_argument("--limit", type=int)
     collect_parser.add_argument("--batch-selection", type=Path, help="Explicit unique subset of the frozen design; full-study receipts remain shared")
     args = parser.parse_args()
@@ -454,7 +457,7 @@ def main():
     elif args.action == "status":
         result = status(args.study, verify_sources=args.verify_sources)
     else:
-        result = collect(args.study, resume=args.resume, plan_only=args.plan_only, workers=args.workers,
+        result = collect(args.study, resume=args.resume, plan_only=args.plan_only, concurrency=args.concurrency,
                          limit=args.limit, batch_selection=args.batch_selection)
     print(canonical(result), flush=True)
     if result["invalid"] or result["failed"]:

@@ -1,5 +1,7 @@
 """Estimate task cost using a supplied completed baseline; never simulate."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import collections
 import json
 import math
@@ -10,8 +12,9 @@ import numpy as np
 from common.io.json import read_result
 
 
-def estimate(jobs, baseline, workers):
+def estimate(jobs, baseline, concurrency):
     """Return a heuristic wall-time estimate from completed baseline timings; report missing comparables explicitly and never run a solver."""
+    validate_concurrency(concurrency)
     plan_path, status_path = baseline / "plan.json", baseline / "status.json"
     if not plan_path.exists() or not status_path.exists():
         return {"available": False, "reason": "completed baseline timings unavailable", "jobs": len(jobs)}
@@ -62,13 +65,13 @@ def estimate(jobs, baseline, workers):
         scale *= new_tau / old_tau * om["alpha"] / md["alpha"]
         seconds[(job["family"], md.get("role", md.get("scan", job["tier"])))] += elapsed * scale
     serial = sum(seconds.values())
-    central = serial / workers * 1.1
+    central = serial / concurrency * 1.1
     return {
         "available": not missing,
         "unestimated_ids": missing,
         "baseline": str(baseline),
         "jobs": len(jobs),
-        "workers": workers,
+        "concurrency": concurrency,
         "estimated_solver_wall_minutes": central / 60,
         "estimated_total_minutes_range": [central * 0.65 / 60 + 3, central * 1.8 / 60 + 10],
         "serial_seconds_by_role": {f"{f}/{r}": round(s, 1) for (f, r), s in sorted(seconds.items())},

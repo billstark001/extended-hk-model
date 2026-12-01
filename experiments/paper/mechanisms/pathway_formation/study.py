@@ -1,6 +1,8 @@
 """Paired process controls with resumable SQLite analysis and one metric core."""
 from __future__ import annotations
 
+from common.runtime.concurrency import validate_concurrency
+
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -49,10 +51,9 @@ def _initial_pair(directory, task, arms):
             raise ValueError(f"process controls have different initial microscopic/RNG states: {task.id}")
 
 
-def run_study(directory, binary, workers=4, design: ControlDesign | None = None):
+def run_study(directory, binary, concurrency=4, design: ControlDesign | None = None):
+    validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
-    if not 1 <= workers <= 6:
-        raise ValueError("controls support 1 through 6 concurrent pairs")
     plan = read_plan(directory / "plan.json") if (directory / "plan.json").is_file() and design is None else freeze(directory, binary, design)
     if plan.study != "paper_pathway_controls":
         raise ValueError("directory contains a different experiment")
@@ -74,7 +75,7 @@ def run_study(directory, binary, workers=4, design: ControlDesign | None = None)
             progress(FullResult(arms=arms))
         return FullResult(arms=arms)
 
-    return runtime.run_dataset(directory, binary, workers, plan_factory=lambda: plan,
+    return runtime.run_dataset(directory, binary, concurrency, plan_factory=lambda: plan,
         binding_factory=lambda plan, path, binary_sha: execution_provenance(binary),
         task_runner=run_task, result_arms=lambda result: result.arms.values(), resume=True,
         cache_valid=lambda result, binding: (set(result.arms) == set(ARMS) and
@@ -157,11 +158,10 @@ def _compute_arm(job: ArmJob) -> ArmMeasurement:
 
 def analyze(directory, *, endpoint_complement=True, concurrency=1, force=False):
     """Resume verified per-arm results; parallel workers never open the output DB."""
+    validate_concurrency(concurrency)
     from ehk.micro import observables
     from ehk.metrics.protocol import metric_protocol
 
-    if type(concurrency) is not int or concurrency < 1:
-        raise ValueError("positive analysis concurrency required")
     directory = Path(directory).resolve()
     output = directory / "analysis"
     with session_lock(output / "runtime"), interruptible():
@@ -196,7 +196,7 @@ def analyze(directory, *, endpoint_complement=True, concurrency=1, force=False):
                 store.put("controls.arm_metrics", job.key, record)
                 completed[job.id] = record
             execute_tasks(jobs, TaskAdapter(lambda job: job.id, cached, _compute_arm, save),
-                          workers=concurrency, executor="process" if concurrency > 1 else "thread", force=force)
+                          concurrency=concurrency, executor="process" if concurrency > 1 else "thread", force=force)
             rows = [row for job in jobs for row in completed[job.id].indices]
             summaries = [completed[job.id].integral for job in jobs]
             receipt = MetricReceipt(plan.plan_fingerprint, len(index.snapshots), sha(observables.__file__), None,

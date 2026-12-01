@@ -1,5 +1,7 @@
 """Shared progress and bounded, workload-aware ETA estimates without model imports."""
 
+from common.runtime.concurrency import validate_concurrency
+
 from collections import Counter, deque
 import heapq
 import json
@@ -137,12 +139,13 @@ class Progress:
     queued wall spans are never learned as individual task durations.
     """
 
-    def __init__(self, total, *, identifiers=None, groups=None, workers=1, label="", interval=10,
+    def __init__(self, total, *, identifiers=None, groups=None, concurrency=1, label="", interval=10,
                  min_interval=0, stream=None, clock=time.monotonic, batch=False):
-        if (type(total) is not int or total < 0 or type(workers) is not int or workers < 1
+        validate_concurrency(concurrency)
+        if (type(total) is not int or total < 0 or type(concurrency) is not int or concurrency < 1
                 or not math.isfinite(interval) or interval <= 0
                 or not math.isfinite(min_interval) or min_interval < 0):
-            raise ValueError("nonnegative total/min_interval and positive workers/interval required")
+            raise ValueError("nonnegative total/min_interval and positive concurrency/interval required")
         self.total, self.stream, self.clock = total, sys.stderr if stream is None else stream, clock
         self.order = list(identifiers) if identifiers is not None else []
         if identifiers is not None and (len(self.order) != total or len(set(self.order)) != total):
@@ -150,7 +153,7 @@ class Progress:
         self.declared = identifiers is not None
         self.positions = {identifier: position for position, identifier in enumerate(self.order)}
         self.groups = dict(groups or {})
-        self.workers, self.label, self.interval, self.min_interval = workers, label, interval, min_interval
+        self.concurrency, self.label, self.interval, self.min_interval = concurrency, label, interval, min_interval
         self.batch = batch
         self.started = clock()
         self.starts, self.finished = {}, set()
@@ -242,16 +245,16 @@ class Progress:
             imputed, borrowed_tails, extrapolated = set(), set(), set()
             if self.batch:
                 count = len(self.batch_finishes)
-                if count >= max(2, self.workers) and self.batch_started is not None:
+                if count >= max(2, self.concurrency) and self.batch_started is not None:
                     bound = self.batch_finishes.maxlen or 128
                     baseline = self.batch_started if count < bound else self.batch_finishes[0]
-                    service = self.workers * (self.batch_finishes[-1] - baseline) / max(1, count - (count == bound))
+                    service = self.concurrency * (self.batch_finishes[-1] - baseline) / max(1, count - (count == bound))
                 else:
                     service = None
                 forecast = remaining_work(tasks, self.finished, {}, lambda task: service,
-                                          self.workers, now=now, overhead=1.)
+                                          self.concurrency, now=now, overhead=1.)
                 if active and service is not None and now - self.batch_finishes[-1] >= service:
-                    if count >= max(4, self.workers):
+                    if count >= max(4, self.concurrency):
                         age = now - self.batch_finishes[-1]
                         estimate = max(forecast["known_remaining_seconds"], service, age * .25, .001)
                         forecast.update(estimated_remaining_seconds=estimate, known_remaining_seconds=estimate,
@@ -279,7 +282,7 @@ class Progress:
                     elif source in ("parent_tail", "global_tail"):
                         borrowed_tails.add(task["identifier"])
                     return value
-                forecast = remaining_work(tasks, self.finished, active, predict, self.workers,
+                forecast = remaining_work(tasks, self.finished, active, predict, self.concurrency,
                                           now=now, overhead=1.,
                                           residual=residual)
                 forecast["active_estimate_overruns"] += len(extrapolated)
@@ -295,7 +298,7 @@ class Progress:
                 quality += f"; {len(borrowed_tails)} active tails borrowed"
             return dict(total=self.total, done=len(self.finished), completed=self.states["complete"],
                         cached=self.states["cached"], failed=self.states["failed"], deferred=self.states["deferred"],
-                        active=min(self.workers, len(active)) if self.batch else len(active),
+                        active=min(self.concurrency, len(active)) if self.batch else len(active),
                         running_tasks=tuple(active), elapsed_seconds=max(0., now - self.started),
                         successful_samples=len(self.costs.samples), periodic_tasks=cycle[0] if cycle is not None else None,
                         imputed_cost_tasks=len(imputed), borrowed_active_tail_tasks=len(borrowed_tails),
@@ -400,20 +403,21 @@ class JournalIndex:
             self.event(identifier, state, **event)
 
 
-def remaining_work(tasks, completed, active, predict, workers, *, now=None, overhead=1.15, residual=None):
+def remaining_work(tasks, completed, active, predict, concurrency, *, now=None, overhead=1.15, residual=None):
     """List-schedule known remaining work; unknown tails are never zero ETA.
 
     Domain predictors provide total service costs. Optional empirical residuals
     condition on a task's elapsed age. The same worker aggregation serves all
     progress reporters; a final long job is not divided by idle worker slots.
     """
-    if type(workers) is not int or workers < 1 or not math.isfinite(overhead) or overhead <= 0:
-        raise ValueError("positive workers and finite overhead required")
+    validate_concurrency(concurrency)
+    if not math.isfinite(overhead) or overhead <= 0:
+        raise ValueError("positive concurrency and finite overhead required")
     now = time.time() if now is None else now
     unknown, overruns = 0, 0
     lanes: list[float] = []
     queued: list[float] = []
-    ambiguous_starts = len(set(active) & (tasks.keys() - completed)) > workers
+    ambiguous_starts = len(set(active) & (tasks.keys() - completed)) > concurrency
     for identifier, task in tasks.items():
         if identifier in completed:
             continue
@@ -440,7 +444,7 @@ def remaining_work(tasks, completed, active, predict, workers, *, now=None, over
         if not math.isfinite(cost) or cost < 0:
             raise ValueError("predicted residual must be nonnegative and finite")
         (lanes if running else queued).append(float(cost))
-    lanes.extend([0.] * (workers - len(lanes)))
+    lanes.extend([0.] * (concurrency - len(lanes)))
     heapq.heapify(lanes)
     for cost in queued:
         first = heapq.heappop(lanes)

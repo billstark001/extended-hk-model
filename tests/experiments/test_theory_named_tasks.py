@@ -170,7 +170,7 @@ def test_run_dispatch_calls_only_the_selected_model(tmp_path, monkeypatch, topic
         engine=binary,
         force=False,
         limit=None,
-        workers=1,
+        concurrency=1,
     )
     TheoryStudy(args, tmp_path, build, None, None).workflow().dispatch("run")
     assert seen == [t["id"] for t in design(args.profile)["tasks"]]

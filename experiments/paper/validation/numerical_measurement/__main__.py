@@ -1,5 +1,7 @@
 """Audit binned KDE against explicit exact references on a completed canonical cohort."""
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -13,8 +15,9 @@ from common.io.json import atomic_json, sha
 from experiments.paper.validation.numerical_measurement import collector, report
 
 
-def run(preparation, baseline, output, *, bins=collector.DEFAULT_BINS, workers=4, max_tasks=32, full=False,
+def run(preparation, baseline, output, *, bins=collector.DEFAULT_BINS, concurrency=4, max_tasks=32, full=False,
         benchmark_states=64, repeats=3, make_figures=True, endpoint_complement=True):
+    validate_concurrency(concurrency)
     preparation, baseline, output = (Path(path).expanduser().resolve() for path in (preparation, baseline, output))
     if any(output == source or output in source.parents or source in output.parents for source in (preparation, baseline)):
         raise ValueError("experiment output must be separate from frozen evidence")
@@ -25,7 +28,7 @@ def run(preparation, baseline, output, *, bins=collector.DEFAULT_BINS, workers=4
     with session_lock(output / "runtime"), interruptible():
         try:
             atomic_json(output / "run_status.json", status)
-            collected = collector.collect(preparation, baseline, output / "collection", bins=bins, workers=workers,
+            collected = collector.collect(preparation, baseline, output / "collection", bins=bins, concurrency=concurrency,
                                           max_tasks=max_tasks, full=full, benchmark_states=benchmark_states, repeats=repeats,
                                           endpoint_complement=endpoint_complement)
             status = replace(status,collection=collected)
@@ -51,7 +54,7 @@ def main(argv=None):
     parser.add_argument("--preparation", type=Path, required=True)
     parser.add_argument("--baseline", type=Path, required=True, help="Completed canonical metric-comparison pipeline root")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     parser.add_argument("--max-tasks", type=int, default=32)
     parser.add_argument("--full", action="store_true", help="Freeze all initial-state groups in a separate experiment")
     parser.add_argument("--bins", type=int, nargs="+", default=collector.DEFAULT_BINS)
@@ -60,7 +63,7 @@ def main(argv=None):
     parser.add_argument("--no-figures", action="store_true")
     parser.add_argument("--endpoint-complement", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args(argv)
-    result = run(args.preparation, args.baseline, args.output, bins=args.bins, workers=args.workers,
+    result = run(args.preparation, args.baseline, args.output, bins=args.bins, concurrency=args.concurrency,
                  max_tasks=args.max_tasks, full=args.full, benchmark_states=args.benchmark_states,
                  repeats=args.repeats, make_figures=not args.no_figures, endpoint_complement=args.endpoint_complement)
     print(json.dumps(to_wire(result), indent=2))

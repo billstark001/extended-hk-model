@@ -41,7 +41,7 @@ def test_task_owned_batch_reports_partial_success_and_resume_skips_committed(tmp
     tasks = [{"id": str(i)} for i in range(3)]
     saved, calls = {}, []
 
-    def batch(pending, workers, complete, failed):
+    def batch(pending, concurrency, complete, failed):
         calls.append([t["id"] for t in pending])
         for task in pending:
             if task["id"] == "1" and len(calls) == 1:
@@ -86,7 +86,7 @@ def test_journal_accepts_only_task_ids_and_keeps_typed_attempt_records(tmp_path)
 
 def test_workflow_uses_shared_status_or_an_explicit_result_adapter(tmp_path):
     status = RunStatus(planned=1, completed=0, missing=("a",), state="partial", records=())
-    workflow = Workflow({"run": lambda: status}, tmp_path / "attempt.json", workers=2)
+    workflow = Workflow({"run": lambda: status}, tmp_path / "attempt.json", concurrency=2)
     assert isinstance(workflow.status, WorkflowStatus)
     assert workflow.dispatch("run") is status
     assert workflow.status.state == "partial"
@@ -141,7 +141,7 @@ def test_workflow_records_failure_and_stops_later_stages(tmp_path):
     assert json.loads((tmp_path / "attempt.json").read_text())["state"] == "failed"
 
 
-def test_batch_persistence_failure_is_isolated_and_workers_are_validated():
+def test_batch_persistence_failure_is_isolated_and_concurrency_is_validated():
     tasks = [{"id": "broken"}, {"id": "saved"}]
     saved = []
 
@@ -150,13 +150,13 @@ def test_batch_persistence_failure_is_isolated_and_workers_are_validated():
             raise ValueError("cannot persist")
         saved.append(result)
 
-    def batch(tasks, workers, complete, failed):
+    def batch(tasks, concurrency, complete, failed):
         for task in tasks:
             complete(task, task["id"])
 
     adapter = TaskAdapter(lambda t: t["id"], lambda t: False, lambda t: None, persist, batch=batch)
-    with pytest.raises(ValueError, match="positive workers"):
-        execute_tasks(tasks, adapter, workers=0)
+    with pytest.raises(ValueError, match="positive integer"):
+        execute_tasks(tasks, adapter, concurrency=0)
     with pytest.raises(BatchTaskError):
         execute_tasks(tasks, adapter)
     assert saved == ["saved"]

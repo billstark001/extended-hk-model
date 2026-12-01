@@ -85,7 +85,7 @@ def test_measure_interrupt_then_resume_skips_completed_tasks(tmp_path, monkeypat
     (output / "raw" / "2.tmp").write_bytes(b"interrupted temporary record")
     seen.clear()
     monkeypatch.setattr(measure, "run_measure", lambda b, i, p, **kw: seen.append(i) or measure_result())
-    execute_tasks(tasks, MeasureAdapter(output, binary), workers=2)
+    execute_tasks(tasks, MeasureAdapter(output, binary), concurrency=2)
     assert sorted(seen) == ["1", "2"]
     assert complete.read_bytes() == original and complete.stat().st_mtime_ns == modified
     assert len(list((output / "raw").glob("*.npz"))) == 3

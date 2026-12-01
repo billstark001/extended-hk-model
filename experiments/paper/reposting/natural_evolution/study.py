@@ -1,6 +1,8 @@
 """Durable preparation, collection, verification and recovery of the fixed study."""
 from __future__ import annotations
 
+from common.runtime.concurrency import validate_concurrency
+
 from collections import Counter
 from functools import partial
 import json
@@ -443,8 +445,9 @@ def status(study: Path, *, verify_source: bool = False, verify_payloads: bool = 
     return dict(study_id=manifest['study_id'], planned=len(manifest['tasks']), **dict(counts))
 
 
-def collect(study: Path, *, workers: int = 4, resume: bool = False, limit: int | None = None,
+def collect(study: Path, *, concurrency: int = 4, resume: bool = False, limit: int | None = None,
             skip_unavailable: bool = False) -> dict[str, Any]:
+    validate_concurrency(concurrency)
     study = study.resolve()
     manifest = load_manifest(study)
     with session_lock(_owned_directory(study, 'control')), interruptible():
@@ -489,9 +492,9 @@ def collect(study: Path, *, workers: int = 4, resume: bool = False, limit: int |
         adapter = TaskAdapter(identifier=lambda task: task['id'], cached=lambda task: False,
                               compute=partial(_compute, study=study, manifest=manifest), save=save)
         started = time.perf_counter()
-        workflow = Workflow({'collect': lambda: execute_tasks(pending, adapter, workers=workers, limit=limit,
+        workflow = Workflow({'collect': lambda: execute_tasks(pending, adapter, concurrency=concurrency, limit=limit,
                                                               journal=journal, raise_failures=True)},
-                            study / 'control/attempt.json', profile=manifest['profile'], workers=workers, resume=resume)
+                            study / 'control/attempt.json', profile=manifest['profile'], concurrency=concurrency, resume=resume)
         try:
             workflow.dispatch('collect')
         finally:
@@ -500,5 +503,5 @@ def collect(study: Path, *, workers: int = 4, resume: bool = False, limit: int |
         receipt_path = study / 'collection_receipt.json'
         archive_receipt(receipt_path, study / 'control/collection/receipts')
         atomic_json(receipt_path, dict(result, seconds=time.perf_counter()-started,
-                    workers=workers, limit=limit, profile=manifest['profile'], new_simulations=False))
+                    concurrency=concurrency, limit=limit, profile=manifest['profile'], new_simulations=False))
         return result

@@ -58,9 +58,9 @@ def test_measure_native_batch_uses_same_requests_and_npz_result_fields(tmp_path,
     ]
     calls = []
 
-    def batch(binary_path, requests, workers, **options):
+    def batch(binary_path, requests, concurrency, **options):
         calls.append(len(requests))
-        assert workers == len(requests)
+        assert concurrency == len(requests)
         assert requests == [
             measure_request(t["id"], Parameters(**t["parameters"]))
             for t in tasks
@@ -85,7 +85,7 @@ def test_measure_native_batch_uses_same_requests_and_npz_result_fields(tmp_path,
 
     monkeypatch.setattr(smp_meso_bindings, "run_kinetic_batch_parallel", batch)
     monkeypatch.setattr("theory.runtime.task_adapters.run_isolated", lambda f, *args: f(*args))
-    execute_tasks(tasks, MeasureAdapter(tmp_path / "measure", binary, binding_batch=True), workers=2)
+    execute_tasks(tasks, MeasureAdapter(tmp_path / "measure", binary, binding_batch=True), concurrency=2)
     assert calls == [2, 1]
     with np.load(tmp_path / "measure" / "raw" / "0.npz", allow_pickle=False) as record:
         assert json.loads(str(record["metadata"])) == tasks[0]

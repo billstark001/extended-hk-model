@@ -1,6 +1,8 @@
 """Create bounded native histories and exercise the authenticated alignment route."""
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 from dataclasses import replace
 from pathlib import Path
@@ -53,7 +55,8 @@ def _run_task(profile, binary, dataset, task):
     return StagedResult(reference=reference, stages={'early': StageResult(checkpoint=checkpoint, arms=arms)})
 
 
-def create_inputs(directory, binary, *, workers=3):
+def create_inputs(directory, binary, *, concurrency=3):
+    validate_concurrency(concurrency)
     from experiments.paper.study_registry import study_services
 
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
@@ -62,7 +65,7 @@ def create_inputs(directory, binary, *, workers=3):
         dataset = directory / 'native-inputs' / profile
         freeze_manifest(dataset / 'scope.json', dict(scope='bounded native input for validation only',
             groups=3, population=500, reference_horizon=64, checkpoint=16 if profile == 'staged' else 0))
-        result = paired.run_dataset(dataset, binary, workers,
+        result = paired.run_dataset(dataset, binary, concurrency,
             plan_factory=lambda profile=profile: input_plan(profile),
             binding_factory=lambda plan, path, digest: Binding(binary_sha256=digest),
             task_runner=lambda task, plan, binding, previous, progress, profile=profile, dataset=dataset:
@@ -84,16 +87,17 @@ def create_inputs(directory, binary, *, workers=3):
     return bundles
 
 
-def run(directory, binary, *, workers=3):
+def run(directory, binary, *, concurrency=3):
+    validate_concurrency(concurrency)
     from experiments.paper.validation.pathway_metrics.alignment.core import prepare
     from experiments.paper.validation.pathway_metrics.alignment.run import run as pipeline
 
     directory = Path(directory).resolve()
-    bundles = create_inputs(directory, binary, workers=workers)
+    bundles = create_inputs(directory, binary, concurrency=concurrency)
     prepared = prepare(bundles, directory / 'preparation')
     if prepared.pending_raw_paths:
         raise RuntimeError('fresh validation inputs unexpectedly lack raw records')
-    result = pipeline(directory / 'preparation', directory / 'baseline', workers=workers)
+    result = pipeline(directory / 'preparation', directory / 'baseline', concurrency=concurrency)
     atomic_json(directory / 'verification.json', dict(scope='bounded workflow verification',
         state=result.state, prepared_paths=prepared.paths, prepared_points=prepared.points,
         completed_paths=result.collection.completed_paths, pending_paths=result.collection.pending_paths,
@@ -107,9 +111,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--smp-binary', type=Path, required=True)
-    parser.add_argument('--workers', type=int, default=3)
+    parser.add_argument('--concurrency', type=parse_concurrency, default=3)
     args = parser.parse_args(argv)
-    return run(args.directory, args.smp_binary, workers=args.workers)
+    return run(args.directory, args.smp_binary, concurrency=args.concurrency)
 
 
 if __name__ == '__main__':

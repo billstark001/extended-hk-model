@@ -45,7 +45,7 @@ def run(binary):
         prepared = prepare([bundle], root / "metric-preparation")
         assert prepared.paths == sum(counts) and prepared.pending_raw_paths == 0
         aligned = align_metrics(root / "metric-preparation", root / "metrics",
-                                workers=1, make_figures=False)
+                                concurrency=1, make_figures=False)
         assert aligned.state == "complete" and aligned.collection.completed_paths == sum(counts)
         metadata = replace(selected[0].metadata, UniqueName="natural-stop", MaxSimulationStep=80,
             HKParams=replace(selected[0].metadata.HKParams, Influence=0., RewiringRate=0., RepostRate=0.))

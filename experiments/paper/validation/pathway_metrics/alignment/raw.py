@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from common.runtime.concurrency import validate_concurrency
+
 import inspect
 import json
 import re
@@ -271,8 +273,9 @@ def _collect_group(job: CollectionJob) -> CollectionOutcome:
                              after.total_misses - before.total_misses)
 
 
-def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, workers=1,
+def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, concurrency=1,
                 endpoint_complement=True) -> CollectionManifest:
+    validate_concurrency(concurrency)
     from experiments.paper.validation.pathway_metrics.alignment import core
     from experiments.paper.validation.pathway_metrics.alignment.core import authenticate_preparation
 
@@ -280,8 +283,6 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, workers=
     manifest = authenticate_preparation(preparation)
     if max_paths is not None and (type(max_paths) is not int or max_paths < 1):
         raise ValueError("max_paths must be a positive integer")
-    if type(workers) is not int or not 1 <= workers <= 8:
-        raise ValueError("workers must be an integer between 1 and 8")
     if output == preparation or preparation in output.parents or output in preparation.parents:
         raise ValueError("raw collection must use a separate output directory")
     roots = {profile: str(Path(root).expanduser().resolve()) for profile, root in (raw_roots or {}).items()}
@@ -309,7 +310,7 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, workers=
     def progress(state, last=None):
         counts = StatusCounts.count(outcomes.values())
         atomic_json(output / "progress.json", CollectionProgress(
-            state, workers, len(paths), len(selected_paths), counts.complete + counts.cached,
+            state, concurrency, len(paths), len(selected_paths), counts.complete + counts.cached,
             counts, time.monotonic() - started, cache_counts, last,
         ))
 
@@ -327,12 +328,12 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, workers=
         freeze_manifest(output / "configuration.json", configuration)
         progress("running")
         try:
-            if workers == 1:
+            if concurrency == 1:
                 for job in jobs():
                     terminal_progress.event(job.paths[0].path.key.label, "running")
                     finished(job, _collect_group(job))
             else:
-                run_tasks(_collect_group, jobs(), workers, executor="process", on_result=finished,
+                run_tasks(_collect_group, jobs(), concurrency, executor="process", on_result=finished,
                           event=lambda job, state, **details: terminal_progress.event(job.paths[0].path.key.label, state))
         except BaseException as error:
             failure = error

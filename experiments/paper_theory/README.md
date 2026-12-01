@@ -52,9 +52,9 @@ The grid audit runs HK Random at r=10, N=500, using four physical initial states
 Both defaults use epsilon=.2/.4/.8, alpha=.02, dt=1, degree=15, recommendations=10 and no background diffusion. New audit records do not extend or change the frozen 1884-task batch.
 
 ```sh
-python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --meso-root "$MESO_ROOT" --micro-root "$MICRO_ROOT" --workers 2
+python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --meso-root "$MESO_ROOT" --micro-root "$MICRO_ROOT" --concurrency 2
 python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --meso-root "$MESO_ROOT" --micro-root "$MICRO_ROOT" --report-only
-python -m experiments.paper_theory.evidence.grid_audit run --directory "$GRID_AUDIT_RUN" --workers 2
+python -m experiments.paper_theory.evidence.grid_audit run --directory "$GRID_AUDIT_RUN" --concurrency 2
 python -m experiments.paper_theory.evidence.grid_audit analyze --directory "$GRID_AUDIT_RUN"
 ```
 

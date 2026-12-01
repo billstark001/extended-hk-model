@@ -3,6 +3,8 @@
 Scientific task generation belongs to the caller; this adapter never imports experiments.
 """
 
+from common.runtime.concurrency import validate_concurrency
+
 import platform
 import subprocess
 from pathlib import Path
@@ -43,8 +45,7 @@ def freeze_study(plan: Plan, workspace, binary, *, provenance=None):
 
 
 def run_simulations(plan: Plan, workspace, binary, concurrency=4, *, provenance=None):
-    if type(concurrency) is not int or concurrency < 1:
-        raise ValueError("positive simulation concurrency required")
+    validate_concurrency(concurrency)
     workspace, binary = Path(workspace).resolve(), Path(binary).resolve()
     tasks = plan.tasks
     adapter = SimulationAdapter(binary, workspace)
@@ -63,7 +64,7 @@ def run_simulations(plan: Plan, workspace, binary, concurrency=4, *, provenance=
         def execute():
             state = "complete"
             try:
-                execute_tasks(tasks, adapter, workers=concurrency, journal=journal, raise_failures=False)
+                execute_tasks(tasks, adapter, concurrency=concurrency, journal=journal, raise_failures=False)
             except BaseException as error:
                 state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
                 raise

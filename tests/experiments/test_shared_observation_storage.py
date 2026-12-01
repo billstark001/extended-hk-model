@@ -53,8 +53,8 @@ def test_workers_share_one_acknowledged_transaction_owner(tmp_path):
         def write(index):
             writer.put_many([DocumentWrite("arrays",str(index),ArrayValue(np.arange(index+1))),
                              DocumentWrite("complete",str(index),CommitFlag(True))])
-        with ThreadPoolExecutor(max_workers=6) as workers:
-            list(workers.map(write, range(30)))
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(write, range(30)))
         assert len(writer.values("complete")) == 30
         writer.backup(tmp_path / "portable.sqlite")
     with DocumentStore(tmp_path / "portable.sqlite", readonly=True) as store:

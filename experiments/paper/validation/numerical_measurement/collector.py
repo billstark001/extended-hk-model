@@ -1,5 +1,7 @@
 """Validate binned KDE with exact references recomputed on frozen raw histories."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import hashlib
 import inspect
 import json
@@ -454,10 +456,11 @@ def _measurement_frame(rows, kind):
 
 
 def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, full=False,
-            benchmark_states=64, repeats=3, workers=1, endpoint_complement=True):
-    if (type(workers) is not int or not 1 <= workers <= 8 or type(max_tasks) is not int or max_tasks < 1
+            benchmark_states=64, repeats=3, concurrency=1, endpoint_complement=True):
+    validate_concurrency(concurrency)
+    if (type(max_tasks) is not int or max_tasks < 1
             or type(benchmark_states) is not int or benchmark_states < 1 or type(repeats) is not int or repeats < 1):
-        raise ValueError("workers must be 1..8; task, benchmark and repeat counts must be positive integers")
+        raise ValueError("concurrency, task, benchmark and repeat counts must be positive integers")
     bins = tuple(bins)
     if not bins or len(set(bins)) != len(bins) or any(type(value) is not int or value not in DEFAULT_BINS for value in bins):
         raise ValueError("bins must be distinct supported resolutions")
@@ -502,7 +505,7 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
 
     def progress(state):
         counts = StatusCounts.count(outcomes.values())
-        atomic_json(output / "progress.json", CollectionProgress(state,workers,len(selected),len(selected),
+        atomic_json(output / "progress.json", CollectionProgress(state,concurrency,len(selected),len(selected),
             counts.complete + counts.cached,counts,time.monotonic() - started,CacheCounts()))
 
     def finished(job: Job, result: GroupResult):
@@ -518,12 +521,12 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
         freeze_manifest(output / "configuration.json", configuration)
         progress("running")
         try:
-            if workers == 1:
+            if concurrency == 1:
                 for job in jobs():
                     terminal.event(job.entries[0].path.key.label,"running")
                     finished(job,_collect_group(job))
             else:
-                run_tasks(_collect_group,jobs(),workers,executor="process",on_result=finished,
+                run_tasks(_collect_group,jobs(),concurrency,executor="process",on_result=finished,
                     event=lambda job,state,**details: terminal.event(job.entries[0].path.key.label,state))
         except BaseException as error:
             failure = error

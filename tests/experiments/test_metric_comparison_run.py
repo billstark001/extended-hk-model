@@ -61,9 +61,9 @@ def test_complete_collection_automatically_aligns_and_reports(tmp_path, monkeypa
     preparation, output = tmp_path / "preparation", tmp_path / "pipeline"
     collection = tmp_path / "existing-collection" if reuse else None
     selected = collection if reuse else output / "collection"
-    result = runner.run(preparation, output, collection=collection, workers=8, make_figures=False)
+    result = runner.run(preparation, output, collection=collection, concurrency=8, make_figures=False)
     assert calls == [
-        ("collect", preparation, selected, {"workers": 8, "endpoint_complement": True}),
+        ("collect", preparation, selected, {"concurrency": 8, "endpoint_complement": True}),
         ("alignment", preparation, selected, output / "alignment"),
         ("report", preparation, output / "alignment", output / "report", {"make_figures": False}),
     ]
@@ -78,7 +78,7 @@ def test_only_source_change_failures_retry_the_same_collection_configuration(tmp
     results = iter([_failed(runner.RETRYABLE_SOURCE_CHANGE), _complete()])
     calls = _stages(monkeypatch, collection=lambda: next(results))
     output = tmp_path / "pipeline"
-    result = runner.run(tmp_path / "preparation", output, workers=3)
+    result = runner.run(tmp_path / "preparation", output, concurrency=3)
     assert [call[0] for call in calls] == ["collect", "collect", "alignment", "report"]
     assert calls[0] == calls[1]
     assert result.attempt == 2 and result.state == "complete"
@@ -182,10 +182,10 @@ def test_pipeline_lock_does_not_overwrite_an_active_run_status(tmp_path, monkeyp
     assert json.loads((output / "run_status.json").read_text()) == {"state": "running"}
 
 
-@pytest.mark.parametrize("field,value", [("workers", 0), ("workers", True), ("attempts", 0), ("attempts", 1.5)])
+@pytest.mark.parametrize("field,value", [("concurrency", 0), ("concurrency", True), ("attempts", 0), ("attempts", 1.5)])
 def test_invalid_worker_and_attempt_limits_do_not_start_collection(tmp_path, monkeypatch, field, value):
     calls = _stages(monkeypatch)
-    with pytest.raises(ValueError, match="positive integers"):
+    with pytest.raises(ValueError, match="positive integer"):
         runner.run(tmp_path / "preparation", tmp_path / "pipeline", **{field: value})
     assert calls == []
 
@@ -195,13 +195,13 @@ def test_cli_exposes_complete_pipeline_and_nonzero_pending_exit(tmp_path, monkey
 
     def pending(*args, **kwargs):
         calls.append((args, kwargs))
-        return PipelineStatus(schema=1,state="pending",phase="collect",attempt=0,workers=8,attempts=2,make_figures=False,endpoint_complement=True,runner_sha256="s",paths=PipelinePaths("p","o","c","a","r","g"))
+        return PipelineStatus(schema=1,state="pending",phase="collect",attempt=0,concurrency=8,attempts=2,make_figures=False,endpoint_complement=True,runner_sha256="s",paths=PipelinePaths("p","o","c","a","r","g"))
 
     monkeypatch.setattr(runner, "run", pending)
     preparation, output, collection = (tmp_path / name for name in ("prepared", "pipeline", "collection"))
     code = runner.main(["--preparation", str(preparation), "--output", str(output), "--collection", str(collection),
-                        "--workers", "8", "--attempts", "2", "--no-figures"])
-    assert calls == [((preparation, output), {"collection": collection, "workers": 8, "attempts": 2,
+                        "--concurrency", "8", "--attempts", "2", "--no-figures"])
+    assert calls == [((preparation, output), {"collection": collection, "concurrency": 8, "attempts": 2,
                                             "make_figures": False, "endpoint_complement": True})]
     assert code == 1
     assert json.loads(capsys.readouterr().out)["state"] == "pending"

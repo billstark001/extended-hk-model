@@ -1,5 +1,7 @@
 """Subprocess transport without experiment or model dependencies."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import multiprocessing
 import os
 import signal
@@ -219,7 +221,7 @@ def run_binary(binary, line, output, *, arguments=(), timeout=None, max_bytes=1 
 def run_tasks(
     function,
     tasks,
-    workers,
+    concurrency,
     *,
     isolate_failures=False,
     attempts=3,
@@ -235,8 +237,9 @@ def run_tasks(
     and interrupts cancel all active solvers. Existing audit callers can retain
     fail-fast behavior; the main workflow explicitly opts into isolation.
     """
-    if workers < 1 or executor not in ("thread", "process"):
-        raise ValueError("positive workers and thread/process executor required")
+    validate_concurrency(concurrency)
+    if executor not in ("thread", "process"):
+        raise ValueError("positive concurrency and thread/process executor required")
     stop = threading.Event()
 
     def run(task):
@@ -261,7 +264,7 @@ def run_tasks(
         finally:
             del _local.stop
 
-    pool = (ProcessPoolExecutor if executor == "process" else ThreadPoolExecutor)(max_workers=workers)
+    pool = (ProcessPoolExecutor if executor == "process" else ThreadPoolExecutor)(max_workers=concurrency)
 
     def submit(task):
         if executor == "process":
@@ -275,7 +278,7 @@ def run_tasks(
     submitted = {}
     failures = []
     try:
-        for _ in range(workers):
+        for _ in range(concurrency):
             task = next(iterator, None)
             if task is not None:
                 future = submit(task)

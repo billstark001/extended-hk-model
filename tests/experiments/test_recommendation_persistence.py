@@ -162,8 +162,8 @@ def test_campaign_releases_timing_only_after_stage_gate(tmp_path, monkeypatch, p
     calls = []
     monkeypatch.setattr(study, "_preflight", lambda binary, control: None)
 
-    def run_one(profile, directory, selected_binary, workers, **kwargs):
-        calls.append((profile, directory.name, workers))
+    def run_one(profile, directory, selected_binary, concurrency, **kwargs):
+        calls.append((profile, directory.name, concurrency))
         return RunStatus(planned=0,completed=0,missing=(),state="complete",records=())
 
     monkeypatch.setattr(study, "run_study", run_one)
@@ -172,7 +172,7 @@ def test_campaign_releases_timing_only_after_stage_gate(tmp_path, monkeypatch, p
     monkeypatch.setattr(analysis, "stage_gate", lambda tasks,records:StageGate(n=2,mean=.1,lo=.05,hi=.15,planned_core=2,completed_core=2,complete=True,passed=passed,minimum_effect=.05))
     result = study.run_campaign(tmp_path / "campaign", binary, 6)
     assert [row[0] for row in calls] == ["staged", *(["staged_timing"] if passed else [])]
-    assert all(workers == 6 for _, _, workers in calls)
+    assert all(concurrency == 6 for _, _, concurrency in calls)
     assert result["staged_timing"].state == ("complete" if passed else "deferred")
     gate = json.loads((tmp_path / "campaign" / "recommendation_runtime" / "timing_gate.json").read_text())
     assert gate["passed"] is passed

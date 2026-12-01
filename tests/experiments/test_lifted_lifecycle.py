@@ -55,17 +55,17 @@ def test_freeze_uses_complete_pilot_but_never_builds_or_executes(tmp_path, monke
     monkeypatch.setattr("common.runtime.go.build_adapter", forbidden)
     monkeypatch.setattr("common.experiments.execution.execute_tasks", forbidden)
     monkeypatch.setattr(ContinuationAdapter, "compute_result", forbidden)
-    receipt = freeze(pilot, destination, workers=4, hours=7)
+    receipt = freeze(pilot, destination, concurrency=4, hours=7)
     assert 6 <= receipt["estimate"]["expected_hours"] <= 7
     assert receipt["formal_started"] is False
     assert set(p.name for p in destination.iterdir()) == {"plan.json", "budget.json"}
     saved = read_plan(destination / "plan.json")
     assert saved["profile"] == "formal" and saved["tasks"]
     first = (destination / "plan.json").read_bytes()
-    freeze(pilot, destination, workers=4, hours=7)
+    freeze(pilot, destination, concurrency=4, hours=7)
     assert first == (destination / "plan.json").read_bytes()
     with pytest.raises(ValueError):
-        freeze(pilot, destination, workers=4, hours=5)
+        freeze(pilot, destination, concurrency=4, hours=5)
 
 
 def test_checkpoint_hash_and_parent_record_are_required(tmp_path):
@@ -91,7 +91,7 @@ def test_deadline_stops_dispatch_without_creating_scientific_results(tmp_path, m
         raise AssertionError("expired budget dispatched a task")
 
     monkeypatch.setattr("experiments.paper_lifted.study.execute_tasks", forbidden)
-    study = LiftedStudy(tmp_path, plan, {}, {}, SimpleNamespace(), workers=2, deadline=time.monotonic() - 1)
+    study = LiftedStudy(tmp_path, plan, {}, {}, SimpleNamespace(), concurrency=2, deadline=time.monotonic() - 1)
     result = study.run()
     assert result["missing"] and not (tmp_path / "raw").exists()
     adapter = ContinuationAdapter(tmp_path, {}, {}, {}, SimpleNamespace(), deadline=time.monotonic() - 1)

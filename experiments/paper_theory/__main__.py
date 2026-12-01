@@ -1,5 +1,7 @@
 """Manuscript tasks, frozen-data figures and offline energy-slot fits."""
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -30,7 +32,7 @@ def parser():
     p.add_argument("--model-root", type=Path, default=Path(__file__).resolve().parents[2])
     p.add_argument("--micro-root", type=Path)
     p.add_argument("--meso-root", type=Path)
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--concurrency", type=parse_concurrency, default=4)
     p.add_argument(
         "--binding-batch", action="store_true", help="let measure tasks use the mesoscopic binding batch runner"
     )

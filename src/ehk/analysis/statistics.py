@@ -1,6 +1,8 @@
 """Recoverable typed analysis with immutable protocol and raw-source identities."""
 from __future__ import annotations
 
+from common.runtime.concurrency import validate_concurrency
+
 import json
 import sys
 from dataclasses import dataclass
@@ -117,8 +119,7 @@ class StatisticsAdapter(TaskAdapter):
 def analyze_statistics(getter, scenario_base_path, stats_db_path, origin, scenarios, *, mode,
                        protocol: AnalysisOptions | None = None, ignore_exist=True, is_complete=None,
                        concurrency=1, force=False) -> AnalysisOutcome:
-    if type(concurrency) is not int or concurrency < 1:
-        raise ValueError("positive analysis concurrency required")
+    validate_concurrency(concurrency)
     protocol = analysis_protocol(protocol)
     analysis_id = fingerprint(AnalysisIdentity(mode, protocol))
     tasks = tuple(AnalysisTask(metadata.UniqueName, metadata) for metadata in scenarios)
@@ -151,7 +152,7 @@ def analyze_statistics(getter, scenario_base_path, stats_db_path, origin, scenar
                 adapter = StatisticsAdapter(store, getter, scenario_base_path, origin, analysis_id,
                                             mode, protocol, ignore_exist, is_complete)
                 def execute():
-                    execute_tasks(jobs, adapter, workers=concurrency, executor="process",
+                    execute_tasks(jobs, adapter, concurrency=concurrency, executor="process",
                                   journal=journal, raise_failures=False, force=force)
                     return AnalysisOutcome.from_journal(
                         journal.finish(task.id for task in tasks), analysis_id, database)

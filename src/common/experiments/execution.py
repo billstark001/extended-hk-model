@@ -1,5 +1,7 @@
 """One task lifecycle with pluggable model and record adapters."""
 
+from common.runtime.concurrency import validate_concurrency
+
 from collections.abc import Callable, Hashable, Iterable
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -32,7 +34,7 @@ def execute_ready_tasks(
     *,
     completed,
     key,
-    workers=1,
+    concurrency=1,
     deadline=None,
     store=None,
     journal=None,
@@ -40,6 +42,7 @@ def execute_ready_tasks(
     on_finish=None,
 ):
     """Reuse the task lifecycle while releasing children only after commit/cache validation."""
+    validate_concurrency(concurrency)
     queue = ReadyTasks(tasks, completed, key=key, deadline=deadline)
 
     def cached(task):
@@ -64,7 +67,7 @@ def execute_ready_tasks(
     streaming = TaskAdapter(adapter.identifier, cached, adapter.compute, save, cancel=cancel,
                             cost_group=adapter.cost_group)
     try:
-        execute_tasks(queue, streaming, workers=workers, store=store, journal=journal, progress=progress, stream=True)
+        execute_tasks(queue, streaming, concurrency=concurrency, store=store, journal=journal, progress=progress, stream=True)
     finally:
         if on_finish:
             on_finish(set(queue.done))
@@ -75,7 +78,7 @@ def execute_tasks(
     tasks: Iterable[T],
     adapter: TaskAdapter[T, R],
     *,
-    workers=1,
+    concurrency=1,
     force=False,
     limit=None,
     store=None,
@@ -85,8 +88,9 @@ def execute_tasks(
     progress=True,
     stream=False,
 ) -> None:
-    if workers < 1 or executor not in ("thread", "process") or (limit is not None and limit < 1):
-        raise ValueError("positive workers/limit and thread/process executor required")
+    validate_concurrency(concurrency)
+    if executor not in ("thread", "process") or (limit is not None and limit < 1):
+        raise ValueError("positive concurrency/limit and thread/process executor required")
     if stream and (limit is not None or executor != "thread" or adapter.batch is not None or progress is True):
         raise ValueError("streaming requires a thread adapter, no limit and an explicit progress sink or False")
     selected: Any = tasks if stream else (list(tasks)[:limit] if limit else list(tasks))
@@ -95,7 +99,7 @@ def execute_tasks(
     group = getattr(adapter, "cost_group", None)
     automatic = (Progress(len(selected), identifiers=[adapter.identifier(task) for task in selected],
                       groups={adapter.identifier(task): group(task) for task in selected} if group is not None else None,
-                      workers=workers, batch=adapter.batch is not None, min_interval=1)
+                      concurrency=concurrency, batch=adapter.batch is not None, min_interval=1)
                  if progress is True else None)
     meter = automatic if automatic is not None else (progress or None)
 
@@ -174,7 +178,7 @@ def execute_tasks(
                 transition(task, "running")
             try:
                 if pending:
-                    adapter.batch(pending, workers, complete, failed)
+                    adapter.batch(pending, concurrency, complete, failed)
             except BaseException:
                 if adapter.cancel:
                     adapter.cancel()
@@ -191,7 +195,7 @@ def execute_tasks(
             run_tasks(
                 adapter.compute,
                 pending,
-                workers,
+                concurrency,
                 isolate_failures=True,
                 attempts=1,
                 event=scheduling_event,
@@ -204,7 +208,7 @@ def execute_tasks(
             run_tasks(
                 run,
                 selected,
-                workers,
+                concurrency,
                 isolate_failures=True,
                 event=scheduling_event,
                 cancel=adapter.cancel,

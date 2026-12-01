@@ -10,6 +10,8 @@ New plans record `ranked_tie_rule="uniform-per-query-without-replacement-v1"`. C
 
 ## Shared infrastructure
 
+Execution uses `--concurrency N` throughout, with any positive integer and no repository-imposed upper bound. See the [concurrency guide](concurrency.md) for scheduling, native thread settings and frozen timing records.
+
 The paper checkout keeps its scientific `paper_api` adapters. Both repositories use the model's `common.io`, `common.storage.tables`, `common.plotting.files` and `common.runtime.locks` services directly, without paper forwarding modules. Native probe builds and immutable receipts belong to `ehk.micro.bridge_collection`; `ehk.micro.probe.runtime` adds process-owned, serialized interactive clients and a bounded defaults cache. Batch tasks keep independent clients. Set `SMP_PROBE_BINARY` explicitly, or select a source using `SMP_SOURCE_DIR`. Interactive source builds cache under `outputs/runtime/probe` (override with `SMP_PROBE_CACHE`), never in the paper's frozen artifacts. Call `runtime.clear()` while idle after editing native sources. Existing probe receipt schemas/build flags and native archive versions are retained; changed inputs require a new study binding. Diagnostic archive reads import `ehk.micro.native_archive.load_native_archive` directly.
 
 ## Generate new seeded original-design runs

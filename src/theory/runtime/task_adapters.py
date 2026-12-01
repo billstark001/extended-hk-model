@@ -1,5 +1,7 @@
 """Scientific NPZ and micro/pair adapters for the common task lifecycle."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,10 +22,11 @@ from theory.runtime.population import binary_result, pair_identity, population_r
 from theory.types import MeasureTask, MicroTask, PairRecord, PairTask, PairTrace, SharedPairResult
 
 
-def kinetic_batch(binary, requests, workers):
+def kinetic_batch(binary, requests, concurrency):
+    validate_concurrency(concurrency)
     from smp_meso_bindings import run_kinetic_batch_parallel
 
-    return run_kinetic_batch_parallel(binary, requests, workers, check=False)
+    return run_kinetic_batch_parallel(binary, requests, concurrency, check=False)
 
 
 class MeasureAdapter(TaskAdapter):
@@ -59,16 +62,17 @@ class MeasureAdapter(TaskAdapter):
             raise TaskError(f"mass/degree conservation failed: {task['id']}")
         return result
 
-    def run_binding_batch(self, tasks, workers, complete, failed):
+    def run_binding_batch(self, tasks, concurrency, complete, failed):
         # Bound response memory to a worker-sized chunk. This API and request
         # schema are known only to this model adapter, never to common.experiments.
-        for start in range(0, len(tasks), workers):
-            group = tasks[start : start + workers]
+        validate_concurrency(concurrency)
+        for start in range(0, len(tasks), concurrency):
+            group = tasks[start : start + concurrency]
             requests = [
                 measure.measure_request(t["id"], Parameters(**t["parameters"]), **t.get("request_options", {}))
                 for t in group
             ]
-            responses = run_isolated(kinetic_batch, self.binary, requests, min(workers, len(group)))
+            responses = run_isolated(kinetic_batch, self.binary, requests, min(concurrency, len(group)))
             expected = {t["id"]: t for t in group}
             seen = set()
             for response in responses:

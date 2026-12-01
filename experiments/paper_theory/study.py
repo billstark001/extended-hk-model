@@ -43,7 +43,7 @@ class TheoryStudy:
             {"run": self.run, "analyze": self.analyze, "plot": self.plot},
             status_path,
             resume=getattr(self.args, "resume", False),
-            workers=self.args.workers,
+            concurrency=self.args.concurrency,
         )
 
     def plan(self):
@@ -105,7 +105,7 @@ class TheoryStudy:
                     else PopulationAdapter(self.directory / "micro" / "raw", engine, store, force_pairs=a.force)
                 )
                 try:
-                    execute_tasks(selected, adapter, workers=a.workers, force=a.force, limit=a.limit, store=store)
+                    execute_tasks(selected, adapter, concurrency=a.concurrency, force=a.force, limit=a.limit, store=store)
                 except BatchTaskError as error:
                     failures.extend(error.failures)
         if failures:

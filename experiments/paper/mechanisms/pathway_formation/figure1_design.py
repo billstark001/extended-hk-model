@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 from dataclasses import dataclass
@@ -92,8 +94,7 @@ def figure1_tasks() -> tuple[Task, ...]:
 
 def run_figure1(run_dir: Path, binary: Path, *, concurrency: int = 2) -> RunStatus:
     """Run or resume only the two fixed examples through the shared SMP runner."""
-    if type(concurrency) is not int or concurrency < 1:
-        raise ValueError("positive simulation concurrency required")
+    validate_concurrency(concurrency)
     run_dir, binary = Path(run_dir).expanduser().resolve(), Path(binary).expanduser().resolve()
     tasks = figure1_tasks()
     adapter = SimulationAdapter(binary, run_dir)
@@ -113,14 +114,14 @@ def run_figure1(run_dir: Path, binary: Path, *, concurrency: int = 2) -> RunStat
             freeze_manifest(control / "binding.json", execution_provenance(binary))
             return plan
 
-        workflow = Workflow({"plan": freeze}, control / "attempt.json", profile="figure1", workers=concurrency)
+        workflow = Workflow({"plan": freeze}, control / "attempt.json", profile="figure1", concurrency=concurrency)
         workflow.dispatch("plan")
         journal = TaskJournal(control)
 
         def execute():
             state = "complete"
             try:
-                execute_tasks(tasks, adapter, workers=concurrency, journal=journal, raise_failures=False)
+                execute_tasks(tasks, adapter, concurrency=concurrency, journal=journal, raise_failures=False)
             except BaseException as error:
                 state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
                 raise
@@ -138,7 +139,7 @@ def main(argv=None) -> RunStatus:
     parser.add_argument(
         "--smp-binary", type=Path, help="Persistent SMP executable (default: configured SMP_BINARY_PATH)."
     )
-    parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=2)
     args = parser.parse_args(argv)
     if args.concurrency < 1:
         parser.error("--concurrency must be positive")

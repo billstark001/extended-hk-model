@@ -61,7 +61,7 @@ records `design.cells`; it is not interpreted as an alpha-by-q Cartesian scan.
 python -m experiments.paper.validation.pathway_metrics.smoke `
   --main-scan E:/ResearchData/ehk/original/20261201/main-scan-smoke `
   --output E:/ResearchData/ehk/validation/20261201/pathway-metrics/native-comparison-v2 `
-  --probe E:/ResearchData/ehk/validation/20261201/runtime/smp-probe-864f6bb.exe --workers 3 `
+  --probe E:/ResearchData/ehk/validation/20261201/runtime/smp-probe-864f6bb.exe --concurrency 3 `
   --observations E:/ResearchData/ehk/validation/20261201/pathway-metrics/native-comparison/observations.sqlite
 ```
 
@@ -125,7 +125,7 @@ $PathwayOldStudy = 'E:/ResearchData/ehk/original/20261128/iw-pe-comparison/study
   --study $PathwayStudy
 
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
-  --study $PathwayStudy --plan-only --workers 4
+  --study $PathwayStudy --plan-only --concurrency 4
 
 # Analyze the current 120-run snapshot without starting measurement.
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.report analyze `
@@ -137,7 +137,7 @@ Only the following explicit command starts the remaining measurement:
 
 ```powershell
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
-  --study $PathwayStudy --resume --workers 4
+  --study $PathwayStudy --resume --concurrency 4
 
 # Run after all 512 tasks have completed; incomplete coverage is rejected.
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.report analyze `
@@ -159,7 +159,7 @@ under `study/runtime/batches/`; the 512-task manifest stays fixed.
 ```powershell
 $PathwayBatch = "$PathwayOldStudy/supplemental20.json"
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
-  --study $PathwayStudy --batch-selection $PathwayBatch --plan-only --workers 4
+  --study $PathwayStudy --batch-selection $PathwayBatch --plan-only --concurrency 4
 
 # This particular batch is already complete and should require zero new tasks.
 # Use --resume instead of --plan-only only when executing an authorized batch.

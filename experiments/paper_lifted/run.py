@@ -19,7 +19,7 @@ from common.runtime.storage import RunStorage
 from . import bindings
 from .evidence.design import validation_design
 from .evidence.protocol import sources
-from .policy import control_directory, reference_workers, validate_sources
+from .policy import control_directory, reference_concurrency, validate_sources
 from .progress import OverallProgress
 from .study import LiftedStudy
 
@@ -87,8 +87,8 @@ def _execute_locked(args, root, plan, control, hard_deadline, revisions):
         execution_id=uuid.uuid4().hex,
         plan_fingerprint=plan["plan_fingerprint"],
         started_wall=time.time(),
-        workers=args.workers,
-        reference_workers=reference_workers(plan),
+        concurrency=args.concurrency,
+        reference_concurrency=reference_concurrency(plan),
         backend=args.backend,
         schedule=getattr(args, "schedule", "balanced"),
         core_only=core_only,
@@ -99,7 +99,7 @@ def _execute_locked(args, root, plan, control, hard_deadline, revisions):
     atomic_json(root / "executions" / (execution["execution_id"] + ".json"), execution)
     failure = None
     with OverallProgress(
-        root, plan, workers=args.workers, core_deadline=deadline, interval=getattr(args, "interval", 15)
+        root, plan, concurrency=args.concurrency, core_deadline=deadline, interval=getattr(args, "interval", 15)
     ) as progress:
         study = LiftedStudy(
             root,
@@ -107,7 +107,7 @@ def _execute_locked(args, root, plan, control, hard_deadline, revisions):
             binaries,
             binding,
             store,
-            workers=args.workers,
+            concurrency=args.concurrency,
             deadline=deadline,
             schedule=execution["schedule"],
             progress=progress,
@@ -128,7 +128,7 @@ def _execute_locked(args, root, plan, control, hard_deadline, revisions):
         "elapsed_seconds": time.monotonic() - started,
         "missing": result["missing"],
         "failure": failure,
-        "workers": args.workers,
+        "concurrency": args.concurrency,
         "schedule": execution["schedule"],
         "stop_reason": "task_failure" if failure else ("budget" if result["missing"] else "complete"),
     }
@@ -160,10 +160,10 @@ def launch(args):
         plan = freeze_plan(root / "plan.json", validation_design(args.action))
     else:
         plan = read_plan(root / "plan.json")
-    args.workers = args.workers or reference_workers(plan)
+    from common.runtime.concurrency import validate_concurrency
+
+    args.concurrency = validate_concurrency(reference_concurrency(plan) if args.concurrency is None else args.concurrency)
     args.backend = args.backend or plan["budget"].get("backend", "accelerate")
-    if not 1 <= args.workers <= 8:
-        raise ValueError("1..8 workers required")
     started = time.monotonic()
     result = execute(args, root, plan) if "run" in phases else {"missing": []}
     if "analyze" in phases:

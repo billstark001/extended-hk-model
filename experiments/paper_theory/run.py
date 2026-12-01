@@ -16,8 +16,11 @@ def launch(args):
     siblings = Path(__file__).resolve().parents[3]
     args.meso_root = args.meso_root or siblings / "social-media-mesoscopic-models"
     args.micro_root = args.micro_root or siblings / "social-media-models"
-    if not 1 <= args.workers <= 4 or args.spool_mib < 64:
-        raise ValueError("workers must be 1..4; spool-mib must be >=64")
+    from common.runtime.concurrency import validate_concurrency
+
+    validate_concurrency(args.concurrency)
+    if args.spool_mib < 64:
+        raise ValueError("spool-mib must be >=64")
     work, publish = args.work_dir.resolve(), args.publish_dir.resolve()
     if args.work_dir.is_symlink() or args.publish_dir.is_symlink() or work == publish:
         raise ValueError("independent real work and publication directories required")
@@ -104,7 +107,7 @@ def run(args, work, publish):
     attempt = Path(tempfile.mkdtemp(prefix="attempt-", dir=args.control_dir))
     from common.experiments.lifecycle import WorkflowStatus
 
-    status = WorkflowStatus(resume=args.resume, workers=args.workers)
+    status = WorkflowStatus(resume=args.resume, concurrency=args.concurrency)
     atomic_json(attempt / "status.json", status)
     try:
         config = settings(work, publish, args)
@@ -120,7 +123,7 @@ def run(args, work, publish):
             engine=None,
             force=False,
             limit=None,
-            workers=args.workers,
+            concurrency=args.concurrency,
             build_stage=stage,
             resume=args.resume,
             binding_batch=getattr(args, "binding_batch", False),
@@ -147,7 +150,7 @@ def run(args, work, publish):
             recover_task_lock(directory)
         from common.runtime.storage import RunStorage
 
-        store = RunStorage(work, args.control_dir, max_record_bytes=args.spool_mib * (1 << 20) // (2 * args.workers))
+        store = RunStorage(work, args.control_dir, max_record_bytes=args.spool_mib * (1 << 20) // (2 * args.concurrency))
         options.store = store
         store.recover()
         phases = tuple(

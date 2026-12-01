@@ -17,7 +17,7 @@ from common.runtime.budget import extend_wall_budget
 from common.runtime.failures import BatchTaskError, ProtocolError, TaskDeferred
 from experiments.paper_lifted.__main__ import main, parser
 from experiments.paper_lifted.evidence.design import Design, parameters
-from experiments.paper_lifted.policy import reference_workers, validate_sources
+from experiments.paper_lifted.policy import reference_concurrency, validate_sources
 from experiments.paper_lifted.progress import OverallProgress, inspect_progress
 from experiments.paper_lifted.scheduling import fair_key
 from experiments.paper_lifted.study import LiftedStudy
@@ -46,7 +46,7 @@ def test_ready_stream_obeys_dependencies_and_covers_micro_meso_ratios_first():
         queue.complete(task["id"])
 
     adapter = TaskAdapter(lambda t: t["id"], lambda t: False, lambda t: {}, save, cancel=queue.stop)
-    execute_tasks(queue, adapter, workers=1, stream=True, progress=False)
+    execute_tasks(queue, adapter, concurrency=1, stream=True, progress=False)
     assert len(order) == 18
     assert len({(kind, ratio) for kind, ratio, _ in order[:6]}) == 6
     assert all(replica == 0 for _, _, replica in order[:6])
@@ -66,7 +66,7 @@ def test_children_become_ready_without_whole_stage_barrier():
     execute_tasks(
         queue,
         TaskAdapter(lambda t: t["id"], lambda t: False, lambda t: {}, save, cancel=queue.stop),
-        workers=3,
+        concurrency=3,
         stream=True,
         progress=False,
     )
@@ -84,7 +84,7 @@ def test_cached_failure_cannot_deadlock_waiting_dependency_stream():
         execute_tasks(
             queue,
             TaskAdapter(lambda t: t["id"], corrupt, lambda t: {}, lambda t, r: None, cancel=queue.stop),
-            workers=4,
+            concurrency=4,
             stream=True,
             progress=False,
         )
@@ -133,7 +133,7 @@ def test_native_deadline_timeout_becomes_deferred(tmp_path, monkeypatch, schedul
 
     monkeypatch.setattr("experiments.paper_lifted.study.ContinuationAdapter", Adapter)
     store = SimpleNamespace(read=lambda fn: fn(), event=lambda task, state, **kw: events.append(state))
-    study = LiftedStudy(tmp_path, plan, {}, {}, store, workers=1, schedule=schedule, deadline=time.monotonic() + 0.02)
+    study = LiftedStudy(tmp_path, plan, {}, {}, store, concurrency=1, schedule=schedule, deadline=time.monotonic() + 0.02)
     result = study.run()
     assert result["missing"] and len(calls) == 1
     assert events.count("deferred") == 1 and "failed" not in events and "retrying" not in events
@@ -160,7 +160,7 @@ def test_real_task_error_is_still_a_failure(tmp_path, monkeypatch):
     monkeypatch.setattr("experiments.paper_lifted.study.ContinuationAdapter", Adapter)
     store = SimpleNamespace(read=lambda fn: fn(), event=lambda *a, **kw: None)
     with pytest.raises(BatchTaskError):
-        LiftedStudy(tmp_path, plan, {}, {}, store, workers=1, schedule="balanced").run()
+        LiftedStudy(tmp_path, plan, {}, {}, store, concurrency=1, schedule="balanced").run()
 
 
 def test_explicit_cumulative_budget_extension_preserves_used_time_and_plan(tmp_path):
@@ -190,9 +190,9 @@ def test_explicit_cumulative_budget_extension_preserves_used_time_and_plan(tmp_p
             extend_wall_budget(ledger, initial_seconds=28800, seconds=invalid * 3600)
 
 
-def test_legacy_worker_reference_is_not_a_scientific_constraint():
-    assert reference_workers({"budget": {"workers": 4}}) == 4
-    assert reference_workers({"budget": {"reference_workers": 6}}) == 6
+def test_reference_concurrency_is_not_a_scientific_constraint():
+    assert reference_concurrency({"budget": {"concurrency": 4}}) == 4
+    assert reference_concurrency({"budget": {"reference_concurrency": 6}}) == 6
     original = {"experiments/paper_lifted/study.py": "old", "src/lifted/runtime/engine/micro.go": "model"}
     current = {**original, "experiments/paper_lifted/study.py": "new", "experiments/paper_lifted/progress.py": "new"}
     assert validate_sources(original, current)
@@ -200,13 +200,13 @@ def test_legacy_worker_reference_is_not_a_scientific_constraint():
         validate_sources(original, {**current, "src/lifted/runtime/engine/micro.go": "modified"})
 
 
-def test_freeze_cli_requires_no_workers_and_runtime_policy_is_separate(tmp_path, monkeypatch):
+def test_freeze_cli_requires_no_concurrency_and_runtime_policy_is_separate(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr("experiments.paper_lifted.evidence.budget.freeze", lambda *a, **kw: seen.append(kw) or {})
     assert main(["freeze", "--work-dir", str(tmp_path), "--pilot-dir", "pilot"]) == 0
-    assert seen == [{"workers": None, "hours": 7}]
-    a = parser().parse_args(["resume", "--work-dir", str(tmp_path), "--workers", "6", "--wall-hours", "20"])
-    assert a.schedule == "balanced" and a.workers == 6 and a.wall_hours == 20
+    assert seen == [{"concurrency": None, "hours": 7}]
+    a = parser().parse_args(["resume", "--work-dir", str(tmp_path), "--concurrency", "6", "--wall-hours", "20"])
+    assert a.schedule == "balanced" and a.concurrency == 6 and a.wall_hours == 20
 
 
 def test_operational_source_changes_preserve_windows_frozen_bindings():
@@ -247,13 +247,13 @@ def test_progress_unknown_cost_is_not_false_zero_eta(tmp_path):
     assert not (tmp_path / "raw").exists()
 
 
-def test_eta_scales_with_runtime_workers_and_overrun_is_not_zero(tmp_path, monkeypatch):
+def test_eta_scales_with_runtime_concurrency_and_overrun_is_not_zero(tmp_path, monkeypatch):
     plan = freeze_plan(tmp_path / "plan.json", graph())
-    progress = OverallProgress(tmp_path, plan, workers=3)
+    progress = OverallProgress(tmp_path, plan, concurrency=3)
     progress.costs.predict = lambda task: 10
     a = progress.snapshot()
     assert a["estimated_remaining_seconds"] == pytest.approx(21 * 10 / 3 * 1.15)
-    progress.workers = 6
+    progress.concurrency = 6
     # Twenty-one indivisible ten-second jobs require four waves on six workers.
     assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(4 * 10 * 1.15)
     identifier = plan["tasks"][0]["id"]
@@ -262,13 +262,13 @@ def test_eta_scales_with_runtime_workers_and_overrun_is_not_zero(tmp_path, monke
     assert late["estimated_remaining_seconds"] is None and late["active_estimate_overruns"] == 1
 
 
-def test_live_workers_and_limit_follow_execution_metadata_without_mutating_plan(tmp_path):
+def test_live_concurrency_and_limit_follow_execution_metadata_without_mutating_plan(tmp_path):
     plan = freeze_plan(tmp_path / "plan.json", graph())
-    atomic_json(tmp_path / "execution.json", {"workers": 6, "core_reserve_seconds": 2400})
+    atomic_json(tmp_path / "execution.json", {"concurrency": 6, "core_reserve_seconds": 2400})
     atomic_json(tmp_path / "wall_budget.json", {"seconds": 28800, "used": 23760, "active": False})
     progress = OverallProgress(tmp_path, plan)
     value = progress.snapshot(refresh=True)
-    assert value["workers"] == 6 and value["core_dispatch_remaining_seconds"] == 2640
+    assert value["concurrency"] == 6 and value["core_dispatch_remaining_seconds"] == 2640
 
 
 def test_short_validation_limit_can_be_created_and_persists(tmp_path):

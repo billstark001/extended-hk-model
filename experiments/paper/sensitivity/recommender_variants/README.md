@@ -60,7 +60,7 @@ $Preparation = "$Dataset-metric-preparation"
 $Metrics = "$Dataset-metrics"
 python -m tools.paper_records.bundle export --dataset $Dataset --output $Bundle --require-complete
 python -m experiments.paper.validation.pathway_metrics.alignment prepare --bundle $Bundle --output $Preparation
-python -m experiments.paper.validation.pathway_metrics.alignment.run --preparation $Preparation --output $Metrics --workers 4
+python -m experiments.paper.validation.pathway_metrics.alignment.run --preparation $Preparation --output $Metrics --concurrency 4
 ```
 
 Tables include runs, actual stops, trajectories, arm/task coverage, comparisons to Random and within-family M9, noise controls and `factor_effects`. The latter reports OpinionRandom concentration at both main noise levels, its noise effect at each zeta and interactions; StructureRandom concentration; and local sigma=2 diagnostics. Every contrast uses its own matched tasks and reports n. Local diagnostics are never pooled as if planned across the full grid. Pairing occurs at initialization; endpoints can occur at different natural stopping times. Exposure rates use actual updates and actual shown contents.

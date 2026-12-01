@@ -16,7 +16,7 @@ python -m experiments.paper.validation.numerical_measurement `
   --preparation E:/ResearchData/ehk/validation/20261201/alignment/preparation `
   --baseline E:/ResearchData/ehk/validation/20261201/alignment/baseline `
   --output E:/ResearchData/ehk/validation/20261201/numerical-measurement `
-  --max-tasks 3 --benchmark-states 6 --repeats 1 --workers 3
+  --max-tasks 3 --benchmark-states 6 --repeats 1 --concurrency 3
 ```
 
 Collection completed 21/21 paths, with zero failed/pending paths; report tables
@@ -47,12 +47,12 @@ python -m experiments.paper.validation.numerical_measurement \
   --preparation outputs/paper/metric_comparison_preparation_20261122_ready \
   --baseline outputs/paper/metric_comparison_20261125 \
   --output outputs/paper/kde_approximation_20261125/pilot \
-  --workers 4 --max-tasks 32
+  --concurrency 4 --max-tasks 32
 ```
 
 The representative cohort selects original task groups deterministically and retains every prepared stage and arm within each selected group. Selection reasons and coverage are saved. This cohort is a numerical and performance study, not a replacement for full-cohort intervention estimates. Use `--full` and a separate output directory to evaluate the complete prepared cohort.
 
-A small integration check can use `--max-tasks 1 --benchmark-states 2 --repeats 1 --workers 1 --no-figures`. The default benchmark uses 64 states and three repetitions. `--bins` explicitly selects the candidate internal grids.
+A small integration check can use `--max-tasks 1 --benchmark-states 2 --repeats 1 --concurrency 1 --no-figures`. The default benchmark uses 64 states and three repetitions. `--bins` explicitly selects the candidate internal grids.
 
 ## Comparisons
 

@@ -1,5 +1,7 @@
 """HK + Random commitment: validate, calibrate, freeze; formal execution is explicit."""
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import json
 import math
@@ -12,7 +14,7 @@ def parser():
     p.add_argument("--work-dir", type=Path, required=True)
     p.add_argument("--pilot-dir", type=Path)
     p.add_argument(
-        "--workers", type=int, help="execution concurrency; defaults to pilot reference, never a plan constraint"
+        "--concurrency", type=parse_concurrency, help="execution concurrency; defaults to pilot reference, never a plan constraint"
     )
     p.add_argument("--budget-hours", type=float, default=7)
     p.add_argument(
@@ -47,8 +49,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if not math.isfinite(args.interval) or args.interval <= 0:
         p.error("--interval must be positive")
-    if args.workers is not None and not 1 <= args.workers <= 8:
-        p.error("--workers must be 1..8")
+    if args.concurrency is not None and (type(args.concurrency) is not int or args.concurrency < 1):
+        p.error("--concurrency must be positive")
     if (args.watch or args.progress) and args.action != "status":
         p.error("--watch/--progress apply only to status")
     if args.wall_hours is not None and args.action not in ("run", "resume", "smoke", "pilot"):
@@ -74,7 +76,7 @@ def main(argv=None):
         from .evidence.budget import freeze
 
         print(
-            json.dumps(freeze(args.pilot_dir, args.work_dir, workers=args.workers, hours=args.budget_hours), indent=2)
+            json.dumps(freeze(args.pilot_dir, args.work_dir, concurrency=args.concurrency, hours=args.budget_hours), indent=2)
         )
         return 0
     if args.action == "plot":

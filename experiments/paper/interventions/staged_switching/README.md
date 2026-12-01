@@ -45,7 +45,7 @@ python -m experiments.paper.run recommendation --workspace WORKSPACE --concurren
 python -m experiments.paper.interventions.staged_switching.plot /path/to/staged
 ```
 
-The `recommendation` campaign runs `staged`, then `staged_timing` if its gate passes, through one Python scheduler with at most six native workers. Each study uses its own workspace subdirectory; campaign status is in `recommendation_runtime/status.json`. Implementation comparisons run independently through `recommender_variants`. Individual `staged` and `staged_timing` entry points remain available. Avoid simultaneous schedulers that collectively exceed the intended worker limit.
+The `recommendation` campaign runs `staged`, then `staged_timing` if its gate passes, through one Python scheduler with user-selected positive concurrency. Each study uses its own workspace subdirectory; campaign status is in `recommendation_runtime/status.json`. Implementation comparisons run independently through `recommender_variants`. Individual `staged` and `staged_timing` entry points remain available. Set --concurrency to the desired number of simultaneous native runs; there is no repository-imposed upper bound.
 
 Before scheduling, an 8-node, 2-step persistence check verifies that the target volume supports writing and reopening native event databases, trajectories and snapshots. Failure stops scheduling. SMP event databases use SQLite WAL; retain `-wal` and `-shm` alongside a running database, and archive after normal closure.
 

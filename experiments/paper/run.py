@@ -1,5 +1,7 @@
 """Dispatch paper experiments to their scientific owners and shared microscopic adapters."""
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import json
 from pathlib import Path
@@ -28,7 +30,7 @@ def main(argv=None):
     destination.add_argument(
         "--run-dir", type=Path, help="New original-paper output directory, without editing sim_ws.json."
     )
-    parser.add_argument("--concurrency", type=int, default=4, help="Number of concurrent simulations to run.")
+    parser.add_argument("--concurrency", type=parse_concurrency, default=4, help="Number of concurrent simulations to run.")
     parser.add_argument("--smp-binary", type=Path, help="Persistent smp executable.")
     parser.add_argument("--stage-evidence", type=Path, help="Completed staged dataset for the timing follow-up.")
     parser.add_argument("--plan-only", action="store_true", help="Print the study design without running.")
@@ -50,8 +52,8 @@ def main(argv=None):
             parser.error("--freeze-only is for original-paper scenarios")
         if args.stage_evidence:
             parser.error("implementation comparisons do not use staged evidence")
-        if not 1 <= args.concurrency <= 6:
-            parser.error("recommendation concurrency must be between 1 and 6")
+        if (type(args.concurrency) is not int or args.concurrency < 1):
+            parser.error("concurrency must be a positive integer")
         if args.plan_only:
             print(json.dumps(make_plan(), indent=2, default=json_default))
             return
@@ -63,8 +65,8 @@ def main(argv=None):
 
         if args.freeze_only:
             parser.error("--freeze-only is for original-paper scenarios")
-        if not 1 <= args.concurrency <= 6:
-            parser.error("recommendation concurrency must be between 1 and 6")
+        if (type(args.concurrency) is not int or args.concurrency < 1):
+            parser.error("concurrency must be a positive integer")
         if args.plan_only:
             plans = ([staged.make_plan("staged"), timing.make_plan()]
                      if args.scenario == "recommendation"

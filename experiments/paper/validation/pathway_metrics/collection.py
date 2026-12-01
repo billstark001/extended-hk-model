@@ -8,6 +8,8 @@ SQLite document store. Selection is explicit, including the source batch.
 
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 import math
@@ -283,13 +285,14 @@ def measure(reference: PrimaryReference, protocol: ComparisonProtocol, protocol_
                                 time.monotonic() - started, f"{type(error).__name__}: {error}")
 
 
-def analyze(database, analysis_id, selection, output_db, probe, *, workers=2, limit=None):
+def analyze(database, analysis_id, selection, output_db, probe, *, concurrency=2, limit=None):
+    validate_concurrency(concurrency)
     databases = resolve_statistics_databases(database)
     selection, output_db, probe = (Path(path).resolve() for path in (selection, output_db, probe))
     if output_db in {path.resolve() for path in databases}:
         raise ValueError("comparison output must be separate from the read-only primary database")
-    if workers < 1 or (limit is not None and limit < 1):
-        raise ValueError("workers and limit must be positive")
+    if (limit is not None and limit < 1):
+        raise ValueError("concurrency and limit must be positive")
     tasks = load_selection(selection)
     references = load_primary(databases, analysis_id, tasks)
     protocol = make_protocol(probe)
@@ -315,7 +318,7 @@ def analyze(database, analysis_id, selection, output_db, probe, *, workers=2, li
         selected = jobs if limit is None else jobs[:limit]
         print(canonical({"event": "plan", "plan_id": plan_id, "protocol_id": protocol_id,
                          "planned": len(references), "cached": cached, "selected": len(selected)}), flush=True)
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        with ProcessPoolExecutor(max_workers=concurrency) as pool:
             futures = {pool.submit(measure, reference, protocol, protocol_id): reference for reference in selected}
             for future in as_completed(futures):
                 result = future.result()
@@ -342,11 +345,11 @@ def main():
     parser.add_argument("--selection", type=Path, required=True)
     parser.add_argument("--output-db", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=2)
     parser.add_argument("--limit", type=int, help="Bound newly measured tasks; the full selection remains planned")
     args = parser.parse_args()
     result = analyze(args.database, args.analysis_id, args.selection, args.output_db, args.probe,
-                     workers=args.workers, limit=args.limit)
+                     concurrency=args.concurrency, limit=args.limit)
     if result["failed"]:
         raise SystemExit(1)
 

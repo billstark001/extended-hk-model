@@ -78,7 +78,7 @@ def test_staged_campaign_releases_timing_without_waiting_for_variants(tmp_path, 
     binary.write_bytes(b"fingerprint fixture")
     calls = []
 
-    def run_staged(profile, directory, selected_binary, workers, **kwargs):
+    def run_staged(profile, directory, selected_binary, concurrency, **kwargs):
         assert profile != "recommender_variants"
         calls.append(profile)
         return RunStatus(planned=0, completed=0, missing=(), state="complete", records=())

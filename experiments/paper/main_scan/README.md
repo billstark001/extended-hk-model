@@ -13,7 +13,7 @@ $env:OPENBLAS_NUM_THREADS='1'
 $env:OMP_NUM_THREADS='1'
 python -m experiments.paper.main_scan.smoke `
   --directory E:/ResearchData/ehk/original/20261201/main-scan-smoke `
-  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --workers 4
+  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --concurrency 4
 ```
 
 On 2026-12-01 all 48 generation and measurement tasks completed and six PDF/PNG

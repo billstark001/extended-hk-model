@@ -54,7 +54,7 @@ def test_protocol_failure_cancels_stream_and_publishes_committed_coverage():
             adapter,
             completed=(),
             key=lambda t: ("one", t["id"]),
-            workers=2,
+            concurrency=2,
             progress=False,
             on_finish=snapshots.append,
         )

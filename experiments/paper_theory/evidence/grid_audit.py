@@ -6,6 +6,8 @@ and reused; a changed design or runtime requires a new output directory.
 
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 import json
 import os
@@ -67,7 +69,8 @@ def freeze(directory, candidate):
         atomic_json(path, candidate)
 
 
-def execute(directory, plan, workers, backend):
+def execute(directory, plan, concurrency, backend):
+    validate_concurrency(concurrency)
     from ..runtime.build import build
 
     model = Path(__file__).resolve().parents[3]
@@ -105,7 +108,7 @@ def execute(directory, plan, workers, backend):
         return task["id"], elapsed, False
 
     failures = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
         pending = {pool.submit(one, task): task for task in plan["tasks"]}
         for done, future in enumerate(as_completed(pending), 1):
             try:
@@ -118,7 +121,7 @@ def execute(directory, plan, workers, backend):
         atomic_json(directory / "failures.json", failures)
         raise RuntimeError(f"{len(failures)} grid audit tasks failed")
     atomic_json(directory / "execution.json", {
-        "tasks": len(plan["tasks"]), "workers": workers,
+        "tasks": len(plan["tasks"]), "concurrency": concurrency,
         "elapsed_seconds": time.monotonic() - start,
     })
 
@@ -231,7 +234,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("plan", "run", "analyze"))
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=2)
     parser.add_argument("--backend", choices=("purego", "accelerate"), default="accelerate")
     args = parser.parse_args()
     os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
@@ -240,7 +243,7 @@ def main():
     plan = design()
     freeze(directory, plan)
     if args.action == "run":
-        execute(directory, plan, args.workers, args.backend)
+        execute(directory, plan, args.concurrency, args.backend)
     if args.action in ("run", "analyze"):
         analyze(directory, plan)
 

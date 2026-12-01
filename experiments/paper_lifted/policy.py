@@ -65,5 +65,5 @@ def control_directory(root, plan):
     return root.parent / (root.name + "-control")
 
 
-def reference_workers(plan):
-    return plan["budget"].get("reference_workers", plan["budget"].get("workers", 4))
+def reference_concurrency(plan):
+    return plan["budget"].get("reference_concurrency", plan["budget"].get("concurrency", 4))

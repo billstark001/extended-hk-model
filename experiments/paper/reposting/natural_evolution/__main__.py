@@ -1,6 +1,8 @@
 """The one command interface for fixed six-point bridge dynamics."""
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import json
 import os
@@ -32,7 +34,7 @@ def main(argv=None) -> int:
     prepare_parser.add_argument('--stop-at-contact', action='store_true', help='Separate sensitivity protocol; default is marker only')
     collect_parser = commands.add_parser('collect', help='Explicitly measure saved records')
     collect_parser.add_argument('--study', type=Path, required=True)
-    collect_parser.add_argument('--workers', type=int, choices=range(1, 9), default=4)
+    collect_parser.add_argument('--concurrency', type=parse_concurrency, default=4)
     collect_parser.add_argument('--resume', action='store_true')
     collect_parser.add_argument('--skip-unavailable', action='store_true', help='Acknowledge only frozen preparation failures as unavailable; never replace them')
     collect_parser.add_argument('--limit', type=int, help='Measure at most N missing/retryable tasks; resume advances to the next batch')
@@ -61,7 +63,7 @@ def main(argv=None) -> int:
                       unauthenticated=sum(t.get('preparation_status') == 'failed' for t in manifest['tasks']))
     elif args.action == 'collect':
         from experiments.paper.reposting.natural_evolution.study import collect
-        result = collect(args.study, workers=args.workers, resume=args.resume, limit=args.limit,
+        result = collect(args.study, concurrency=args.concurrency, resume=args.resume, limit=args.limit,
                          skip_unavailable=args.skip_unavailable)
     elif args.action == 'status':
         from experiments.paper.reposting.natural_evolution.study import status

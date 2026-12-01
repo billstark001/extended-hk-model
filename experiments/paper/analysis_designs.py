@@ -1,5 +1,7 @@
 """Paper statistics modes and input selection; formulas and persistence live in ehk.analysis."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import os
 from dataclasses import dataclass, replace
 from functools import partial
@@ -152,6 +154,7 @@ def run_mode(
     opinion_peak_distance=50,
     leiden_seed=20261130,
 ):
+    validate_concurrency(concurrency)
     if mode not in MODE_CONFIGS:
         valid = ", ".join(get_mode_names())
         raise ValueError(f"Unsupported mode: {mode}. expected one of: {valid}")

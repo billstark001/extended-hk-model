@@ -13,7 +13,7 @@ $env:OPENBLAS_NUM_THREADS='1'
 $env:OMP_NUM_THREADS='1'
 python -m experiments.paper.validation.pathway_metrics.alignment.smoke `
   --directory E:/ResearchData/ehk/validation/20261201/alignment `
-  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --workers 3
+  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --concurrency 3
 ```
 
 Verified on 2026-12-01: 36/36 native paths, 168 prepared observations, complete
@@ -48,7 +48,7 @@ The preparation's `analysis.sqlite` holds `points.csv.gz`, `paths.csv` and `task
 
 ```sh
 python -m experiments.paper.validation.pathway_metrics.alignment collect-raw \
-  --preparation /path/to/preparation --output /path/to/collection --workers 4
+  --preparation /path/to/preparation --output /path/to/collection --concurrency 4
 ```
 
 The formal path uses the same formula, 4081-bin density evaluation and adaptive sampler as the original-paper analysis. `I_w` integrates the complete saved prefix from step zero and includes `(1-I_p(T))*I_h(T)` by default. `--no-endpoint-complement` creates an explicitly different configuration. A 16-step observation export is never substituted for the adaptive integral.
@@ -76,7 +76,7 @@ One command performs collection, alignment and reporting:
 
 ```sh
 python -m experiments.paper.validation.pathway_metrics.alignment.run \
-  --preparation /path/to/preparation --output /path/to/pipeline --workers 4
+  --preparation /path/to/preparation --output /path/to/pipeline --concurrency 4
 ```
 
 Use `--collection /path/to/existing-collection` to resume authenticated receipts. Repeating the same pipeline command resumes authenticated preparation checkpoints, collection receipts and completed alignment/report artifacts. Unrelated existing destinations and changed frozen inputs are rejected. For CPU reproducibility, limit BLAS/OpenMP threads to one while parallelizing paths. The independent [numerical_measurement](../../numerical_measurement/README.md) study computes explicit exact references with the same kernel; it does not change this formal 4081-bin route.

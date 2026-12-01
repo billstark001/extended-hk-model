@@ -8,6 +8,8 @@ No historical generation code or manuscript files are modified by this module.
 
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency
+
 import argparse
 import inspect
 import json
@@ -297,7 +299,7 @@ def main():
     parser.add_argument("--meso-root", type=Path)
     parser.add_argument("--micro-root", type=Path)
     parser.add_argument("--backend", choices=("accelerate", "purego"), default="accelerate" if os.uname().sysname == "Darwin" else "purego")
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=2)
     parser.add_argument("--epsilons", type=float, nargs="+", default=[0.2, 0.4, 0.8])
     parser.add_argument("--ratios", type=float, nargs="+", default=[0.25, 2, 10])
     parser.add_argument("--horizon", type=float, default=30)
@@ -322,7 +324,7 @@ def main():
             def done(task, result):
                 completed.append(task["id"])
                 print(json.dumps({"completed": len(completed), "planned": len(plan["tasks"]), "elapsed_seconds": round(time.monotonic() - started, 2), "id": task["id"]}), flush=True)
-            run_tasks(lambda task: run_one(task, binding["binary"], directory / "raw"), plan["tasks"], args.workers, on_result=done)
+            run_tasks(lambda task: run_one(task, binding["binary"], directory / "raw"), plan["tasks"], args.concurrency, on_result=done)
         summary = report(bundle, plan, directory)
         print(json.dumps(summary, indent=2), flush=True)
     finally:

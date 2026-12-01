@@ -1,5 +1,7 @@
 """Study stages delegate execution, persistence and progress to the shared lifecycle."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import subprocess
 import sys
 import time
@@ -23,9 +25,10 @@ def _coverage_state(result: object) -> str:
 
 class LiftedStudy:
     def __init__(
-        self, root, plan, binaries, binding, store, *, workers, deadline=None, schedule="stages", progress=None
+        self, root, plan, binaries, binding, store, *, concurrency, deadline=None, schedule="stages", progress=None
     ):
-        self.root, self.plan, self.workers = Path(root), plan, workers
+        validate_concurrency(concurrency)
+        self.root, self.plan, self.concurrency = Path(root), plan, concurrency
         self.deadline = deadline
         self.schedule, self.progress = schedule, progress
         self.tasks = {t["id"]: t for t in plan["tasks"]}
@@ -51,13 +54,13 @@ class LiftedStudy:
         directory = self.root / "stages" / stage["name"]
         journal = TaskJournal(directory)
         selected = [self.tasks[i] for i in stage["task_ids"]]
-        for start in range(0, len(selected), self.workers):
+        for start in range(0, len(selected), self.concurrency):
             if self.deadline is not None and time.monotonic() >= self.deadline:
                 break
             execute_tasks(
-                selected[start : start + self.workers],
+                selected[start : start + self.concurrency],
                 TaskAdapter(lambda t: t["id"], self.adapter.cached, self.compute, self.save),
-                workers=self.workers,
+                concurrency=self.concurrency,
                 store=self.adapter.store,
                 journal=journal,
                 progress=self.progress or True,
@@ -76,14 +79,14 @@ class LiftedStudy:
                 {"balanced": lambda: self.balanced(self.plan["stages"])},
                 self.root / "status.json",
                 profile=self.plan["profile"],
-                workers=self.workers,
+                concurrency=self.concurrency,
                 result_state=_coverage_state,
             ).dispatch("balanced")
         workflow = Workflow(
             {s["name"]: partial(self.stage, s) for s in self.plan["stages"]},
             self.root / "status.json",
             profile=self.plan["profile"],
-            workers=self.workers,
+            concurrency=self.concurrency,
             result_state=_coverage_state,
         )
         for stage in self.plan["stages"]:
@@ -106,7 +109,7 @@ class LiftedStudy:
             adapter,
             completed=complete,
             key=fair_key,
-            workers=self.workers,
+            concurrency=self.concurrency,
             deadline=self.deadline,
             store=self.adapter.store,
             journal=journals,

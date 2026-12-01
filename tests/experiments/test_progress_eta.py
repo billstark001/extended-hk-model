@@ -44,7 +44,7 @@ def test_three_stable_cycles_forecast_fast_slow_combinations_in_planned_order():
 
 
 def test_cycle_detection_uses_service_position_not_concurrent_finish_order():
-    progress, clock = meter(16, identifiers=[str(i) for i in range(16)], workers=4)
+    progress, clock = meter(16, identifiers=[str(i) for i in range(16)], concurrency=4)
     # Model a real four-worker queue: later fast services finish while an
     # earlier slow service still runs. The clock only advances.
     costs, events, finished = [1., 1., 1., 20.] * 3, [], []
@@ -158,7 +158,7 @@ def test_cache_failure_and_deferred_time_cannot_bootstrap_an_unknown_group():
 
 
 def test_active_long_tail_stays_pending_instead_of_becoming_zero():
-    progress, clock = meter(2, identifiers=["fast", "slow"], workers=2)
+    progress, clock = meter(2, identifiers=["fast", "slow"], concurrency=2)
     finish(progress, clock, "fast", 1.)
     progress.event("slow", "running")
     clock.advance(5.)
@@ -171,7 +171,7 @@ def test_active_long_tail_stays_pending_instead_of_becoming_zero():
 
 
 def test_active_remaining_time_conditions_on_surviving_elapsed_age():
-    progress, clock = meter(3, identifiers=["a", "b", "active"], workers=4)
+    progress, clock = meter(3, identifiers=["a", "b", "active"], concurrency=4)
     finish(progress, clock, "a", 1.)
     finish(progress, clock, "b", 10.)
     progress.event("active", "running")
@@ -247,7 +247,7 @@ def test_transport_retry_keeps_the_original_start_including_backoff():
 
 
 def test_batch_queued_spans_are_not_service_samples_and_stall_is_pending():
-    progress, clock = meter(4, identifiers=list("abcd"), workers=2, batch=True)
+    progress, clock = meter(4, identifiers=list("abcd"), concurrency=2, batch=True)
     for identifier in "abcd":
         progress.event(identifier, "running")
     clock.advance(1)
@@ -264,7 +264,7 @@ def test_batch_queued_spans_are_not_service_samples_and_stall_is_pending():
 
 
 def test_warmed_batch_stall_uses_a_marked_rough_estimate_instead_of_permanent_pending():
-    progress, clock = meter(8, identifiers=list("abcdefgh"), workers=2, batch=True)
+    progress, clock = meter(8, identifiers=list("abcdefgh"), concurrency=2, batch=True)
     for identifier in "abcdefgh":
         progress.event(identifier, "running")
     for identifiers in ("ab", "cd"):
@@ -373,7 +373,7 @@ def test_execution_cost_groups_are_forwarded_without_task_mutation(monkeypatch):
     observed = []
     class Spy(Progress):
         def __enter__(self):
-            observed.append((self.order, self.groups, self.workers))
+            observed.append((self.order, self.groups, self.concurrency))
             return self
         def __exit__(self, *args):
             pass
@@ -381,7 +381,7 @@ def test_execution_cost_groups_are_forwarded_without_task_mutation(monkeypatch):
     tasks = [dict(id="a", kind="fast"), dict(id="b", kind="slow")]
     adapter = TaskAdapter(lambda task: task["id"], lambda task: True, lambda task: None,
                           lambda task, result: None, cost_group=lambda task: task["kind"])
-    execute_tasks(tasks, adapter, workers=3)
+    execute_tasks(tasks, adapter, concurrency=3)
     assert observed == [(["a", "b"], {"a": "fast", "b": "slow"}, 3)]
 
 
@@ -422,8 +422,8 @@ def test_journal_retry_terminal_states_and_history_are_consistent():
     assert index.deferred == {"b"} and not index.failed and not index.active
 
 
-@pytest.mark.parametrize("kwargs", [dict(total=-1), dict(total=1, workers=0), dict(total=1, interval=0),
-                                     dict(total=1, workers=1.5), dict(total=1, interval=float("nan")),
+@pytest.mark.parametrize("kwargs", [dict(total=-1), dict(total=1, concurrency=0), dict(total=1, interval=0),
+                                     dict(total=1, concurrency=1.5), dict(total=1, interval=float("nan")),
                                      dict(total=1, interval=float("inf")), dict(total=1, min_interval=float("nan")),
                                      dict(total=1, min_interval=float("inf")),
                                      dict(total=1, min_interval=-1), dict(total=2, identifiers=["a", "a"])])

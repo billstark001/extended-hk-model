@@ -36,7 +36,7 @@ python -m experiments.paper.validation.simulator_audit `
   --output E:/ResearchData/ehk/validation/20261201/three-version-full `
   --march-source D:/Research/social-media-models-march-repro `
   --pre-fix-source E:/ResearchData/ehk/validation/20261201/runtime/source-before-ties `
-  --current-source D:/Research/social-media-models --workers 1
+  --current-source D:/Research/social-media-models --concurrency 1
 ```
 
 Compilation is automatic and its duration is saved separately. Source/binary, study, machine/timing mode and metric identities are immutable in a given root. Repeat an identical command to authenticate and reuse completed records; cached records retain their original execution timings, never cache-lookup durations. Use a new directory when any source, scientific protocol or numerical dependency changes. Old results are neither relabeled nor migrated into this experiment.
@@ -60,6 +60,6 @@ Every run retains:
 - `model_seconds`: sum of real Step call durations (including required runtime collection/event logging, excluding JSON encoding);
 - measurement time and actual update count; all three execution clocks per step.
 
-Build and cell summaries contain `n`, means, sample standard deviations, mean per-run per-step times and total-model-time / total-steps. Compilation is never included in execution means. Default `--workers 1` and native `GOMAXPROCS=1` provide serial execution; concurrent campaigns are explicitly marked. These are operational run timings, not a prespecified performance equivalence test. Natural stopping and differing dynamics can alter total work, so total duration alone is insufficient for a solver speed claim.
+Build and cell summaries contain `n`, means, sample standard deviations, mean per-run per-step times and total-model-time / total-steps. Compilation is never included in execution means. Default `--concurrency 1` and native `GOMAXPROCS=1` provide serial execution; concurrent campaigns are explicitly marked. These are operational run timings, not a prespecified performance equivalence test. Natural stopping and differing dynamics can alter total work, so total duration alone is insufficient for a solver speed claim.
 
 The exact-tie ID-permutation diagnostic is separately available via `python -m experiments.paper.validation.simulator_audit.id_check --output ... --pre-fix-source ... --current-source ...`; it is not silently rerun for every trajectory and does not pretend to test the March API with modern contracts.

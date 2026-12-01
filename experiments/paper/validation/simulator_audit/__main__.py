@@ -1,6 +1,8 @@
 """Three native simulator versions, shared fixtures and original per-run timings."""
 from __future__ import annotations
 
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+
 import argparse
 from dataclasses import asdict
 from itertools import combinations
@@ -17,10 +19,9 @@ from common.storage.tables import RowTables
 from experiments.paper.validation.simulator_audit import analysis, design, runtime
 
 
-def run(output, sources, *, workers=1, replicates=8, max_steps=20000, points=design.POINTS,
+def run(output, sources, *, concurrency=1, replicates=8, max_steps=20000, points=design.POINTS,
         reposts=design.REPOSTS, node_count=500, expected_degree=15, scope='full'):
-    if type(workers) is not int or workers < 1:
-        raise ValueError('positive integer workers required')
+    validate_concurrency(concurrency)
     if set(sources) != set(design.BUILDS):
         raise ValueError('exactly march, pre_fix and current sources required')
     output = Path(output).resolve()
@@ -40,7 +41,7 @@ def run(output, sources, *, workers=1, replicates=8, max_steps=20000, points=des
             parameters=dict(nodes=node_count, expected_initial_outdegree=expected_degree, epsilon=.45,
                 recsys_count=10, noise_std=.1, mix_rate=.1, use_cache=True),
             stopping=dict(max_steps=max_steps, stable_rounds=61, max_opinion_change_less_than=1e-7, rewires_less_than=1),
-            timing=dict(workers=workers, native_gomaxprocs=1, mode='serial_execution' if workers==1 else 'concurrent_campaign_execution',
+            timing=dict(concurrency=concurrency, native_gomaxprocs=1, mode='serial_execution' if concurrency==1 else 'concurrent_campaign_execution',
                         platform=platform.platform(), machine=platform.machine(), processor=platform.processor(),
                         interpretation='run timings; no prespecified scientific equivalence or speedup threshold'))
         freeze_manifest(output/'study.json', manifest)
@@ -84,7 +85,7 @@ def run(output, sources, *, workers=1, replicates=8, max_steps=20000, points=des
             atomic_json(directory(job)/'receipt.json', result)
 
         adapter = TaskAdapter(lambda job: job[0].id+'/'+job[1], cached, execute, persist)
-        execute_tasks(jobs, adapter, workers=workers, journal=journal, raise_failures=True)
+        execute_tasks(jobs, adapter, concurrency=concurrency, journal=journal, raise_failures=True)
         finished = journal.finish([task.id+'/'+name for task,name in jobs])
         if finished.completed != len(jobs):
             raise RuntimeError('three-version audit incomplete')
@@ -151,7 +152,7 @@ def main(argv=None):
     parser.add_argument('--output',type=Path)
     for name in ('march','pre-fix','current'):
         parser.add_argument('--'+name+'-source',type=Path)
-    parser.add_argument('--workers',type=int,default=1)
+    parser.add_argument('--concurrency',type=parse_concurrency,default=1)
     parser.add_argument('--replicates',type=int)
     parser.add_argument('--max-steps',type=int,default=20000)
     parser.add_argument('--pilot',action='store_true',help='(.05,.05), first four initialization blocks; all p/settings')
@@ -172,7 +173,7 @@ def main(argv=None):
     if args.output is None or any(source is None for source in (args.march_source,args.pre_fix_source,args.current_source)):
         parser.error('--output and all three source directories required')
     return run(args.output,dict(march=args.march_source,pre_fix=args.pre_fix_source,current=args.current_source),
-               workers=args.workers,replicates=replicates,max_steps=maximum,points=points,reposts=reposts,
+               concurrency=args.concurrency,replicates=replicates,max_steps=maximum,points=points,reposts=reposts,
                scope='smoke' if args.smoke else ('pilot' if args.pilot else 'full'))
 
 

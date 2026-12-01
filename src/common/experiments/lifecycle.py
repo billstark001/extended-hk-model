@@ -1,5 +1,7 @@
 """Exclusive sessions, stage dispatch and durable attempt status for all studies."""
 
+from common.runtime.concurrency import validate_concurrency
+
 import json
 import os
 import signal
@@ -22,7 +24,7 @@ class WorkflowStatus:
     state: str = "running"
     action: str = "verify"
     profile: str | None = None
-    workers: int | None = None
+    concurrency: int | None = None
     resume: bool | None = None
     operation: str | None = None
     error: str | None = None
@@ -134,13 +136,15 @@ class Workflow:
     """One stage dispatcher; callbacks supply study-specific computation and I/O."""
 
     def __init__(self, stages: Mapping[str, Callable[[], object]], status_path: Path | None = None,
-                 *, profile: str | None = None, workers: int | None = None,
+                 *, profile: str | None = None, concurrency: int | None = None,
                  resume: bool | None = None, operation: str | None = None,
                  result_state: Callable[[object], str] | None = None):
+        if concurrency is not None:
+            validate_concurrency(concurrency)
         self.stages = dict(stages)
         self.guard = lambda operation: operation()
         self.status_path = status_path
-        self.status = WorkflowStatus(profile=profile, workers=workers, resume=resume, operation=operation)
+        self.status = WorkflowStatus(profile=profile, concurrency=concurrency, resume=resume, operation=operation)
         self.result_state = result_state
 
     def _write(self):

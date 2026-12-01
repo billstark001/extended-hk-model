@@ -1,4 +1,6 @@
 """Run independent fixed versus state-triggered interventions after staged evidence passes."""
+
+from common.runtime.concurrency import validate_concurrency
 from pathlib import Path
 from dataclasses import replace
 from ehk.domain import Plan, PolicyChange, FullResult, Binding, StageEvidence, RANKED_TIE_RULE
@@ -35,12 +37,11 @@ def run_task(study, binary, directory, task, *, existing=None, on_progress=None)
     ))
 
 
-def run_study(study, directory, binary, workers, *, stage_evidence=None):
+def run_study(study, directory, binary, concurrency, *, stage_evidence=None):
+    validate_concurrency(concurrency)
     if study != cfg.STUDY:
         raise ValueError(f"not a timing study: {study}")
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
-    if not 1 <= workers <= 6:
-        raise ValueError("timing studies support 1 through 6 concurrent processes")
     from experiments.paper.interventions.staged_switching.analysis import read_study, stage_gate
 
     source = Path(stage_evidence).resolve() if stage_evidence else Path(directory).resolve().parent / "staged"
@@ -54,7 +55,7 @@ def run_study(study, directory, binary, workers, *, stage_evidence=None):
     if not gate.passed:
         raise ValueError(f"stage contrast gate did not pass: {gate}")
     evidence = StageEvidence(plan=source_plan.plan_fingerprint,contrast=gate)
-    return runtime.run_dataset(directory, binary, workers, plan_factory=make_plan,
+    return runtime.run_dataset(directory, binary, concurrency, plan_factory=make_plan,
         binding_factory=lambda plan, path, binary_sha: Binding(binary_sha256=binary_sha, stage_evidence=evidence),
         task_runner=lambda task, plan, binding, previous, progress: run_task(
             study, binary, directory, task, existing=previous, on_progress=progress),

@@ -240,9 +240,9 @@ class DesignTests(unittest.TestCase):
             with patch.object(study, 'load_manifest', return_value=manifest), \
                  patch.object(study, '_check_binding'), patch.object(study, 'completion', side_effect=result), \
                  patch.object(study, '_compute', side_effect=compute):
-                study.collect(root, workers=1, limit=1)
+                study.collect(root, concurrency=1, limit=1)
                 self.assertEqual(done, {'one'})
-                study.collect(root, workers=1, resume=True, limit=1)
+                study.collect(root, concurrency=1, resume=True, limit=1)
                 self.assertEqual(done, {'one', 'two'})
 
     def test_native_group_config_and_horizon_are_authenticated(self):
