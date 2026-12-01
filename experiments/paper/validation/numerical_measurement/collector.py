@@ -488,7 +488,8 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
     outcomes: dict[PathKey,PathStatus] = {}
     started = time.monotonic()
     output.mkdir(parents=True, exist_ok=True)
-    terminal = Progress(len(selected), stream=sys.stderr)
+    terminal = Progress(len(selected), identifiers=[path.key.label for path in table_records(selected, PreparedPath)],
+                        concurrency=concurrency, min_interval=1, stream=sys.stderr)
 
     def jobs():
         for path in table_records(selected, PreparedPath):
@@ -517,7 +518,7 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
         progress("running")
 
     failure = None
-    with session_lock(output / "runtime"), interruptible(), DocumentWriter(output / "analysis.sqlite") as writer:
+    with session_lock(output / "runtime"), interruptible(), DocumentWriter(output / "analysis.sqlite") as writer, terminal:
         freeze_manifest(output / "configuration.json", configuration)
         progress("running")
         try:

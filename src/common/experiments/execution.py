@@ -102,6 +102,8 @@ def execute_tasks(
                       concurrency=concurrency, batch=adapter.batch is not None, min_interval=1)
                  if progress is True else None)
     meter = automatic if automatic is not None else (progress or None)
+    if isinstance(meter, Progress):
+        meter.bind_concurrency(concurrency)
 
     def transition(task, state, **details):
         identifier = adapter.identifier(task)

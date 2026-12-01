@@ -52,6 +52,30 @@ def test_missing_disk_stays_pending_and_does_not_measure_or_fill_zero(tmp_path,m
     assert result.preparation_sha256==sha(prep/"preparation.json")
 
 
+def test_parallel_collection_monitor_uses_real_capacity_and_closes_heartbeat(tmp_path, monkeypatch):
+    prep, _, _ = _prepared(tmp_path, monkeypatch, available=False)
+    monitors = []
+    original = raw.Progress
+
+    class Monitor(original):
+        def __enter__(self):
+            monitors.append(self)
+            return super().__enter__()
+
+    def dispatch(function, jobs, concurrency, *, executor, on_result, event):
+        assert concurrency == monitors[0].concurrency == 12
+        assert monitors[0].thread.is_alive()
+        for job in jobs:
+            event(job, "running")
+            on_result(job, function(job))
+
+    monkeypatch.setattr(raw, "Progress", Monitor)
+    monkeypatch.setattr(raw, "run_tasks", dispatch)
+    result = raw.collect_raw(prep, tmp_path / "collection", concurrency=12)
+    assert result.status == "pending"
+    assert len(monitors) == 1 and monitors[0].thread is None
+
+
 def test_endpoint_policy_is_frozen_before_receipt_reuse(tmp_path,monkeypatch):
     prep,_,_=_prepared(tmp_path,monkeypatch,available=False)
     output=tmp_path/"collection"

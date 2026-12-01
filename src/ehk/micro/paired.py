@@ -151,22 +151,23 @@ def run_dataset(directory, binary, concurrency, *, plan_factory, binding_factory
 
         def execute() -> RunStatus:
             state = "complete"
-            progress = Progress(len(tasks), stream=sys.stderr)
-            try:
-                pending = []
-                for task in tasks:
-                    if cached(task):
-                        journal.event(task.id, "cached")
-                        progress.event(task.id, "cached")
-                    else:
-                        pending.append(task)
-                adapter = TaskAdapter(lambda task: task.id, cached, run, save)
-                execute_tasks(pending, adapter, concurrency=concurrency, journal=journal, progress=progress, raise_failures=False)
-            except BaseException as error:
-                state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
-                raise
-            finally:
-                result = journal.finish((task.id for task in tasks), state)
+            with Progress(len(tasks), identifiers=[task.id for task in tasks], concurrency=concurrency,
+                          min_interval=1, stream=sys.stderr) as progress:
+                try:
+                    pending = []
+                    for task in tasks:
+                        if cached(task):
+                            journal.event(task.id, "cached")
+                            progress.event(task.id, "cached")
+                        else:
+                            pending.append(task)
+                    adapter = TaskAdapter(lambda task: task.id, cached, run, save)
+                    execute_tasks(pending, adapter, concurrency=concurrency, journal=journal, progress=progress, raise_failures=False)
+                except BaseException as error:
+                    state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
+                    raise
+                finally:
+                    result = journal.finish((task.id for task in tasks), state)
             return result
 
         workflow.stages["run"] = execute

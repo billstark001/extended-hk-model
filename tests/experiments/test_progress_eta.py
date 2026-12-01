@@ -385,6 +385,36 @@ def test_execution_cost_groups_are_forwarded_without_task_mutation(monkeypatch):
     assert observed == [(["a", "b"], {"a": "fast", "b": "slow"}, 3)]
 
 
+def test_custom_progress_uses_actual_parallel_capacity_before_forecasting(monkeypatch):
+    import common.experiments.execution as execution
+
+    progress, clock = meter(16)
+    snapshots = []
+
+    def schedule(function, tasks, concurrency, *, event, **kwargs):
+        tasks = list(tasks)
+        assert concurrency == 12 and progress.concurrency == 12
+        for task in tasks[:12]:
+            event(task, "running")
+        for task in tasks[:4]:
+            clock.advance(1)
+            function(task)
+        snapshots.append(progress.snapshot())
+        for task in tasks[4:]:
+            event(task, "running")
+            clock.advance(1)
+            function(task)
+
+    monkeypatch.setattr(execution, "run_tasks", schedule)
+    adapter = TaskAdapter(str, lambda task: False, lambda task: task, lambda task, result: None)
+    execute_tasks(range(16), adapter, concurrency=12, progress=progress)
+    assert snapshots[0]["active"] == 8
+    assert snapshots[0]["successful_samples"] == 4
+    assert snapshots[0]["unknown_cost_tasks"] == 0
+    assert snapshots[0]["estimated_remaining_seconds"] > 0
+    assert progress.thread is None  # A supplied monitor's lifetime remains caller-owned.
+
+
 def test_journal_reads_id_or_legacy_task_and_handles_partial_or_truncated_files(tmp_path):
     path = tmp_path / "events.jsonl"
     first = json.dumps(dict(id="a", state="running", time=1))

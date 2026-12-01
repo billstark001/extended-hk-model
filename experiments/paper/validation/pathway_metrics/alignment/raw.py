@@ -297,7 +297,8 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, concurre
     started = time.monotonic()
     outcomes: dict[PathProvenance, PathStatus] = {}
     cache_counts = CacheCounts()
-    terminal_progress = Progress(len(selected_paths), stream=sys.stderr)
+    terminal_progress = Progress(len(selected_paths), identifiers=[path.key.label for path in selected_paths],
+                                 concurrency=concurrency, min_interval=1, stream=sys.stderr)
     failure = None
 
     def jobs():
@@ -324,7 +325,7 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, concurre
         cache_counts = CacheCounts(cache_counts.hits + result.cache_hits, cache_counts.misses + result.cache_misses)
         progress("running", job.id)
 
-    with session_lock(output / "runtime"), interruptible(), DocumentWriter(output / "analysis.sqlite") as writer:
+    with session_lock(output / "runtime"), interruptible(), DocumentWriter(output / "analysis.sqlite") as writer, terminal_progress:
         freeze_manifest(output / "configuration.json", configuration)
         progress("running")
         try:

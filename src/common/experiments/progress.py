@@ -168,6 +168,12 @@ class Progress:
         self.stop_event = threading.Event()
         self.thread = None
 
+    def bind_concurrency(self, concurrency):
+        """Use the scheduler's actual capacity, including for a caller-owned sink."""
+        validate_concurrency(concurrency)
+        with self.lock:
+            self.concurrency = concurrency
+
     def __enter__(self):
         if self.thread is not None:
             raise RuntimeError("progress heartbeat is already active")

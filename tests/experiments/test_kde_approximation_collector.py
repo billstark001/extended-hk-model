@@ -268,20 +268,32 @@ def test_representative_setting_coverage_is_scoped_to_each_profile(evidence):
     assert selected.groupby("profile")["influence"].nunique().to_dict() == {"staged": 9, "staged_timing": 9}
 
 
-def test_process_dispatch_groups_all_paths_of_each_initial_state(tmp_path, evidence, monkeypatch):
+@pytest.mark.parametrize("concurrency", [2, 12])
+def test_process_dispatch_groups_all_paths_of_each_initial_state(tmp_path, evidence, monkeypatch, concurrency):
     preparation, baseline, _ = evidence
     jobs = []
+    monitors = []
+    original = collector.Progress
 
-    def execute(function, tasks, concurrency, *, executor, on_result,event):
-        assert concurrency == 2 and executor == "process"
+    class Monitor(original):
+        def __enter__(self):
+            monitors.append(self)
+            return super().__enter__()
+
+    def execute(function, tasks, capacity, *, executor, on_result,event):
+        assert capacity == monitors[0].concurrency == concurrency and executor == "process"
+        assert monitors[0].thread.is_alive()
         for job in tasks:
             jobs.append(job)
+            event(job, "running")
             on_result(job, function(job))
 
+    monkeypatch.setattr(collector, "Progress", Monitor)
     monkeypatch.setattr(collector, "run_tasks", execute)
-    result = collector.collect(preparation, baseline, tmp_path / "experiment", concurrency=2, benchmark_states=2, repeats=1)
+    result = collector.collect(preparation, baseline, tmp_path / "experiment", concurrency=concurrency, benchmark_states=2, repeats=1)
     assert result.status == "complete" and len(jobs) == 4
     assert all(len(job.entries) == 1 for job in jobs)
+    assert len(monitors) == 1 and monitors[0].thread is None
 
 
 def test_interrupt_commits_finished_paths_and_resumes_only_remaining_work(tmp_path, evidence, monkeypatch):
