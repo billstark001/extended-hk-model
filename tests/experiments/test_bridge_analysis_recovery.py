@@ -74,7 +74,7 @@ class AnalysisRecoveryTests(unittest.TestCase):
 
     def test_legacy_source_requires_the_published_producer_and_unchanged_numerical_dependencies(self):
         study, source = self.failed_source()
-        producer_key = "experiments/paper/bridge_dynamics/analysis.py"
+        producer_key = "experiments/paper/reposting/natural_evolution/analysis.py"
         def legacy(value):
             value.pop("raw_statistics_version")
             value["source_sha256"][producer_key] = next(iter(analysis.LEGACY_RAW_PRODUCERS))
@@ -95,6 +95,25 @@ class AnalysisRecoveryTests(unittest.TestCase):
         self.edit_binding(source, lambda value: value.update(raw_statistics_version=999))
         with self.assertRaisesRegex(ValueError, "incompatible raw-statistics contract"):
             self.recover(study, source, self.root / "version")
+
+    def test_published_figure4_source_keys_remain_readable_without_relabelling(self):
+        study, source = self.failed_source()
+
+        def published(value):
+            value.pop("raw_statistics_version")
+            sources = value["source_sha256"]
+            sources.pop("experiments/paper/reposting/natural_evolution/analysis.py")
+            sources["experiments/paper/bridge_dynamics/analysis.py"] = next(iter(analysis.LEGACY_RAW_PRODUCERS))
+            sources.pop("experiments/paper/reposting/natural_evolution/study.py")
+            sources[analysis.PUBLISHED_COLLECTION_SOURCE] = analysis.PUBLISHED_COLLECTION_SHA256
+
+        self.edit_binding(source, published)
+        before = sha(source / "analysis_manifest.json")
+        receipt = self.recover(study, source, self.root / "published-recovered")
+        self.assertEqual(sha(source / "analysis_manifest.json"), before)
+        provenance = receipt["reused_statistics"]
+        self.assertTrue(provenance["legacy_producer"])
+        self.assertEqual(provenance["published_collection_source"]["sha256"], analysis.PUBLISHED_COLLECTION_SHA256)
 
     def test_missing_duplicate_extra_and_wrong_identity_rows_are_rejected(self):
         for mutation in ("missing", "duplicate", "unknown", "identity"):

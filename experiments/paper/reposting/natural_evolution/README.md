@@ -24,6 +24,10 @@ observed through at most native step 512. A smoke is integration evidence,
 not the completed formal experiment. Equal repeat IDs do not certify paired
 initial conditions or random streams.
 
+## Historical outputs after module relocation
+
+The already published per-run statistics and analysis bundle remain available for authenticated offline reading and plotting. Frozen source-map keys retain their original `experiments/paper/bridge_dynamics/...` names and hashes; supported readers authenticate that bounded producer contract without relabeling it. Changing the current collector source means an old collection cannot automatically resume under this checkout. For fresh collection, prepare a new study and executable/source binding against the actual mounted raw root. A new estimator analysis uses a separate output; no frozen source manifest is rewritten.
+
 ## Existing data2 collection on this machine
 
 `E:/ResearchData/ehk/original/20261129/bridge-six-point-v3` is prepared with the
@@ -73,25 +77,24 @@ explicit flags, the incomplete source design is rejected.
 
 ## Preparing a new study
 
-Run from the model checkout with its installed environment and local Go.
-Defaults select the existing revision-6 primary database, data2 and raw data root.
-Source batches and database files are configurable independently:
+Run from the model checkout with its installed environment and local Go. Choose the actual archive root, primary database and completed analysis explicitly; these paths/identity are required. Only the batch label defaults to data2. Source location and database identity are independent:
 
 | Option | Meaning and default |
 |---|---|
 | `--dataset` | Batch label and task-ID prefix; default `data2` |
-| `--data-root` | Archive parent; runs at `<root>/<dataset>/run` |
+| `--data-root` | Explicit archive parent; runs at `<root>/<dataset>/run`; choose this or `--run-root` |
 | `--run-root` | Alternative directory directly containing saved runs; mutually exclusive with `--data-root` |
-| `--primary-database` / `--analysis-id` | SQLite file and adopted completed analysis to authenticate |
+| `--primary-database` / `--analysis-id` | Required SQLite file and completed-analysis identity to authenticate |
 | `--source-origin` | Exact primary-record origin; default `original-<dataset>` |
 | `--primary-namespace` | Document namespace; default `ehk-paper-statistics-v3` |
 
-For example, select another archive batch with the same conventions:
+For example, set `$ArchiveRoot`, `$PrimaryDatabase` and `$PrimaryAnalysisId` to the actual mounted source and matching completed analysis, then select another batch. The historical F drive is not assumed to be the current archive:
 
 ```powershell
 & $BridgePython -m experiments.paper.reposting.natural_evolution prepare `
   --profile six_point --study 'E:/ResearchData/ehk/bridge-data3-new' `
-  --dataset data3 --data-root 'F:/pathway-index-scan'
+  --dataset data3 --data-root $ArchiveRoot `
+  --primary-database $PrimaryDatabase --analysis-id $PrimaryAnalysisId
 ```
 
 For a differently located archive and matching primary database:
@@ -122,10 +125,14 @@ scientific options and creates no native measurement tasks until `collect`.
 ```powershell
 Set-Location 'D:/Research/extended-hk-model'
 $BridgePython = 'D:/Research/extended-hk-model/.venv/Scripts/python.exe'
-$BridgeStudy = 'E:/ResearchData/ehk/original/20261129/bridge-six-point-new'
+$BridgeStudy = '<new-study-directory>'
+$ArchiveRoot = '<actual-mounted-archive-parent>'
+$PrimaryDatabase = '<actual-stats-v3.sqlite>'
+$PrimaryAnalysisId = '<completed-analysis-id>'
 
 & $BridgePython -m experiments.paper.reposting.natural_evolution prepare `
-  --profile six_point --study $BridgeStudy
+  --profile six_point --study $BridgeStudy --dataset data2 `
+  --data-root $ArchiveRoot --primary-database $PrimaryDatabase --analysis-id $PrimaryAnalysisId
 if ($LASTEXITCODE -ne 0) { throw 'Bridge preparation failed; inspect preparation.json' }
 
 # Only this command starts bridge measurement of the saved records.
@@ -283,8 +290,4 @@ Run the focused checks without research-volume access:
 Generated studies, executables, native SQLite payloads and figures stay outside
 Git. Source, fixed designs, tests and documentation are versioned.
 
-The [revised complete Figure 4 entry point](../mechanism_cases/README.md) combines
-these authenticated tables with the original-paper statistics for a–c. Its
-main d–f panels pool the two policies and show median lines with Q1–Q3 bars;
-its separate 2×3 supplement retains OpinionM9 above StructureM9. These are
-alternative displays of the existing per-run summaries, with no reacquisition.
+The [revised complete Figure 4 entry point](FIGURE4.md) combines these authenticated tables with the original-paper statistics for a–c. Its main d–f panels pool the two policies and show median lines with Q1–Q3 bars; its separate 2×3 supplement retains OpinionM9 above StructureM9. These are alternative displays of the existing per-run summaries, with no reacquisition.

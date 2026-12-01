@@ -174,11 +174,12 @@ class DesignTests(unittest.TestCase):
         from experiments.paper.reposting.natural_evolution import __main__ as cli
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            common = ['prepare', '--study', str(root / 'study'), '--profile', 'smoke']
+            common = ['prepare', '--study', str(root / 'study'), '--profile', 'smoke',
+                      '--primary-database', str(root / 'primary.sqlite'), '--analysis-id', 'analysis']
             result = dict(study_id='mock', tasks=[{}])
             with patch('common.runtime.environment.runtime_environment', return_value={}), \
                  patch.object(study, 'prepare', return_value=result) as prepare, patch('sys.stdout', new_callable=io.StringIO):
-                self.assertEqual(cli.main(common), 0)
+                self.assertEqual(cli.main(common + ['--data-root', str(root / 'archive-parent')]), 0)
                 self.assertEqual(prepare.call_args.kwargs['dataset'], 'data2')
                 self.assertIsNone(prepare.call_args.kwargs['run_root'])
                 self.assertIsNone(prepare.call_args.kwargs['source_origin'])

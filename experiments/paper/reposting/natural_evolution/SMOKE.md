@@ -1,5 +1,7 @@
 # Bounded validation on saved data
 
+This is retained historical evidence. Current ownership and executable commands are in [README](README.md); existing published tables can be plotted offline. Recorded source paths, hashes and smoke output names below remain original producer identities. They do not authorize collector resume after this source relocation or corrected dynamics from an old checkpoint.
+
 2026-11-29. No new simulation was generated. During the initial implementation
 validation, full acquisition of the 576-slot study was not launched; its
 final-configuration smoke measured one record. Later user-run collection and

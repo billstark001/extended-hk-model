@@ -41,9 +41,13 @@ TABLES = ("run_metrics", "run_windows", "survival_curves", "box_summaries", "opi
 # changes. Reporting, storage resource fixes and aggregate boxes do not change it.
 RAW_STATISTICS_VERSION = 1
 LEGACY_RAW_PRODUCERS = {"46b98fe65acaa14a7070403e8240f800c813b574bfdb4e93ec3fd99b9b42396f"}
+# Frozen Figure 4 records retain their original source-map keys and hashes.
+# This is a read-only data contract, not an import or executable compatibility route.
+PUBLISHED_COLLECTION_SOURCE = "experiments/paper/bridge_dynamics/study.py"
+PUBLISHED_COLLECTION_SHA256 = "1bb3192756f38d5078ad9bad8c136d825a8ba4e3b9c2db1a80d453639cefb9c1"
 RAW_DEPENDENCIES = ("src/common/survival.py", "src/ehk/bridges/episodes.py",
                     "src/ehk/bridges/statistics.py", "src/ehk/bridges/types.py",
-                    "src/ehk/micro/bridge_collection.py", "experiments/paper/bridge_dynamics/study.py")
+                    "src/ehk/micro/bridge_collection.py", "experiments/paper/reposting/natural_evolution/study.py")
 METRIC_DIMENSIONS = ("channel", "scope", "window_kind", "horizon", "tau", "weighting", "entry_class", "metric")
 
 
@@ -65,7 +69,7 @@ def _analysis_sources() -> dict[str, str]:
     modules = (common.io.json, common.io.paths, common.statistics, common.storage.tables,
                common.survival, common.experiments.progress, ehk.bridges.episodes, ehk.bridges.statistics,
                ehk.bridges.store, ehk.bridges.types, ehk.micro.bridge_collection, study)
-    root = Path(__file__).resolve().parents[3]
+    root = Path(__file__).resolve().parents[4]
     files = [Path(__file__).resolve()]
     for module in modules:
         filename = module.__file__
@@ -465,7 +469,11 @@ def _validate_reuse(source, binding, states, channels, horizons, taus, scopes):
               "preliminary", "allow_unavailable")
     if any(fingerprint(original.get(field)) != fingerprint(binding.get(field)) for field in fields):
         raise ValueError("reused statistics differ from the freshly authenticated study/window snapshot")
-    producer = original.get("source_sha256", {}).get("experiments/paper/bridge_dynamics/analysis.py")
+    old_sources, new_sources = original.get("source_sha256", {}), binding["source_sha256"]
+    published_layout = "experiments/paper/bridge_dynamics/analysis.py" in old_sources
+    producer_key = ("experiments/paper/bridge_dynamics/analysis.py" if published_layout
+                    else "experiments/paper/reposting/natural_evolution/analysis.py")
+    producer = old_sources.get(producer_key)
     version = original.get("raw_statistics_version")
     if version is None:
         if producer not in LEGACY_RAW_PRODUCERS:
@@ -474,9 +482,16 @@ def _validate_reuse(source, binding, states, channels, horizons, taus, scopes):
         raise ValueError("reused statistics use an incompatible raw-statistics contract")
     if not isinstance(producer, str) or len(producer) != 64 or any(character not in "0123456789abcdef" for character in producer):
         raise ValueError("reused statistics have no inspectable producer identity")
-    old_sources, new_sources = original.get("source_sha256", {}), binding["source_sha256"]
+    dependencies = RAW_DEPENDENCIES
+    if published_layout:
+        if (producer not in LEGACY_RAW_PRODUCERS
+                or old_sources.get(PUBLISHED_COLLECTION_SOURCE) != PUBLISHED_COLLECTION_SHA256):
+            raise ValueError("unrecognized published Figure 4 source contract")
+        # Native collection facts are authenticated above. Its former study
+        # orchestrator is pinned, while every numerical dependency must still match.
+        dependencies = tuple(name for name in dependencies if name != "experiments/paper/reposting/natural_evolution/study.py")
     if any(not isinstance(old_sources.get(name), str) or old_sources[name] != new_sources.get(name)
-           for name in RAW_DEPENDENCIES):
+           for name in dependencies):
         raise ValueError("reused numerical generator dependencies differ from the current raw-statistics contract")
     receipt_path = source / "analysis_receipt.json"
     receipt_status = "absent_unpublished_local"
@@ -512,7 +527,9 @@ def _validate_reuse(source, binding, states, channels, horizons, taus, scopes):
                       validation="fresh study/snapshot and numerical dependencies; complete unique per-run metric grid; auxiliary schemas/task IDs; quiescent source hashes before/after backup",
                       other_changed_sources=sorted(name for name in old_sources.keys() | new_sources.keys()
                                                    if name not in RAW_DEPENDENCIES and old_sources.get(name) != new_sources.get(name)),
-                      numerical_dependencies={name: old_sources[name] for name in RAW_DEPENDENCIES})
+                      numerical_dependencies={name: old_sources[name] for name in dependencies},
+                      published_collection_source=(dict(path=PUBLISHED_COLLECTION_SOURCE,
+                          sha256=PUBLISHED_COLLECTION_SHA256) if published_layout else None))
     return provenance, group_keys
 
 

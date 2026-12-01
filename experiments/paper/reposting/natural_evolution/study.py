@@ -21,7 +21,8 @@ from common.storage.documents import DocumentStore
 from ehk.micro.bridge_collection import (
     assert_collection_idle, collection_client, collect_saved_run, native_options, probe_binding,
 )
-from experiments.paper.reposting.natural_evolution.design import DEFAULT_DATASET, DEFAULT_DATA_ROOT, PRIMARY_NAMESPACE, DESIGNS, authenticate_task, code_identity, coordinates, load_manifest, observed_source, protocol, source_selection
+from experiments.paper.reposting.natural_evolution.design import (DEFAULT_DATASET, PRIMARY_NAMESPACE, DESIGNS, authenticate_task,
+                     code_identity, coordinates, load_manifest, observed_source, protocol, source_selection)
 from experiments.paper.reposting.natural_evolution.types import StudyManifest, StudyTask
 
 
@@ -46,11 +47,12 @@ def _owned_directory(study: Path, component: str) -> Path:
     return path
 
 
-def prepare(study: Path, *, data_root: Path = DEFAULT_DATA_ROOT, primary_database: Path, analysis_id: str,
+def prepare(study: Path, *, data_root: Path | None = None, primary_database: Path, analysis_id: str,
             micro_root: Path, binary: Path | None = None, profile: str = 'six_point',
             stop_at_contact: bool = False, dataset: str = DEFAULT_DATASET, run_root: Path | None = None,
             source_origin: str | None = None, primary_namespace: str = PRIMARY_NAMESPACE) -> StudyManifest:
-    study, data_root = study.resolve(), data_root.resolve()
+    study = study.resolve()
+    data_root = data_root.resolve() if data_root is not None else None
     selection = source_selection(data_root, primary_database, analysis_id, dataset=dataset, run_root=run_root,
                                  source_origin=source_origin, primary_namespace=primary_namespace)
     selected_root = Path(selection['run_root'])

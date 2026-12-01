@@ -22,10 +22,7 @@ POST_RATES = (0., .1, .25, .5)
 POLICIES = (('OpinionM9', 'op0'), ('StructureM9', 'st'))
 PRIMARY_NAMESPACE = 'ehk-paper-statistics-v3'
 DEFAULT_DATASET = 'data2'
-DEFAULT_DATA_ROOT = Path('F:/pathway-index-scan')
-DEFAULT_PRIMARY = Path('E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite')
-DEFAULT_ANALYSIS_ID = 'e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e'
-MODEL_ROOT = Path(__file__).resolve().parents[3]
+MODEL_ROOT = Path(__file__).resolve().parents[4]
 
 
 @dataclass(frozen=True)
@@ -51,11 +48,13 @@ def _reference_label(value: str, label: str) -> str:
     return value.strip()
 
 
-def source_selection(data_root: Path, primary_database: Path, analysis_id: str, *,
+def source_selection(data_root: Path | None, primary_database: Path, analysis_id: str, *,
                      dataset: str = DEFAULT_DATASET, run_root: Path | None = None,
                      source_origin: str | None = None, primary_namespace: str = PRIMARY_NAMESPACE) -> SourceSelection:
     """Resolve source layout and database keys independently of the fixed design."""
     dataset = _component(dataset, 'dataset')
+    if run_root is None and data_root is None:
+        raise ValueError('select an explicit archive data_root or run_root')
     root = run_root if run_root is not None else data_root / dataset / 'run'
     return dict(dataset=dataset, run_root=str(root.resolve()), primary_database=str(primary_database.resolve()),
                 analysis_id=_reference_label(analysis_id, 'analysis_id'),

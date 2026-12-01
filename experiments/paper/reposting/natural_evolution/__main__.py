@@ -10,9 +10,7 @@ from pathlib import Path
 
 
 def main(argv=None) -> int:
-    from common.runtime.environment import runtime_environment
-    os.environ.update(runtime_environment())
-    from experiments.paper.reposting.natural_evolution.design import DEFAULT_ANALYSIS_ID, DEFAULT_DATASET, DEFAULT_DATA_ROOT, DEFAULT_PRIMARY, PRIMARY_NAMESPACE, DESIGNS
+    from experiments.paper.reposting.natural_evolution.design import DEFAULT_DATASET, PRIMARY_NAMESPACE, DESIGNS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -20,16 +18,16 @@ def main(argv=None) -> int:
     prepare_parser.add_argument('--study', type=Path, required=True)
     prepare_parser.add_argument('--profile', choices=DESIGNS.names, default='six_point')
     prepare_parser.add_argument('--dataset', default=DEFAULT_DATASET, help='Source batch label; default: data2')
-    source_paths = prepare_parser.add_mutually_exclusive_group()
-    source_paths.add_argument('--data-root', type=Path, default=DEFAULT_DATA_ROOT,
+    source_paths = prepare_parser.add_mutually_exclusive_group(required=True)
+    source_paths.add_argument('--data-root', type=Path,
                               help='Archive parent; runs are under <data-root>/<dataset>/run')
     source_paths.add_argument('--run-root', type=Path, help='Directory directly containing saved runs')
-    prepare_parser.add_argument('--primary-database', type=Path, default=DEFAULT_PRIMARY)
-    prepare_parser.add_argument('--analysis-id', default=DEFAULT_ANALYSIS_ID)
+    prepare_parser.add_argument('--primary-database', type=Path, required=True)
+    prepare_parser.add_argument('--analysis-id', required=True)
     prepare_parser.add_argument('--source-origin', help='Exact primary-record origin; default: original-<dataset>')
     prepare_parser.add_argument('--primary-namespace', default=PRIMARY_NAMESPACE,
                                 help='Primary document namespace; completed pathway protocol is still required')
-    prepare_parser.add_argument('--micro-root', type=Path, default=Path(__file__).resolve().parents[4] / 'social-media-models')
+    prepare_parser.add_argument('--micro-root', type=Path, default=Path(__file__).resolve().parents[5] / 'social-media-models')
     prepare_parser.add_argument('--probe', type=Path)
     prepare_parser.add_argument('--stop-at-contact', action='store_true', help='Separate sensitivity protocol; default is marker only')
     collect_parser = commands.add_parser('collect', help='Explicitly measure saved records')
@@ -80,4 +78,12 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
+    from common.runtime.environment import runtime_environment
+
+    # Resource limits belong to this command's process, never a caller of main().
+    # Rewriting unchanged empty values through os.environ removes them from the
+    # native environment on Windows (including Git's declared config values).
+    for key, value in runtime_environment().items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
     raise SystemExit(main())
