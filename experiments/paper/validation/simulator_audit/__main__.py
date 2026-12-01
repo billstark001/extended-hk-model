@@ -1,159 +1,179 @@
-"""Run old/corrected dynamics and bounded native ID-permutation checks."""
+"""Three native simulator versions, shared fixtures and original per-run timings."""
 from __future__ import annotations
 
 import argparse
-from dataclasses import fields, is_dataclass
-import json
+from dataclasses import asdict
+from itertools import combinations
+import platform
 from pathlib import Path
-import subprocess
-
-import numpy as np
+import time
 
 from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import TaskJournal, session_lock
 from common.experiments.plans import freeze_manifest
 from common.io.json import atomic_json, fingerprint, read_json, sha
-from common.runtime.environment import runtime_environment
-from common.runtime.go import source_manifest
-from common.storage.tables import write_tables
-from ehk.domain import ArmObservation, parse_dataclass
-from ehk.micro import paired
-from ehk.micro.observables import get_triads_stats
-from experiments.paper.comparison_protocol import observation_steps
-from experiments.paper.validation.simulator_audit.design import POINTS, tasks
+from common.io.atomic import atomic_path
+from common.storage.tables import RowTables
+from experiments.paper.validation.simulator_audit import analysis, design, runtime
 
 
-def normalize(value):
-    if is_dataclass(value):
-        return {item.name: normalize(getattr(value, item.name)) for item in fields(value) if not item.name.startswith('_')}
-    if isinstance(value, bytes):
-        return {'bytes': value.hex()}
-    if isinstance(value, dict):
-        return {repr(key): normalize(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [normalize(item) for item in value]
-    return value
-
-
-def initial_identity(snapshot):
-    state = snapshot.data
-    if not state.RNGStates:
-        raise ValueError('initial snapshot lacks the actual RNG stream states')
-    return fingerprint(normalize(dict(step=state.CurStep, graph=state.Graph, opinions=state.Opinions,
-        posts=state.Posts, counters=state.AgentNumbers, sums=state.AgentOpinionSums, rng=state.RNGStates)))
-
-
-def permutation_audit(source, output, *, corrected):
-    source, output = Path(source).resolve(), Path(output).resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    native = Path(__file__).parent / 'native'
-    inputs = dict(source=str(source), source_sha256=fingerprint(source_manifest(source)),
-                  test_sha256=sha(native / 'permutation_test.go'), corrected=corrected)
-    freeze_manifest(output / 'inputs.json', inputs)
-    modfile = output / 'go.mod'
-    modfile.write_text((native / 'go.mod').read_text() + '\nreplace smp => ' + json.dumps(str(source)) + '\n')
-    env = runtime_environment()
-    env['EHK_RANKED_AUDIT_OUTPUT'] = str(output)
-    subprocess.run(['go', 'mod', 'tidy', '-modfile', str(modfile)], cwd=native, env=env, check=True, capture_output=True)
-    result = subprocess.run(['go', 'test', '-modfile', str(modfile), '-count=1', '-json', '-run', '^TestIDPermutationUniformity$', '.'],
-                            cwd=native, env=env, text=True, capture_output=True)
-    (output / 'go-test.jsonl').write_text(result.stdout, encoding='utf-8')
-    (output / 'go-test.stderr').write_text(result.stderr, encoding='utf-8')
-    if corrected and result.returncode:
-        raise RuntimeError('corrected ID-permutation audit failed; inspect ' + str(output))
-    evidence = output / 'id-permutation.json'
-    if not evidence.is_file() or len(read_json(evidence)) != 9:
-        raise RuntimeError('ID-permutation test did not execute all nine configurations')
-    if not corrected and (result.returncode == 0 or 'nonuniform tied selection' not in result.stdout):
-        raise RuntimeError('old build did not exhibit the prespecified tie-bias diagnostic')
-    return dict(state='passed' if corrected else 'expected_old_bias_detected', source=inputs,
-                result_sha256=sha(evidence), test_log_sha256=sha(output / 'go-test.jsonl'))
-
-
-def run(output, old_binary, corrected_binary, old_source, corrected_source, *, workers=4, replicates=1, horizon=512):
+def run(output, sources, *, workers=1, replicates=8, max_steps=20000, points=design.POINTS,
+        reposts=design.REPOSTS, node_count=500, expected_degree=15, scope='full'):
+    if type(workers) is not int or workers < 1:
+        raise ValueError('positive integer workers required')
+    if set(sources) != set(design.BUILDS):
+        raise ValueError('exactly march, pre_fix and current sources required')
     output = Path(output).resolve()
-    binaries = {'old': Path(old_binary).resolve(), 'corrected': Path(corrected_binary).resolve()}
-    selected = tasks(replicates=replicates, horizon=horizon)
-    jobs = [(task, build) for task in selected for build in binaries]
-    manifest = dict(schema=1, scope='bounded workflow verification' if replicates == 1 else 'build comparison',
-        points=POINTS, horizon=horizon, replicates=replicates, tasks=selected,
-        binaries={name: dict(path=str(path), sha256=sha(path), build_info=subprocess.check_output(['go','version','-m',str(path)], text=True))
-                  for name, path in binaries.items()})
-    with session_lock(output / 'runtime'):
-        freeze_manifest(output / 'study.json', manifest)
-        journal = TaskJournal(output / 'runtime')
+    selected = design.tasks(replicates=replicates, max_steps=max_steps, points=points, reposts=reposts)
+    fixtures = {r: design.fixture(r, node_count=node_count, expected_degree=expected_degree) for r in range(replicates)}
+    with session_lock(output/'runtime'):
+        bindings = {name: runtime.build(source, output/'runtime'/name, march=name=='march')
+                    for name, source in sources.items()}
+        for repeat, fixture in fixtures.items():
+            freeze_manifest(output/'fixtures'/f'r{repeat:02}.json', fixture)
+        measurement = dict(analysis.measurement_binding(),native_pathway_binary_sha256=bindings['current']['binary_sha256'])
+        manifest = dict(schema=2, scope=scope, tasks=[asdict(t) for t in selected],
+            builds=bindings, measurement=measurement,
+            study_sources={p.name: sha(p) for p in sorted(Path(__file__).parent.glob('*.py'))},
+            fixtures={str(r): fingerprint(f) for r, f in fixtures.items()},
+            recording='every-update float64 opinions and exact successful rewiring ledger',
+            parameters=dict(nodes=node_count, expected_initial_outdegree=expected_degree, epsilon=.45,
+                recsys_count=10, noise_std=.1, mix_rate=.1, use_cache=True),
+            stopping=dict(max_steps=max_steps, stable_rounds=61, max_opinion_change_less_than=1e-7, rewires_less_than=1),
+            timing=dict(workers=workers, native_gomaxprocs=1, mode='serial_execution' if workers==1 else 'concurrent_campaign_execution',
+                        platform=platform.platform(), machine=platform.machine(), processor=platform.processor(),
+                        interpretation='run timings; no prespecified scientific equivalence or speedup threshold'))
+        freeze_manifest(output/'study.json', manifest)
+        journal = TaskJournal(output/'runtime')
+        jobs = [(task, name) for task in selected for name in design.BUILDS]
 
-        def path(job):
-            task, build = job
-            return output / 'observations' / task.id / (build + '.json')
+        def directory(job):
+            return output/'runs'/job[0].id/job[1]
+
+        def identity(job):
+            task, name = job
+            request = task.request(fixtures[task.replicate])
+            return dict(request=request, binary_sha256=bindings[name]['binary_sha256'], measurement=measurement)
 
         def cached(job):
-            if not path(job).is_file():
+            folder = directory(job)
+            receipt = folder/'receipt.json'
+            if not receipt.is_file():
                 return False
-            observed = parse_dataclass(ArmObservation, read_json(path(job)))
-            return paired.complete_raw(output, observed)
+            saved = read_json(receipt)
+            if saved['binding_sha256'] != fingerprint(identity(job)):
+                raise ValueError('run binding changed; use a new study directory')
+            return all((folder/name).is_file() and sha(folder/name)==digest for name,digest in saved['files'].items())
 
         def execute(job):
-            task, build = job
-            return paired.observe(binaries[build], output, task, 'full', build, observation_steps(horizon), checkpoints=(0,horizon))
+            task, name = job
+            folder = directory(job)
+            folder.mkdir(parents=True, exist_ok=True)
+            bound = identity(job)
+            freeze_manifest(folder/'request.json', bound['request'])
+            wall = runtime.execute(bindings[name]['binary'], bound['request'], folder/'history.jsonl.gz')
+            started = time.perf_counter()
+            measured = analysis.measure(folder/'history.jsonl.gz', bound['request'], bindings['current']['binary'])
+            measured['summary'].update(wall_seconds=wall, measurement_seconds=time.perf_counter()-started,
+                wall_seconds_per_step=wall/measured['summary']['stop_step'])
+            atomic_json(folder/'measurements.json', measured)
+            return dict(binding_sha256=fingerprint(bound),
+                        files={f:sha(folder/f) for f in ('request.json','history.jsonl.gz','measurements.json')})
 
         def persist(job, result):
-            atomic_json(path(job), result)
+            atomic_json(directory(job)/'receipt.json', result)
 
-        adapter = TaskAdapter(lambda job: job[0].id + '/' + job[1], cached, execute, persist)
+        adapter = TaskAdapter(lambda job: job[0].id+'/'+job[1], cached, execute, persist)
         execute_tasks(jobs, adapter, workers=workers, journal=journal, raise_failures=True)
-        finished = journal.finish([task.id+'/'+build for task,build in jobs])
+        finished = journal.finish([task.id+'/'+name for task,name in jobs])
         if finished.completed != len(jobs):
-            raise RuntimeError('build comparison incomplete')
-        rows, degrees, differences = [], [], []
+            raise RuntimeError('three-version audit incomplete')
+        rows, trajectories, degrees, differences, divergences = [], [], [], [], []
+        metrics = ('ip','is_index','ih','iw','active_step','opinion_peak_count','opinion_variance',
+                   'rewires','triads','outdegree_mean','outdegree_std','indegree_std','separation','excess_concordance')
         for task in selected:
-            pair = {}
-            for build in binaries:
-                observed = parse_dataclass(ArmObservation, read_json(path((task,build))))
-                initial = paired.physical_checkpoint(paired.checkpoint_path(output, task, 'full', build, 0))
-                terminal = paired.physical_checkpoint(paired.checkpoint_path(output, task, 'full', build, horizon))
-                matrix = np.zeros((500,500), dtype=np.int64)
-                for actor, followees in terminal.data.Graph.adjacency.items():
-                    for followee in followees:
-                        matrix[actor, followee] = 1
-                outdegree, indegree = matrix.sum(axis=1), matrix.sum(axis=0)
-                point = observed.endpoints[-1]
-                row = dict(task=task.id, build=build, alpha=task.metadata.HKParams.Influence,
-                    q=task.metadata.HKParams.RewiringRate, p=task.metadata.HKParams.RepostRate,
-                    policy=task.metadata.RecsysFactoryType, replicate=task.replicate, initial_sha256=initial_identity(initial),
-                    separation=point.pathway.separation, excess_concordance=point.pathway.excess_concordance,
-                    triads=int(get_triads_stats(matrix)[0]), outdegree_mean=float(outdegree.mean()),
-                    outdegree_std=float(outdegree.std()), indegree_std=float(indegree.std()))
+            group = {}
+            for name in design.BUILDS:
+                measured = read_json(directory((task,name))/'measurements.json')
+                common = dict(task=task.id, build=name, alpha=task.alpha, q=task.q, p=task.p,
+                              setting=task.setting, replicate=task.replicate)
+                row = dict(common, **measured['summary'])
                 rows.append(row)
-                pair[build] = row
-                degrees.extend(dict(task=task.id, build=build, node=i, indegree=int(indegree[i]), outdegree=int(outdegree[i])) for i in range(500))
-            if pair['old']['initial_sha256'] != pair['corrected']['initial_sha256']:
-                raise ValueError('old/corrected physical initialization or RNG differs: ' + task.id)
-            for metric in ('separation','excess_concordance','triads','outdegree_mean','outdegree_std','indegree_std'):
-                differences.append(dict(task=task.id, metric=metric, old=pair['old'][metric], corrected=pair['corrected'][metric],
-                    difference=pair['corrected'][metric]-pair['old'][metric]))
-        write_tables(output / 'analysis.sqlite', {'runs': rows, 'degrees':degrees, 'paired_differences':differences})
-        test_generation = sha(Path(__file__).parent / 'native/permutation_test.go')[:16]
-        permutations = {name: permutation_audit(source, output / 'id-permutation' / test_generation / name, corrected=name=='corrected')
-                        for name, source in (('old',old_source),('corrected',corrected_source))}
-        result = dict(state='complete', scope=manifest['scope'], trajectories=len(jobs), paired_initial_states=len(selected),
-            horizon=horizon, physical_pairing='graph, opinions, posts, counters and RNG; recommender cache is not a cross-build recovery input',
-            id_permutation=permutations, analysis_sha256=sha(output / 'analysis.sqlite'),
-            analysis_source_sha256={path.name: sha(path) for path in (Path(__file__),Path(__file__).with_name('design.py'))})
-        atomic_json(output / 'verification.json', result)
+                group[name] = row
+                trajectories.extend(dict(common, **r) for r in measured['trajectories'])
+                degrees.extend(dict(common, **r) for r in measured['degrees'])
+            if len({row['initial_physical_sha256'] for row in group.values()}) != 1:
+                raise ValueError('actual physical initialization differs between simulator versions: '+task.id)
+            if group['pre_fix']['initial_rng_sha256'] != group['current']['initial_rng_sha256']:
+                raise ValueError('pre-fix/current actual RNG states differ: '+task.id)
+            for left,right in combinations(design.BUILDS,2):
+                divergences.append(dict(task=task.id,alpha=task.alpha,q=task.q,p=task.p,setting=task.setting,
+                    replicate=task.replicate,left=left,right=right,**analysis.first_divergence(
+                        directory((task,left))/'history.jsonl.gz',directory((task,right))/'history.jsonl.gz',
+                        group[left]['stop_step'],group[right]['stop_step'])))
+                for metric in metrics:
+                    a,b = group[left][metric],group[right][metric]
+                    differences.append(dict(task=task.id,alpha=task.alpha,q=task.q,p=task.p,setting=task.setting,
+                        replicate=task.replicate,left=left,right=right,metric=metric,
+                        difference=b-a if a is not None and b is not None else None))
+        tables = dict(runs=rows, trajectories=trajectories, degrees=degrees, paired_differences=differences,first_divergence=divergences,
+                      timing_by_build=analysis.timing_summary(rows), timing_by_cell=analysis.timing_summary(rows,by_cell=True),
+                      build_timing=[dict(build=name,build_seconds=binding['build_seconds']) for name,binding in bindings.items()])
+        (output/'tables').mkdir(parents=True,exist_ok=True)
+        with atomic_path(output/'analysis.sqlite') as temporary:
+            with RowTables(temporary) as db:
+                for name,values in tables.items():
+                    db.append(name,values)
+                for name in ('runs','paired_differences','first_divergence','timing_by_build','timing_by_cell','build_timing'):
+                    db.export_csv(name,output/'tables'/(name+'.csv'))
+        result = dict(state='complete', schema=2, scope=scope, trajectories=len(jobs), common_physical_groups=len(selected),
+            max_steps=max_steps, natural_stop=True, analysis_sha256=sha(output/'analysis.sqlite'),
+            physical_pairing='all versions: actual graph/opinions/posts/counters/sums; modern pair: actual RNG; March RNG separately certified',
+            timing_mode=manifest['timing']['mode'])
+        atomic_json(output/'verification.json', result)
+        (output/'README.md').write_text(
+            '# Three-version simulator audit\n\n'
+            f'{len(jobs)} trajectories complete; cap {max_steps}, or natural stop.\n\n'
+            'study.json freezes actual source/patch/binary, fixtures, protocol and machine. '
+            'March is a reconstructed historical representative, not an authenticated data3 producer.\n\n'
+            'tables/runs.csv retains original per-run wall/native/model and measurement times. '
+            'timing_by_build.csv and timing_by_cell.csv contain means, sample SD, counts and step-normalized times. '
+            'build_timing.csv is separate. Cached executions preserve original times. '
+            'Different natural stopping times make total runtime alone unsuitable as a speed benchmark.\n\n'
+            'Every completed update is retained in gzip histories. I_w uses the canonical adaptive '
+            'B4081 metric core with endpoint completion. P/E are endpoint measurements by the current '
+            'native observable; no first-passage claim is made. No effect-size or equivalence gate is imposed.\n',encoding='utf-8')
         return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('output','old-binary','corrected-binary','old-source','corrected-source'):
-        parser.add_argument('--'+name, type=Path, required=True)
-    parser.add_argument('--workers', type=int, default=4)
-    parser.add_argument('--replicates', type=int, default=1)
-    parser.add_argument('--horizon', type=int, default=512)
+    parser.add_argument('--output',type=Path)
+    for name in ('march','pre-fix','current'):
+        parser.add_argument('--'+name+'-source',type=Path)
+    parser.add_argument('--workers',type=int,default=1)
+    parser.add_argument('--replicates',type=int)
+    parser.add_argument('--max-steps',type=int,default=20000)
+    parser.add_argument('--pilot',action='store_true',help='(.05,.05), first four initialization blocks; all p/settings')
+    parser.add_argument('--smoke',action='store_true',help='one block, (.05,.05), p=.1, all settings, sixteen updates')
+    parser.add_argument('--plan-only',action='store_true')
     args = parser.parse_args(argv)
-    return run(args.output, args.old_binary, args.corrected_binary, args.old_source, args.corrected_source,
-               workers=args.workers, replicates=args.replicates, horizon=args.horizon)
+    if args.pilot and args.smoke:
+        parser.error('select pilot or smoke')
+    replicates = 1 if args.smoke else (args.replicates if args.replicates is not None else (4 if args.pilot else 8))
+    points = ((.05,.05),) if args.pilot or args.smoke else design.POINTS
+    reposts = (.1,) if args.smoke else design.REPOSTS
+    maximum = 16 if args.smoke else args.max_steps
+    selected = design.tasks(replicates=replicates,max_steps=maximum,points=points,reposts=reposts)
+    if args.plan_only:
+        from common.io.json import canonical
+        print(canonical(dict(schema=2,tasks=selected,builds=design.BUILDS,trajectories=len(selected)*3,natural_stop=True)))
+        return
+    if args.output is None or any(source is None for source in (args.march_source,args.pre_fix_source,args.current_source)):
+        parser.error('--output and all three source directories required')
+    return run(args.output,dict(march=args.march_source,pre_fix=args.pre_fix_source,current=args.current_source),
+               workers=args.workers,replicates=replicates,max_steps=maximum,points=points,reposts=reposts,
+               scope='smoke' if args.smoke else ('pilot' if args.pilot else 'full'))
 
 
 if __name__ == '__main__':

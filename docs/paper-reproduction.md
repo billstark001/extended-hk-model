@@ -66,6 +66,8 @@ The respective scientific owners are [staged switching](../experiments/paper/int
 
 The replacement recommendation-sensitivity protocol uses 14 main arms including uniform Random, plus seven local controls at the central core cell (7,056 trajectories). Each arm runs at most 20,000 updates or to natural stopping. Use the current experiment guide and a new dataset; this experiment does not read its former six/nine-arm protocols. Natural stopping requires an executable that retains the actual terminal observation and final exposure window.
 
+The independent [simulator audit](../experiments/paper/validation/simulator_audit/README.md) prepares a March/pre-fix/current comparison from authenticated common physical initial states, with individual and grouped runtime tables. Its 2,304 long trajectories are not part of recommendation sensitivity. The March reconstruction is committed on `repro/202603-58f8a49-deterministic`; the current terminal-observation repair is on Go `main` at `bc2fc2d`. Bind the actual source and binary hashes when building a new campaign.
+
 Use the [paired-data guide](paired-datasets.md) for SQLite arm commits, physical/RNG checkpoint pairing, import, portable bundles and raw-root mapping. Canonical metric alignment on those histories belongs to [validation/pathway_metrics/alignment](../experiments/paper/validation/pathway_metrics/alignment/README.md). A 16-step exported observation grid does not replace the full adaptive trajectory integral.
 
 ## Render and verify

@@ -1,11 +1,6 @@
 # Planned EHK experiment extensions
 
-Status: the reposting/content extensions below remain **planned**. The simulator
-audit now has an [implemented bounded campaign](../experiments/paper/validation/simulator_audit/README.md),
-verified on 2026-12-01; its formal 192-trajectory scope remains unexecuted.
-The other proposed coordinates below are not runnable profiles or completed
-manuscript evidence. Existing studies are listed in the
-[catalog](../experiments/paper/README.md).
+Status: the reposting/content extensions below remain **planned**. The simulator audit has a [three-version execution protocol](../experiments/paper/validation/simulator_audit/README.md). Its formal 2,304-trajectory scope remains unexecuted; short execution checks do not establish scientific equivalence or a requirement to rerun the main scan. The other proposed coordinates below are not runnable profiles or completed manuscript evidence. Existing studies are listed in the [catalog](../experiments/paper/README.md).
 
 The following proposed coordinates preserve the discussion's intended scope. They are planning inputs, not frozen executable plans. Common conditions are N=500, expected initial out-degree 15, epsilon=.45, history=0 and 10 recommendation slots.
 
@@ -16,7 +11,7 @@ The following proposed coordinates preserve the discussion's intended scope. The
 | Continuity schedule | 128-round window, 64 target placements per prescribed recipient; symmetric first/second-half continuous blocks and even/odd intermittent schedules; ordinary baseline; follow-up through 512 rounds; compare both policy backgrounds |
 | Production | At the same checkpoint, retain/switch algorithm x target p={0,.10,.25}, for 512 rounds |
 | Display | At fixed p=.10, ordinary feed; repost removal leaving gaps; equal-count random removal leaving gaps; original-post slot replacement; existing candidate-filter/backfill as a separately named policy |
-| Old/corrected build audit | (alpha,q)={(.03,.01),(.03,.03),(.03,.10)} x p={0,.50} x two M9 policies x 8 initial states x two builds: 192 trajectories, plus bounded ID-permutation checks |
+| Three-version build audit | (alpha,q)={(.005,.005),(.01,.10),(.03,.10),(.05,.05),(.10,.03),(.30,.30)} x p={0,.10,.25,.50} x St0/Op0/Op2/Op6 x 8 initial states x March/pre-fix/current: 2,304 trajectories; at most 20,000 updates or natural stopping |
 
 ## Reposting: natural evolution and receiver-exposure continuity
 
@@ -38,14 +33,10 @@ First target reference states with separation, remaining compatible candidates a
 
 ## Runtime and network-scope validation
 
-A small old/corrected-build comparison should preserve actual initialization identity and both binary/source bindings. Compare policy exposure and terminal behavior, plus degree and triad summaries, to decide whether the network-closure results need expanded reruns. No old Structure cache is a corrected-rule checkpoint.
+A three-version comparison preserves actual physical initialization identity and all binary/source bindings. March uses a minimally patched representative of the data3 era, not an authenticated recovery of the unknown original producer. Compare full trajectories, terminal behavior, degree and triad summaries before discussing the scientific implications. Record individual runtime and grouped mean runtime with actual steps and stop reasons; these operational measurements do not establish controlled simulator speedups. No old Structure cache is a corrected-rule checkpoint. No effect-size or whole-scan rerun threshold is set.
 
 The new interventions require auditable feed/mean-dose instrumentation and checkpoint pairing. Infrastructure tests and bounded transport checks verify execution, not the scientific effect. Parameter counts, final p values, schedules and formal replication size must be frozen in the owning protocol before launching these extensions.
 
-The implemented `validation.simulator_audit` smoke uses these three cells,
-one initial state per cell, both p values and policies, both builds, and 512
-fixed rounds (24 trajectories). Native six-node ID-permutation tests cover
-Opinion and cached/uncached Structure under three permutations each. Larger
-degree/triad conclusions still require the declared formal replication scope.
+The earlier 24-trajectory, 512-fixed-round two-build verification remains an external dated artifact. The replacement protocol does not read that schema. Fresh short smoke outputs are disposable and are removed after verification.
 
 The manuscript's final hypothesis paragraph remains unchanged, and historical hidden-repost means are not inserted into the main text by this migration.

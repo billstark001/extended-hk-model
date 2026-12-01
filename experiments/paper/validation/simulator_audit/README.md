@@ -1,47 +1,65 @@
-# Simulator-build and ID-permutation audit
+# Three-version simulator experiment
 
-This study compares the pre-tie-fix build with a corrected build from the same
-actual initialized physical states and RNG. Default bounded scope is three
-`(alpha,q)` points `(.03,.01),(.03,.03),(.03,.10)`, p=0/.5, both M9 algorithms,
-history 0, one initialization per point, 500 nodes and a fixed 512-step horizon:
-24 trajectories forming 12 old/corrected pairs. `--replicates 8 --horizon 20000`
-declares the larger 192-trajectory matrix; that formal matrix has not been run.
+This experiment compares three real runtime source trees over complete, paired-initial-state trajectories. It imposes no effect-size, equivalence or full-main-scan rerun gate. Schema 2 is a new experiment; old audit result reading and old command aliases are not supported.
+
+| Build | Source | Meaning |
+|---|---|---|
+| `march` | `17e1f41` on `repro/202603-58f8a49-deterministic`, based on `58f8a49` | Reconstructed March representative with explicit deterministic RNG/enumeration patch; not an authenticated data3 producer |
+| `pre_fix` | `6173370`, parent of `291c99c` | Immediately before per-query uniform exact-tie sampling |
+| `current` | Go `main` at preparation, `bc2fc2d` | Current runtime, including the natural-terminal observation patch on top of `864f6bb` |
+
+The runtime is linked, never copied into the model repository. March uses its small `cmd/repro-audit` command; the two modern versions use this experiment's native adapter linked to each actual runtime through a Go module replacement. The adapters only initialize, invoke real `SMPModel.Step`, certify state and record output. HK updates, recommendations, history selection and caches remain owned by each selected runtime. Build manifests freeze complete production Go file hashes (including any local patch files), tracked patch hash, actual Git HEAD, Go version, executable hash and build info. The prepared March and current source trees are committed; subsequent local changes are recorded and invalidate reuse in a frozen study.
+
+## Scientific design
+
+- Six `(alpha,q)` points: `(.005,.005),(.01,.10),(.03,.10),(.05,.05),(.10,.03),(.30,.30)`.
+- Repost probability `p=0,.1,.25,.5`.
+- Settings `St0,Op0,Op2,Op6`: StructureM9 history 0; OpinionM9 history 0/2/6.
+- Eight independent seed blocks: `6*4*4*8=768` conditions, three builds each, **2,304 trajectories**.
+- `N=500`, directed ER graph with expected initial outdegree 15, opinions uniform on `[-1,1]`, confidence radius `.45`, ten slots, noise `.1`, M9 uniform fraction `.1`, Structure cache enabled.
+- Cap **20,000 completed updates or natural stop**: zero successful rewires and maximum opinion change below `1e-7` for 61 successive updates. Cap-reaching runs remain valid censored outcomes, with actual reason/step.
+
+Eight deterministic fixture files are reused across all points, repost levels, settings and builds. Independent fixture and process seeds derive from the declared namespace. Certificates are exported from the actual initialized model: all nodes (including isolated nodes), edges, float64 opinions, retained posts, counters, sums and completed step zero. These physical certificates must match across all three versions. Actual RNG states must match between the modern pair; March RNG states are independently certified, with no false cross-era stream equivalence claim. No recommender cache crosses build boundaries.
+
+The March patch preserves its original score comparators and cache lifecycle. Seeded replay of formerly unspecified graph/map enumeration is a reconstruction choice, documented in that branch. It must not be described as recovering the exact data3 code, seed, trajectory or original distribution of runtime map orders. March-to-current differences include intervening implementation evolution; pre-fix-to-current also needs the recorded intervening changes considered.
+
+## Prepare and run
+
+Run from the model repository, using distinct new E-drive directories:
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS='1'
 $env:OMP_NUM_THREADS='1'
+python -m experiments.paper.validation.simulator_audit --plan-only
+
 python -m experiments.paper.validation.simulator_audit `
-  --output E:/ResearchData/ehk/validation/20261201/simulator-audit `
-  --old-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-before-6173370.exe `
-  --corrected-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe `
-  --old-source E:/ResearchData/ehk/validation/20261201/runtime/source-before-ties `
-  --corrected-source D:/Research/social-media-models --workers 4
+  --output E:/ResearchData/ehk/validation/20261201/three-version-full `
+  --march-source D:/Research/social-media-models-march-repro `
+  --pre-fix-source E:/ResearchData/ehk/validation/20261201/runtime/source-before-ties `
+  --current-source D:/Research/social-media-models --workers 1
 ```
 
-The old source is the detached `6173370cd249dd0b5be767fb7ad72e38b49617a4`
-worktree, parent of `291c99c`; the corrected checkout is `864f6bb`. Both were
-built with `go build -trimpath` into the output runtime directory. Build info,
-binary SHA256, coordinates and complete requested metadata freeze in study.json.
+Compilation is automatic and its duration is saved separately. Source/binary, study, machine/timing mode and metric identities are immutable in a given root. Repeat an identical command to authenticate and reuse completed records; cached records retain their original execution timings, never cache-lookup durations. Use a new directory when any source, scientific protocol or numerical dependency changes. Old results are neither relabeled nor migrated into this experiment.
 
-Actual initial graph, opinions, retained posts, counters and all RNG streams
-must match within each build pair. Recommender cache bytes are recorded by the
-native snapshots and are not used as cross-build recovery inputs. The audit
-keeps complete native histories and commits run summaries, per-node degree and
-paired endpoint/network differences to analysis.sqlite. Triads use the canonical
-directed-transitive-two-path calculation.
+`--pilot` selects `(.05,.05)` with the first four blocks, all p/settings: 192 trajectories. It is a separately frozen selected study; use a separate root. `--pilot --replicates 8` produces 384 trajectories at that point. `--smoke` selects one block, `(.05,.05),p=.1`, all four settings and three builds, with a cap of sixteen updates: twelve short trajectories. Smoke artifacts belong in a disposable temporary directory and are removed after checks. These options do not alter the full design. Smoke verifies execution only, not scientific effect sizes; full and pilot are explicit long-running campaigns.
 
-The experiment-owned native test constructs identical logical six-node cases
-under three ID permutations. Opinion and cached/uncached Structure each make
-16,000 two-item queries. Each ordered position must give all four tied eligible
-roles 3,700--4,300 selections, without self/followee selection or replacement.
-The same test runs against each source using an output-owned Go modfile; source
-checkouts are unchanged. Corrected tests must pass. Old tests must execute all
-nine cases and show the specific nonuniform-selection failure, which is retained
-as the negative control. Full JSON counts and test logs are saved.
+## Histories, metrics and timing
 
-Verified on 2026-12-01: 24/24 trajectories, 12/12 physical/RNG pairs; corrected
-ID-permutation cases passed and old bias was detected. A second invocation
-reused all 24 native trajectories. Tests of native ranked-tie recovery, probe
-isolation and old-cache rejection also passed; their JSON log is saved under
-the output root. This bounded campaign establishes execution and the diagnostic
-contrast, not formal population effect sizes.
+Each `runs/<condition>/<build>/history.jsonl.gz` contains an actual initial certificate, **every update's float64 opinions and successful rewiring delta**, and the actual natural/cap terminal receipt. Proposed no-op rewires are excluded and the ledger count is checked against the runtime's successful count. Any saved completed step can be reconstructed, including backward adaptive sampling queries; trajectories are never padded past natural stop.
+
+All three versions are measured by the same current `MeasurementEvaluator`, canonical adaptive tolerance `.01` / maximum interval 512, B4081 KDE and endpoint-completed signed `I_w`. Metric source and numerical dependency versions are frozen. Current native `observables.MeasurePathway` measures endpoint P/E from all versions' frozen states; it does not query a recommender. No cadence-16 approximation is presented as canonical I_w, and no P/E first-passage result is claimed by this endpoint-only output.
+
+`analysis.sqlite` includes runs, adaptive trajectories, endpoint per-node degrees, all three paired version contrasts, exact physical first-divergence diagnostics, timing by build/cell and separate compilation timings. CSV exports are under `tables/`. Main outputs include terminal Ip/Is/Ih, Iw, canonical activity time, opinion peaks/variance, successful rewires and mean rewiring step, directed transitive triads, degree dispersion and endpoint P/E. Conditions and initial-state blocks are the grouping variables, not post-treatment Iw classifications. A seed block, rather than every treatment arm, is a repeat.
+
+`first_divergence.csv` compares every actual saved update until the first opinion and graph differences are both known, or the common prefix ends. Exact float64 opinion differences and directed edge-set differences are reported separately from different stopping lengths. `compared_through` discloses early diagnostic termination. This is not a material-effect gate or an adaptive-grid estimate. The runtime APIs do not expose nonperturbing real-trajectory exact-tie counters; this experiment does **not** claim to measure their frequency or prove that all actual trajectories exercise the repaired tie path. The separate synthetic ID test establishes the diagnostic contrast only.
+
+Every run retains:
+
+- `wall_seconds`: Python-measured launch/transport/gzip completion time;
+- `native_seconds`: native initialization, stepping and output time;
+- `model_seconds`: sum of real Step call durations (including required runtime collection/event logging, excluding JSON encoding);
+- measurement time and actual update count; all three execution clocks per step.
+
+Build and cell summaries contain `n`, means, sample standard deviations, mean per-run per-step times and total-model-time / total-steps. Compilation is never included in execution means. Default `--workers 1` and native `GOMAXPROCS=1` provide serial execution; concurrent campaigns are explicitly marked. These are operational run timings, not a prespecified performance equivalence test. Natural stopping and differing dynamics can alter total work, so total duration alone is insufficient for a solver speed claim.
+
+The exact-tie ID-permutation diagnostic is separately available via `python -m experiments.paper.validation.simulator_audit.id_check --output ... --pre-fix-source ... --current-source ...`; it is not silently rerun for every trajectory and does not pretend to test the March API with modern contracts.
