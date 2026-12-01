@@ -119,6 +119,10 @@ class RecommendationProtocol(WireRecord):
     gate_evidence: str | None = None
     variants: dict[str, tuple[str, ...]] | None = None
     variant_arms: dict[str, ArmConfiguration] | None = None
+    variant_local_arms: dict[str, ArmConfiguration] | None = None
+    variant_local_setting: tuple[float, float] | None = None
+    variant_local_repost: float | None = None
+    fixed_horizon: bool | None = None
     ranked_tie_rule: str | None = None
     # Historical frozen manuscript plans recorded a combined scheduling campaign.
     campaign: CampaignProtocol | None = None

@@ -66,7 +66,8 @@ def _render_study(directory, profile, task, result):
         from experiments.paper.interventions.staged_switching.plot import analyze
         protocol = design.design_protocol(profile)
 
-    plan=freeze_plan(directory/"plan.json",Plan(schema=design.DESIGN_VERSION,study="paper_recommendation",
+    version = variants_design.DESIGN_VERSION if profile == "recommender_variants" else design.DESIGN_VERSION
+    plan=freeze_plan(directory/"plan.json",Plan(schema=version,study="paper_recommendation",
         profile=profile,protocol=protocol,tasks=(task,)))
     with StudyStore(directory) as store:
         store.put_task(task, result, plan=plan)
@@ -117,7 +118,7 @@ def test_staged_arms_replay_identical_prefix_and_keep_complete_records(
 def test_variants_and_factorial_arms_share_initial_state_and_rng(smp_binary, tmp_path, small_design):
     result = variants_study.run_task(smp_binary, tmp_path, small_design)
     arms = result.arms
-    assert set(arms) == set(variants_design.variant_arms()) and len(arms) == 9
+    assert set(arms) == set(variants_design.main_arms()) and len(arms) == 14
     initial = []
     for policy, arm in arms.items():
         assert runtime.complete_raw(tmp_path, arm)
@@ -126,12 +127,12 @@ def test_variants_and_factorial_arms_share_initial_state_and_rng(smp_binary, tmp
         initial.append(history[0])
         assert arm.endpoints[0].exposure.updates == 0
         assert sum(point.exposure.updates for point in arm.endpoints) == 320
-        if policy != design.REFERENCE:
+        if variants_design.main_arms()[policy].recommender != design.REFERENCE:
             assert arm.switch_step == 0
         parameters = json.loads((tmp_path / arm.raw_record / "metadata.json").read_text())["RecSysParams"]
         assert parameters == to_wire(small_design.metadata.RecSysParams.with_overrides(variants_design.variant_arms()[policy].parameters))
         checkpoint = runtime.checkpoint_path(tmp_path, small_design, "full", policy, 0)
-        baseline = runtime.checkpoint_path(tmp_path, small_design, "full", "OpinionRandom", 0)
+        baseline = runtime.checkpoint_path(tmp_path, small_design, "full", "Random", 0)
         assert load_snapshot(str(checkpoint)) == load_snapshot(str(baseline))
     assert all(np.array_equal(row, initial[0]) for row in initial)
     _render_study(tmp_path, "recommender_variants", small_design, result)

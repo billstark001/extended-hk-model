@@ -22,6 +22,8 @@ Completed arms commit immediately. Pending task indexes support recovery but are
 
 Branches share a prescribed physical checkpoint and full RNG state, verified where the paired runner starts the branch. They need not receive identical future random draws after diverging dynamics. Seed equality or a common repeat label alone does not certify initial-state equality. Complete-cohort requirements and paired contrasts are provided by the scientific study; missing arms remain missing.
 
+Fixed versus natural stopping is an explicit execution option owned by each study. Recommendation sensitivity uses natural stopping with a 20,000-update cap and preserves an off-cadence actual terminal observation, including the remaining exposure window. Other paired studies retain their declared fixed horizons. Task-local arms are required only at their prescribed coordinates; their absence elsewhere is planned scope, not missing data. The replacement recommendation-sensitivity and simulator-audit protocols have no old-result reader; generic historical import does not make their retired schemas accepted.
+
 ## Historical JSON import and relocation
 
 ```sh

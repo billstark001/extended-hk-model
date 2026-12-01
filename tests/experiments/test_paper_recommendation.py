@@ -1,5 +1,5 @@
 """Synthetic checks for state classification and paired recommendation analysis."""
-from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+from experiments.paper.interventions.timing import design as timing_design
 
 
 import networkx as nx
@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from dataclasses import replace
-from ehk.domain import Task, to_wire, freeze_plan
+from ehk.domain import to_wire
 from tests.experiments.recommendation_fixtures import (arm as fixture_arm, exposure, point as fixture_point,
                                                      plan as fixture_plan, stage as fixture_stage, staged)
 
@@ -26,10 +26,6 @@ from experiments.paper.interventions.staged_switching.analysis import (
 from experiments.paper.interventions.staged_switching.design import generate_tasks, select_stages
 from experiments.paper.comparison_protocol import EFFECTS
 from ehk.analysis.arms import (
-    EXPOSURE_COUNTS,
-    SLOT_MEASURES,
-    SLOT_SOURCES,
-    exposure_columns,
     summarize_arm,
 )
 from experiments.paper.sensitivity.recommender_variants import design as variants_design
@@ -119,7 +115,6 @@ def test_design_covers_core_cells_and_paired_single_factor_sensitivities():
 @pytest.mark.parametrize("study, expected_count, expected_hash", [
     ("staged", 304, "556698b6805ec4ca177dcb1f6f5a613caef9aa150bfe551c9ee10538a7e1c8d5"),
     ("staged_timing", 240, "f98a184b8f0ef72a6914c99a0a0298c60b8972e7aec1ce9c54f7a1f1976a9181"),
-    ("recommender_variants", 304, "e6ded01aad20a8c0661f6deef4ea8e0f2a70fdb5f449bfd21233aad46b4e7ded"),
 ])
 def test_extension_preserves_every_existing_task_field(study, expected_count, expected_hash):
     existing_settings = {(0.01, 0.30), (0.03, 0.10), (0.05, 0.05), (0.10, 0.03), (0.30, 0.01)}
@@ -131,6 +126,17 @@ def test_extension_preserves_every_existing_task_field(study, expected_count, ex
     assert fingerprint(to_wire(sorted(existing, key=lambda task: task.id))) == expected_hash
     seeds = [fingerprint(task.metadata.RNG) for task in tasks if task.sensitivity == "core"]
     assert len(seeds) == len(set(seeds))
+
+
+def test_variants_long_trajectory_cap_keeps_coordinate_seed_protocol():
+    tasks = variants_design.generate_tasks()
+    assert len(tasks) == 496 and all(t.metadata.MaxSimulationStep == 20000 for t in tasks)
+    for task in tasks:
+        hk = task.metadata.HKParams
+        coordinate = cfg.SETTINGS.index((hk.Influence, hk.RewiringRate)) * 3 + cfg.REPOST_RATES.index(hk.RepostRate)
+        seed = (2 << 40) + coordinate * 16 + task.replicate
+        assert task.metadata.RNG.Seed1 == f"0x{0x45484B0000000000 + seed:016x}"
+        assert task.metadata.RNG.Seed2 == f"0x{0xB9B7B4FFFFFFFFFF - seed:016x}"
 
 
 def test_contrasts_and_stage_interactions_keep_measurement_settings_separate():

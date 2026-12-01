@@ -13,7 +13,7 @@ from experiments.paper.sensitivity.recommender_variants import analysis as varia
 
 
 @pytest.mark.parametrize("owner,factory", ((staged, lambda: staged_study.make_plan("staged")),
-                                            (timing, timing_study.make_plan), (variants, variant_study.make_plan)))
+                                            (timing, timing_study.make_plan)))
 def test_historical_plan_is_read_without_upgrading_or_rebinding(tmp_path, owner, factory):
     current = factory()
     assert current.schema == 4 and current.protocol.campaign is None
@@ -28,6 +28,18 @@ def test_historical_plan_is_read_without_upgrading_or_rebinding(tmp_path, owner,
     plan, records = owner.read_study(tmp_path)
     assert plan == saved and records == {}
     assert sha(tmp_path / "plan.json") == before
+    with pytest.raises(ProtocolError, match="plan changed.*new output directory"):
+        freeze_plan(tmp_path / "plan.json", current)
+    assert sha(tmp_path / "plan.json") == before
+
+
+@pytest.mark.parametrize("schema", (3, 4))
+def test_variants_rejects_older_result_protocols(tmp_path, schema):
+    current = variant_study.make_plan()
+    freeze_plan(tmp_path / "plan.json", replace(current, schema=schema, tasks=current.tasks[:1]))
+    before = sha(tmp_path / "plan.json")
+    with pytest.raises(ValueError, match="design version"):
+        variants.read_study(tmp_path)
     with pytest.raises(ProtocolError, match="plan changed.*new output directory"):
         freeze_plan(tmp_path / "plan.json", current)
     assert sha(tmp_path / "plan.json") == before

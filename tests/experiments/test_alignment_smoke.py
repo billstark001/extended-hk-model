@@ -8,7 +8,7 @@ def test_alignment_inputs_include_full_variants_and_branch_prefixes():
     variants = input_plan('recommender_variants')
     staged = input_plan('staged')
     assert len(variants.tasks) == len(staged.tasks) == 3
-    assert len(variants.protocol.variant_arms) == 9
+    assert len(variants.protocol.variant_arms) == 14
     assert staged.protocol.window == 32
     for plan in (variants, staged):
         assert all(task.metadata.NodeCount == 500 and task.metadata.MaxSimulationStep == 64 for task in plan.tasks)

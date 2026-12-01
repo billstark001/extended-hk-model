@@ -1,81 +1,76 @@
-# Full-trajectory comparisons of EHK recommendation implementations
+# Long-trajectory recommendation implementation sensitivity
 
-This package owns the `recommender_variants` design, scheduling, analysis and figures. It compares recommendation implementations over complete trajectories from matched initial states. [Staged switching](../../interventions/staged_switching/README.md) and [timing](../../interventions/timing/README.md) own intervention studies; [shared EHK services](../../../../docs/paired-datasets.md) supply runtime, observation storage and analysis helpers.
+This study compares current recommendation implementations, concentration and noise from authenticated common initial states. It owns its protocol, execution, tables and figures. It does not read older six/nine-arm results: schema 5 and a new dataset directory are required. No data migration or algorithm-name aliases are provided.
 
-## Design and data compatibility
+## Scientific scope
 
-The core design uses nine `(alpha,q)` cells: `(0.01,0.30)`, `(0.03,0.10)`, `(0.05,0.05)`, `(0.10,0.03)`, `(0.30,0.01)`, `(0.01,0.10)`, `(0.03,0.30)`, `(0.10,0.01)` and `(0.30,0.03)`. Each combines `p=0,0.1,0.25` with 16 independent initial states, giving 432 groups. Every group uses 500 nodes, expected initial out-degree 15, `epsilon=0.45`, ten recommendation slots and `k_h=0`. Every arm runs for 2048 steps.
+The nine core `(alpha,q)` cells are `(.01,.30),(.03,.10),(.05,.05),(.10,.03), (.30,.01),(.01,.10),(.03,.30),(.10,.01),(.30,.03)`. Each combines `p=0,.1,.25` and 16 initial states: 432 groups. Core epsilon is .45, history is 0. Four one-factor conditions at `(alpha,q,p)=(.05,.05,.1)` vary epsilon to .35/.55 or history to 2/6: another 64 groups. The two sensitivity axes are not crossed. Core and sensitivity results remain separate.
 
-Four one-factor sensitivity conditions at `(alpha,q,p)=(0.05,0.05,0.1)` vary either `epsilon=0.35/0.55` with `k_h=0`, or `k_h=2/6` with `epsilon=0.45`. Each has 16 repeats sharing the corresponding core initialization seeds, for 496 groups overall. Confidence radius and history length are not crossed. Core and sensitivity results are reported separately.
+All arms use 500 agents, a directed ER graph with expected out-degree 15, initial opinions uniform on [-1,1], and ten recommendation slots. Every arm runs for at most **20,000 completed updates or natural stopping**. Natural stopping requires no rewiring and maximum opinion change below 1e-7 for more than 60 consecutive rounds. The run retains its actual final state and stop reason, including the last partial 16-round observation interval. Cap-reaching runs are retained. No post-stop observations or fictitious exposure are added. This duration belongs to this study; staged/timing protocols are unchanged.
 
-The original six arms are Opinion, OpinionM9, OpinionRandom, Structure, StructureM9 and StructureRandom. Unsuffixed policies rank by their respective scores. M9 requests one uniform exploration slot and nine ranked slots. The `Random` suffix denotes score-weighted sampling with no additional uniform mixture. Arms share the initial graph, opinions, posts and RNG state. Their initialization seeds are independent of the staged and timing studies.
+| Main arms per group | Explicit parameters | Count |
+|---|---|---:|
+| Random | Uniform baseline | 1 |
+| Opinion, OpinionM9 | Query-opinion noise .1 | 2 |
+| Structure, StructureM9 | Ranked-score noise .1 | 2 |
+| OpinionRandom | zeta=1,4,16 crossed with score sigma=0,.1 | 6 |
+| StructureRandom | zeta=1,4,16; no effective score-noise factor | 3 |
 
-The OpinionRandom factorial design `zeta in {1,4} x sigma in {0,2}` controls `Steepness` and `OpRandomNoiseStd`. The original `OpinionRandom` is `zeta=1,sigma=2`; the added arms are `OpinionRandomZeta1Noise0`, `OpinionRandomZeta4Noise0` and `OpinionRandomZeta4Noise2`. These add `496*3=1488` trajectories, producing nine arms per group. Recommendation `Tolerance=0.4` remains separate from the confidence radius `epsilon`.
+There are 14 main arms in each of 496 groups: **6,944 trajectories**. Only the 16 core groups at `(.05,.05,p=.1,epsilon=.45,history=0)` additionally contain four zero-noise ranked/M9 controls and OpinionRandom sigma=2 at each zeta: seven local arms, **112 additional trajectories**, **7,056 total**. Local controls are explicit in the frozen protocol and task-level coverage; other groups are complete with fourteen arms. Random is shared across both families and is not duplicated.
 
-OpinionRandom computes `b=max(1-abs(x_i-x_j)/0.4,0)`, then samples using weights `max(b+(1-2*b)*eta,0)^zeta`, where `eta ~ N(0,sigma^2)`. `sigma` is recommendation-score noise; increasing `zeta` also concentrates high weights produced by noise. Toggling noise changes subsequent RNG consumption. Pairing requires the same initialization and RNG state, without assuming identical process draws throughout diverging trajectories.
+M9 requests one uniform exploration slot and nine ranked slots. Weighted policies use `RandomRatio=0`, recommendation `Tolerance=.4` and cache enabled. The recommendation window is separate from HK epsilon. OpinionRandom uses `b=max(1-abs(x_i-x_j)/.4,0)`, `w=max(b+(1-2*b)*eta,0)^zeta`, `eta~N(0,sigma^2)`. Noise .1 here is not equivalent to query-opinion noise .1 in Opinion. The sigma=2 arms diagnose the former default rather than defining the new main noise scale. This experiment supplies explicit parameters and does not change the simulator's global defaults.
 
-Historical data directories, layouts, `study="paper_recommendation"`, `profile="recommender_variants"`, task IDs, coordinates and seeds retain their recorded identity. New comparison plans use schema 4; supported schema-3 plans remain read-only under their original protocol. The seed namespace keeps its historical value 2, independent of registry order. Historical `campaign.order` metadata preserves frozen fingerprints; this package schedules the study independently. Existing six-arm plans retain their frozen protocol and per-arm executable provenance.
+Current StructureRandom samples using raw two-hop counts raised to zeta; its inherited `NoiseStd` is not used by its recommendation path. Its configuration sets that inactive parameter to zero, and tables record effective score noise as missing. A new noisy StructureRandom would be a separately defined mechanism. Zeta=16 is concentrated weighted sampling, not an alias for ranked recommendation. History-post selection and candidate support remain part of each implementation.
 
-## Entry points and recovery
+Seeds use namespace 2, independent of staged/timing. Arms in a group share their initialized physical state and RNG certificate; changing noise/algorithm changes later draw consumption. Epsilon/history conditions share their declared core initialization seed. Matching does not assert identical draws after divergence. The runtime checks each arm's actual initialization checkpoint against its group.
 
-Preview the design from the EHK repository:
+## Build and execute
 
-```sh
-python -m experiments.paper.run recommender_variants --plan-only
+Use an SMP executable from Go `main` including `bc2fc2d` (based on `864f6bb`), which adds natural-stop research endpoint/window support. The observation patch appends a true final endpoint without changing dynamics. An older binary that omits the final interval is rejected by the Python validation.
+
+From the model repository in PowerShell:
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$env:OMP_NUM_THREADS='1'
+New-Item -ItemType Directory -Force E:/ResearchData/ehk/runtime | Out-Null
+go -C D:/Research/social-media-models build -trimpath `
+  -o E:/ResearchData/ehk/runtime/smp-current.exe ./cmd/smp
 python -m experiments.paper.sensitivity.recommender_variants.study --plan-only
+python -m experiments.paper.sensitivity.recommender_variants.study `
+  E:/ResearchData/ehk/sensitivity/recommender-variants-long-v5 `
+  --smp-binary E:/ResearchData/ehk/runtime/smp-current.exe --concurrency 4
 ```
 
-Run through a configured `sim_ws.json` workspace, or pass the study directory directly:
+The plan records the main/local registries, seeds, cap and stopping mode. Executable SHA is bound to every arm. Repeating the same command recovers only authenticated records from that plan and executable. Changed protocol/binary requires a new directory. Run one scheduler per dataset. Full raw state histories, rewiring/repost events and interval exposure counters remain in the dataset.
 
-```sh
-python -m experiments.paper.run recommender_variants --workspace WORKSPACE --concurrency 6
-python -m experiments.paper.sensitivity.recommender_variants.study \
-  /path/to/recommender_variants --smp-binary /path/to/smp --concurrency 6
+## Analysis
+
+```powershell
+python -m experiments.paper.sensitivity.recommender_variants.plot `
+  E:/ResearchData/ehk/sensitivity/recommender-variants-long-v5 --tables-only
 ```
 
-The workspace entry point uses `SMP_BINARY_PATH` or `--smp-binary`; the direct study entry requires `--smp-binary`. Results use the `recommender_variants` directory. Repeat the same command after interruption to reuse arms whose completed raw records pass validation. Resume requires the frozen plan and bound executable SHA. Run one scheduler per dataset.
+Tables include runs, actual stops, trajectories, arm/task coverage, comparisons to Random and within-family M9, noise controls and `factor_effects`. The latter reports OpinionRandom concentration at both main noise levels, its noise effect at each zeta and interactions; StructureRandom concentration; and local sigma=2 diagnostics. Every contrast uses its own matched tasks and reports n. Local diagnostics are never pooled as if planned across the full grid. Pairing occurs at initialization; endpoints can occur at different natural stopping times. Exposure rates use actual updates and actual shown contents.
 
-Persistent raw records under `raw/<task>/full/<arm>` contain float64 opinion and opinion-sum histories, per-user counts, rewiring/repost events, snapshots, metadata and `smp.log`. `AgentNumber`, `OpinionSum`, `RewiringEvent` and `PostEvent` are enabled; `ViewPostsEvent` and `ViewPostsDetails` are disabled. Exposure counters are saved for each observation interval.
+The report keeps P/E, first-passage labels, terminal components and KDE peak counts distinct from the I_h/I_p/I_s/I_w measurement family. In particular, sigma=0 can remove candidates outside the recommendation window; fill and compatible/cross-group exposure help explain the resulting dynamics.
 
-Frozen plans and executable bindings are immutable. Additional arms, changed parameters or a replacement executable require a new dataset directory. Existing six-arm datasets remain readable with their frozen six-arm protocol and original per-arm provenance.
+For portable review figures, export a current schema-5 bundle, then run:
 
-## Analysis and figures
-
-```sh
-python -m experiments.paper.sensitivity.recommender_variants.plot /path/to/recommender_variants
-python -m experiments.paper.sensitivity.recommender_variants.plot /path/to/recommender_variants \
-  --output /path/to/analysis --tables-only
+```powershell
+python -m tools.paper_records.bundle export --dataset DATASET --output BUNDLE --require-complete
+python -m experiments.paper.sensitivity.recommender_variants.variants_review prepare --bundle BUNDLE --output REVIEW
+python -m experiments.paper.sensitivity.recommender_variants.variants_review compose --directory REVIEW
 ```
 
-Analysis defaults to the dataset's `analysis/` directory. It exports run-level metrics, trajectories, paired differences, coverage and provenance, including `arm_coverage.csv`, `opinion_random_factorial.csv` and complete-cell factorial tables. Factorial tables report the four paired simple effects of `zeta` and noise, plus their interaction, for matched initial states.
+The main review cohort requires all fourteen main arms for the same task. Local diagnostic estimates retain their smaller planned cohort. Figure payloads and layouts use schema 2; earlier payloads are not accepted.
 
-Each contrast uses pairs with all required arms complete. Whole-group completion requires every arm in the frozen plan; six-arm bundles retain their six-arm protocol. Core and sensitivity outputs have separate directories such as `core_e45_kh0/` and `epsilon_e35_kh0/`. `complete_cells/` includes only cells with all planned repeats.
+## Short preparation check
 
-Analysis reads saved `P`, `E`, 16-step first-passage labels, confidence-component endpoints and KDE opinion-peak counts under their respective definitions. The `I_h,I_p,I_s,I_w` family is maintained separately. `coverage.json` records the plan, record SHAs, executable bindings and analysis time. Coverage and run tables retain per-arm provenance.
-
-## Portable bundles and factorial figures
-
-`tools.paper_records.bundle export` validates and copies summaries, runs this study's analysis and compresses tables under `data/tables/`. `--require-complete` requires every arm in the frozen protocol; omit it for a partial export. Export describes the copied record generation without starting simulations.
-
-```sh
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
-factorial_bundle=outputs/paper/recommender-variants-bundle
-python -m tools.paper_records.bundle export \
-  --dataset /path/to/recommender_variants \
-  --output "$factorial_bundle" --require-complete
-python -m experiments.paper.sensitivity.recommender_variants.variants_review prepare \
-  --bundle "$factorial_bundle" --output "$factorial_bundle/plots"
-python -m experiments.paper.sensitivity.recommender_variants.variants_review compose \
-  --directory "$factorial_bundle/plots"
+```powershell
+python -m experiments.paper.sensitivity.recommender_variants.smoke --smp-binary SMP_EXECUTABLE
 ```
 
-`prepare` selects initial states with all four OpinionRandom configurations complete. Original-policy comparisons use the same cohort. Core and sensitivity conditions remain separate. It writes `matched_*`, `paired_vs_m9*`, `plot_data.json` and editable `layout.json`, retaining an existing layout. `compose` reads the saved plot data and layout to generate PDF, SVG, PNG and provenance manifests; it needs no mounted raw volume.
+This uses twelve nodes, two updates, one ordinary group and one local group (14+21 arms), writes/reads the real native records and exports analysis tables. An additional no-change case checks natural stopping at step 61, including the 13-round final partial window. All smoke outputs live in a temporary directory and are removed on success or failure. It never starts the formal design.
 
-Rebuild cell-level figures from exported summaries:
-
-```sh
-python -m experiments.paper.sensitivity.recommender_variants.plot \
-  "$factorial_bundle/data/study" --output "$factorial_bundle/detail"
-```
-
-This package owns design, execution, reading, analysis and factorial figures for implementation comparisons. The staged package rejects implementation-comparison data. `tools.paper_records` owns bundle-export and authenticated-import commands; the reusable service is `ehk.analysis.bundle`.
+Preparation verified on 2026-12-01: all 35 short native trajectories were written, read and analysed; the independent natural-stop check ended at 61 with its true 13-round final window. All smoke outputs were removed automatically. This is workflow verification, not evidence about long-run scientific effects.

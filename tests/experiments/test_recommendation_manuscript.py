@@ -216,7 +216,7 @@ def test_variant_export_counts_complete_arms_and_keeps_previous_generation(tmp_p
     with pytest.raises(ValueError, match="incomplete: 0/1"):
         bundle_tools.export_dataset(source, bundle, require_complete=True)
     assert sha(bundle / "data/manifest.json") == previous
-    record.arms.update({arm: _arm(0) for arm in variant_arms(protocol)})
+    record.arms.update({arm: _arm(0) for arm in variant_arms(protocol, task)})
     with StudyStore(source) as store:
         store.put_task(task, record, plan=plan)
     complete = bundle_tools.export_dataset(source, bundle, require_complete=True)
@@ -237,7 +237,7 @@ def test_export_counts_the_copied_generation_when_a_record_advances(tmp_path, mo
 
     def backup_then_advance(store, destination):
         result = backup(store, destination)
-        record.arms.update({arm: _arm(0) for arm in variant_arms(protocol)})
+        record.arms.update({arm: _arm(0) for arm in variant_arms(protocol, task)})
         with StudyStore(source) as current:
             current.put_task(task, record, plan=plan)
         return result

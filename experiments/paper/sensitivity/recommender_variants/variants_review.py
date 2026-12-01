@@ -19,15 +19,16 @@ from ehk.analysis import bundle as shared_bundle
 from ehk.analysis.storage import read_table, write_table
 from ehk.plotting import effects as shared_plot
 
-from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, FactorialSummary, opinion_random_factorial
+from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, FactorialSummary, factor_effects
+from experiments.paper.sensitivity.recommender_variants import design as cfg
+from experiments.paper.sensitivity.recommender_variants.labels import label, labels_for_rows
 from experiments.paper.sensitivity.recommender_variants.figure_models import (
     FactorialObservation, MatchedContrast, MatchedCoverage, MatchedMean, ReviewLayout, ReviewPlotData, ReviewStratum,
 )
 
-SCHEMA = 1
-FACTORS = ((1, 0), (4, 0), (1, 2), (4, 2))
-CONTRAST_LABELS = ("ζ: 4 − 1, σ=0", "ζ: 4 − 1, σ=2", "σ: 2 − 0, ζ=1",
-                   "σ: 2 − 0, ζ=4", "Interaction")
+SCHEMA = 2
+FACTORS = tuple((zeta, noise) for zeta in cfg.ZETAS for noise in cfg.NOISES)
+CONTRAST_LABELS = tuple(label(name) for name in FACTORIAL_CONTRASTS)
 PATHWAY_COLORS = ("#377eb8", "#e41a1c", "#984ea3", "#4daf4a", "#ff7f00", "#aaaaaa", "#555555")
 
 
@@ -48,15 +49,16 @@ def _factorial_rows(frame) -> tuple[FactorialSummary, ...]:
 
 
 def matched_factorial_runs(runs):
-    """Use the same initial states for all four configurations and M9 reference."""
+    """Use the same initial states for all fourteen main arms."""
     if runs.duplicated(["task_id", "arm"]).any():
         raise ValueError("duplicate task/arm observations")
-    random = runs[runs["recommender"] == "OpinionRandom"]
+    random = runs[(runs["recommender"] == "OpinionRandom") & runs["score_noise"].isin(cfg.NOISES)]
     if random.duplicated(["task_id", "zeta", "score_noise"]).any():
         raise ValueError("duplicate factorial configuration for one initial state")
     ids = {
         identifier for identifier, rows in random.groupby("task_id")
         if set(zip(rows["zeta"], rows["score_noise"])) == set(FACTORS)
+        and set(cfg.main_arms()) <= set(runs.loc[runs["task_id"] == identifier, "arm"])
     }
     selected = runs[runs["task_id"].isin(ids)].copy()
     for _, rows in selected.groupby("task_id"):
@@ -118,17 +120,11 @@ def prepare(bundle, output):
     runs = read_table(bundle / "data/tables", "runs.csv.gz")
     matched = matched_factorial_runs(runs)
     if matched.empty:
-        raise ValueError("no initial state has all four OpinionRandom configurations")
-    configurations = matched[matched["recommender"] == "OpinionRandom"]
-    arms = [configurations[(configurations["zeta"] == zeta) & (configurations["score_noise"] == noise)]
-            ["arm"].iloc[0] for zeta, noise in FACTORS]
-    labels = [f"ζ={zeta}\nσ={noise}" for zeta, noise in FACTORS]
-    if "OpinionM9" in set(matched["arm"]):
-        if set(matched.loc[matched["arm"] == "OpinionM9", "task_id"]) != set(matched["task_id"]):
-            raise ValueError("M9 reference is missing from the matched factorial cohort")
-        arms.append("OpinionM9")
-        labels.append("Opinion\nM9")
-    factorial = opinion_random_factorial(plan, matched)
+        raise ValueError("no initial state has all fourteen main configurations")
+    cfg.validate_plan(plan)
+    arms = list(cfg.main_arms())
+    labels = [labels_for_rows(matched)(arm) for arm in arms]
+    factorial = factor_effects(plan, matched)
     strata = []
     for (sensitivity, epsilon, history), block in matched.groupby(["sensitivity", "epsilon", "history"]):
         mask = ((factorial["sensitivity"] == sensitivity) & (factorial["epsilon"] == epsilon)
@@ -150,7 +146,7 @@ def prepare(bundle, output):
         bundle_manifest_sha256=sha(bundle / "data/manifest.json"),
         source_completed=manifest.completed, source_planned=len(plan.tasks),
         arms=tuple(arms), labels=tuple(labels), strata=tuple(strata),
-        cohort="All four OpinionRandom configurations completed for the same task; original M9 reference uses those tasks.",
+        cohort="All fourteen main configurations completed for the same initial state; local diagnostic contrasts use only their planned representative tasks.",
     )
     atomic_json(output / "plot_data.json", to_wire(data))
     if not (output / "layout.json").exists():
@@ -179,12 +175,13 @@ def _summaries(data, scope, layout, destination):
     effects = effects[(effects["setting"] == "all") & (effects["repost"] == "all")
                       & (effects["metric"] == "separation_change")].set_index("contrast")
     ax.axvline(0, color="0.6", lw=.8)
-    for index, contrast in enumerate(FACTORIAL_CONTRASTS):
+    selected_contrasts = [name for name in FACTORIAL_CONTRASTS if name in effects.index]
+    for index, contrast in enumerate(selected_contrasts):
         row = effects.loc[contrast]
         ax.plot(row["mean"], index, "o", color="#2171b5")
         if pd.notna(row["lo"]):
             ax.hlines(index, row["lo"], row["hi"], color="#2171b5")
-    ax.set(yticks=range(5), yticklabels=CONTRAST_LABELS, ylim=(4.5, -.5),
+    ax.set(yticks=range(len(selected_contrasts)), yticklabels=[label(name) for name in selected_contrasts], ylim=(len(selected_contrasts)-.5, -.5),
            xlabel="Paired ΔP and 95% t interval", title="(c) Factor effects on endpoint P")
     ax = axes[1, 1]
     balanced = rows[np.isclose(rows["influence"], rows["rewiring"])]
@@ -204,6 +201,8 @@ def _summaries(data, scope, layout, destination):
         ax.legend(handles, ["Same step" if name == "simultaneous" else name for name in labels],
                   fontsize=7, loc="upper center", ncol=min(3, len(labels)), frameon=False)
         ax.set_ylim(0, max(bottom) * 1.25)
+    for ax in (axes[0, 0], axes[0, 1], axes[1, 1]):
+        ax.tick_params(axis="x", labelrotation=60)
     for ax in axes.flat:
         ax.spines[["top", "right"]].set_visible(False)
     shared_plot._save_panel(fig, destination / f"{scope.name}_summary")
@@ -219,7 +218,10 @@ def _cells(scope, layout, destination):
     effects = effects[(effects["setting"] != "all") & (effects["metric"] == "separation_change")]
     matrices = []
     counts = []
-    for contrast in FACTORIAL_CONTRASTS:
+    selected_contrasts = [name for name in FACTORIAL_CONTRASTS if name in set(effects["contrast"])]
+    if not selected_contrasts:
+        return
+    for contrast in selected_contrasts:
         matrix = np.full((len(settings), len(reposts)), np.nan)
         count = np.zeros_like(matrix, dtype=int)
         for i, (influence, rewiring) in enumerate(settings):
@@ -236,12 +238,13 @@ def _cells(scope, layout, destination):
         matrices.append(matrix)
         counts.append(count)
     limit = layout.cell_limit or max([.001, *(float(np.nanmax(np.abs(m))) for m in matrices if np.isfinite(m).any())])
-    fig, axes = plt.subplots(2, 3, figsize=layout.cell_size, constrained_layout=True)
+    panel_rows = (len(matrices) + 3) // 3
+    fig, axes = plt.subplots(panel_rows, 3, figsize=(layout.cell_size[0], max(layout.cell_size[1], panel_rows*3)), constrained_layout=True, squeeze=False)
     available_counts = np.unique(np.concatenate([count[count > 0] for count in counts]))
     common_count = int(available_counts[0]) if len(available_counts) == 1 else None
     note = f"n={common_count} paired repeats per cell" if common_count else "cell labels show mean and n"
     fig.suptitle(scope.title + " | " + note)
-    for index, (ax, matrix, count, title) in enumerate(zip(axes.flat, matrices, counts, CONTRAST_LABELS)):
+    for index, (ax, matrix, count, title) in enumerate(zip(axes.flat, matrices, counts, [label(name) for name in selected_contrasts])):
         shown = ax.imshow(matrix, vmin=-limit, vmax=limit, cmap=layout.cmap, aspect="auto")
         ax.set(xticks=range(len(reposts)), xticklabels=[f"p={p:g}" for p in reposts],
                yticks=range(len(settings)), yticklabels=[f"{a:g}, {q:g}" for a, q in settings],
@@ -251,8 +254,9 @@ def _cells(scope, layout, destination):
                 text = f"{matrix[i,j]:+.3f}" + (f"\nn={count[i,j]}" if common_count is None else "")
                 ax.text(j, i, text, ha="center", va="center", fontsize=(layout.cell_annotation_size if layout.cell_annotation_size is not None else 6),
                         color="white" if abs(matrix[i,j]) > .65 * limit else "black")
-    axes[1, 2].set_axis_off()
-    fig.colorbar(shown, cax=axes[1, 2].inset_axes([.3, .1, .08, .8]), label="Mean paired ΔP")
+    for ax in list(axes.flat)[len(matrices):]:
+        ax.set_axis_off()
+    fig.colorbar(shown, ax=list(axes.flat)[:len(matrices)], label="Mean paired ΔP", shrink=.6)
     shared_plot._save_panel(fig, destination / f"{scope.name}_cells")
 
 

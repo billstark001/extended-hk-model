@@ -25,7 +25,7 @@ def cached_fixture(tmp_path, monkeypatch, *, pending):
     directory = tmp_path / "dataset"
     plan = freeze_plan(directory / "plan.json", study.make_plan())
     with StudyStore(directory) as store:
-        store.put_task(cached, FullResult(arms={name: replace(arm(), raw_record="raw/cached") for name in study.cfg.variant_arms()}), plan=plan)
+        store.put_task(cached, FullResult(arms={name: replace(arm(), raw_record="raw/cached") for name in study.cfg.variant_arms(plan.protocol, cached)}), plan=plan)
     return directory, binary, tasks
 
 

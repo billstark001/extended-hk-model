@@ -42,9 +42,9 @@ class ReviewPlotData:
 
 @dataclass(kw_only=True)
 class ReviewLayout:
-    schema: int = 1
+    schema: int = 2
     font_size: float = 9
-    summary_size: tuple[float, float] = (8.6, 6.8)
+    summary_size: tuple[float, float] = (15., 12.)
     cell_size: tuple[float, float] = (10.4, 7.3)
     cell_limit: float | None = field(default=None, metadata={"emit_none": True})
     cmap: str = "RdBu_r"

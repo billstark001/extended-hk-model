@@ -25,16 +25,22 @@ def input_plan(profile):
                   and (task.metadata.HKParams.Influence, task.metadata.HKParams.RewiringRate) in POINTS)
     protocol = replace(comparison_protocol(include_sensitivities=False), reference='OpinionM9',
                        switch='StructureM9', reference_horizon=64, window=32)
+    schema = 4
     if profile == 'recommender_variants':
-        from experiments.paper.sensitivity.recommender_variants.design import VARIANTS, variant_arms
-        protocol = replace(protocol, variants=dict(VARIANTS), variant_arms=variant_arms())
-    return Plan(schema=4, study='paper_recommendation', profile=profile, protocol=protocol, tasks=tasks)
+        from experiments.paper.sensitivity.recommender_variants.design import (
+            DESIGN_VERSION, LOCAL_REPOST, LOCAL_SETTING, VARIANTS, main_arms,
+        )
+        protocol = replace(protocol, variants=dict(VARIANTS), variant_arms=main_arms(),
+                           variant_local_arms={}, variant_local_setting=LOCAL_SETTING,
+                           variant_local_repost=LOCAL_REPOST, fixed_horizon=True)
+        schema = DESIGN_VERSION
+    return Plan(schema=schema, study='paper_recommendation', profile=profile, protocol=protocol, tasks=tasks)
 
 
 def _run_task(profile, binary, dataset, task):
     if profile == 'recommender_variants':
-        from experiments.paper.sensitivity.recommender_variants.design import variant_arms
-        registry = variant_arms()
+        from experiments.paper.sensitivity.recommender_variants.design import main_arms
+        registry = main_arms()
         arms = {name: None if spec.recommender == 'OpinionM9' else PolicyChange(recommender=spec.recommender, at=0)
                 for name, spec in registry.items()}
         return FullResult(arms=paired.paired(binary, dataset, task, 'full', 0, 64, arms,

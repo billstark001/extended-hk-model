@@ -1,43 +1,69 @@
-"""Full-trajectory recommendation implementation sensitivity protocol."""
+"""Long-trajectory implementation, concentration and noise comparisons."""
 from dataclasses import replace
+from itertools import product
+
 from ehk.domain import ArmConfiguration, RecommendationProtocol, RecommenderParams
 from experiments.paper.comparison_protocol import (
-    SETTINGS, CROSS_SETTINGS, REPLICATES, REPOST_RATES, CORE_EPSILON, CORE_HISTORY,
-    SENSITIVITIES, REFERENCE_HORIZON, RECOMMENDER_PARAMS, NODE_COUNT, POST_SLOTS, EFFECTS,
-    observation_steps, generate_comparison_tasks, comparison_protocol, validate_comparison_plan,
+    EFFECTS,
+    observation_steps, generate_comparison_tasks, comparison_protocol,
 )
 
+__all__ = ["EFFECTS", "observation_steps", "generate_tasks", "design_protocol", "validate_plan",
+           "main_arms", "local_arms", "variant_arms", "is_local"]
+
 STUDY = "recommender_variants"
-DESIGN_VERSION = 4
+DESIGN_VERSION = 5
 SEED_NAMESPACE = 2
 REFERENCE = "OpinionM9"
-VARIANTS = {
-    "Opinion": ("Opinion", "OpinionM9", "OpinionRandom"),
-    "Structure": ("Structure", "StructureM9", "StructureRandom"),
-}
+REFERENCE_HORIZON = 20_000
+ZETAS = (1, 4, 16)
+NOISES = (0., .1)
+VARIANTS = {"Opinion": ("Opinion", "OpinionM9"), "Structure": ("Structure", "StructureM9")}
+LOCAL_SETTING = (.05, .05)
+LOCAL_REPOST = .1
 
 
-def variant_arms(protocol: RecommendationProtocol | None = None) -> dict[str, ArmConfiguration]:
-    """Use the exact registry in the selected scientific protocol."""
-    if protocol is not None and protocol.variant_arms is not None:
-        return protocol.variant_arms
-    families = VARIANTS if protocol is None else protocol.variants
-    if families is None:
-        raise ValueError("implementation protocol requires policy families")
-    arms = {
-        policy: ArmConfiguration(recommender=policy, parameters=RecommenderParams())
-        for family in families.values() for policy in family
-    }
-    if protocol is None:
-        arms.update({
-            f"OpinionRandomZeta{zeta}Noise{noise}": ArmConfiguration(
-                recommender="OpinionRandom",
-                parameters=RecommenderParams(Steepness=float(zeta), OpRandomNoiseStd=float(noise)),
-            )
-            for zeta, noise in ((1, 0), (4, 0), (4, 2))
-        })
+def _configuration(recommender, **parameters):
+    return ArmConfiguration(recommender=recommender, parameters=RecommenderParams(**parameters))
+
+
+def main_arms():
+    arms = {"Random": _configuration("Random")}
+    arms.update({name: _configuration(name, NoiseStd=.1) for names in VARIANTS.values() for name in names})
+    arms.update({f"OpinionRandomZeta{zeta}Noise{noise:g}": _configuration(
+        "OpinionRandom", Steepness=float(zeta), OpRandomNoiseStd=noise, RandomRatio=0.)
+        for zeta, noise in product(ZETAS, NOISES)})
+    arms.update({f"StructureRandomZeta{zeta}": _configuration(
+        "StructureRandom", Steepness=float(zeta), RandomRatio=0., NoiseStd=0.) for zeta in ZETAS})
     return arms
 
+
+def local_arms():
+    arms = {f"{name}Noise0": _configuration(name, NoiseStd=0.)
+            for names in VARIANTS.values() for name in names}
+    arms.update({f"OpinionRandomZeta{zeta}Noise2": _configuration(
+        "OpinionRandom", Steepness=float(zeta), OpRandomNoiseStd=2., RandomRatio=0.) for zeta in ZETAS})
+    return arms
+
+
+def is_local(task, protocol):
+    hk = task.metadata.HKParams
+    return (task.sensitivity == "core" and (hk.Influence, hk.RewiringRate) == protocol.variant_local_setting
+            and hk.RepostRate == protocol.variant_local_repost
+            and task.metadata.PostRetainCount == protocol.core_history
+            and hk.Tolerance == protocol.core_epsilon)
+
+
+def variant_arms(protocol: RecommendationProtocol | None = None, task=None):
+    """Return the recorded arm union, or the exact arms planned for one task."""
+    if protocol is None:
+        protocol = design_protocol()
+    if protocol.variant_arms is None or protocol.variant_local_arms is None:
+        raise ValueError("implementation protocol requires explicit main and local arm registries")
+    arms = dict(protocol.variant_arms)
+    if task is None or is_local(task, protocol):
+        arms.update(protocol.variant_local_arms)
+    return arms
 
 
 def generate_tasks(study=STUDY):
@@ -50,9 +76,17 @@ def generate_tasks(study=STUDY):
 def design_protocol(study=STUDY):
     if study != STUDY:
         raise ValueError(f"not an implementation-comparison study: {study}")
-    return replace(comparison_protocol(include_sensitivities=True),
-                   variants=dict(VARIANTS), variant_arms=variant_arms())
+    return replace(comparison_protocol(include_sensitivities=True), reference_horizon=REFERENCE_HORIZON,
+                   fixed_horizon=False, variants=dict(VARIANTS), variant_arms=main_arms(),
+                   variant_local_arms=local_arms(), variant_local_setting=LOCAL_SETTING,
+                   variant_local_repost=LOCAL_REPOST)
 
 
 def validate_plan(plan):
-    validate_comparison_plan(plan, profile=STUDY, version=DESIGN_VERSION)
+    if plan.study != "paper_recommendation" or plan.profile != STUDY or plan.schema != DESIGN_VERSION:
+        raise ValueError("unexpected recommender_variants experiment plan profile or design version")
+    protocol = plan.protocol
+    if (protocol.variant_arms != main_arms() or protocol.variant_local_arms not in ({}, local_arms())
+            or type(protocol.fixed_horizon) is not bool or protocol.variant_local_setting != LOCAL_SETTING
+            or protocol.variant_local_repost != LOCAL_REPOST):
+        raise ValueError("implementation comparison protocol differs from its declared arms or stopping rule")

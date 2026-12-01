@@ -10,19 +10,7 @@ New plans record `ranked_tie_rule="uniform-per-query-without-replacement-v1"`. C
 
 ## Shared infrastructure
 
-The paper checkout keeps its scientific `paper_api` adapters. Both repositories
-use the model's `common.io`, `common.storage.tables`, `common.plotting.files` and
-`common.runtime.locks` services directly, without paper forwarding modules.
-Native probe builds and immutable receipts belong to
-`ehk.micro.bridge_collection`; `ehk.micro.probe.runtime` adds process-owned,
-serialized interactive clients and a bounded defaults cache. Batch tasks keep
-independent clients. Set `SMP_PROBE_BINARY` explicitly, or select a source using
-`SMP_SOURCE_DIR`. Interactive source builds cache under `outputs/runtime/probe`
-(override with `SMP_PROBE_CACHE`), never in the paper's frozen artifacts.
-Call `runtime.clear()` while idle after editing native sources. Existing probe
-receipt schemas/build flags and native archive versions are retained; changed
-inputs require a new study binding. Diagnostic archive reads import
-`ehk.micro.native_archive.load_native_archive` directly.
+The paper checkout keeps its scientific `paper_api` adapters. Both repositories use the model's `common.io`, `common.storage.tables`, `common.plotting.files` and `common.runtime.locks` services directly, without paper forwarding modules. Native probe builds and immutable receipts belong to `ehk.micro.bridge_collection`; `ehk.micro.probe.runtime` adds process-owned, serialized interactive clients and a bounded defaults cache. Batch tasks keep independent clients. Set `SMP_PROBE_BINARY` explicitly, or select a source using `SMP_SOURCE_DIR`. Interactive source builds cache under `outputs/runtime/probe` (override with `SMP_PROBE_CACHE`), never in the paper's frozen artifacts. Call `runtime.clear()` while idle after editing native sources. Existing probe receipt schemas/build flags and native archive versions are retained; changed inputs require a new study binding. Diagnostic archive reads import `ehk.micro.native_archive.load_native_archive` directly.
 
 ## Generate new seeded original-design runs
 
@@ -75,6 +63,8 @@ python -m tools.paper_records.bundle export --dataset /path/to/staged --output /
 ```
 
 The respective scientific owners are [staged switching](../experiments/paper/interventions/staged_switching/README.md), [timing](../experiments/paper/interventions/timing/README.md), and [recommendation sensitivity](../experiments/paper/sensitivity/recommender_variants/README.md). The existing campaign retains profile names and on-disk identities, while Python imports and entry points use the new owner paths. Shared libraries accept callbacks rather than dispatching scientific profiles.
+
+The replacement recommendation-sensitivity protocol uses 14 main arms including uniform Random, plus seven local controls at the central core cell (7,056 trajectories). Each arm runs at most 20,000 updates or to natural stopping. Use the current experiment guide and a new dataset; this experiment does not read its former six/nine-arm protocols. Natural stopping requires an executable that retains the actual terminal observation and final exposure window.
 
 Use the [paired-data guide](paired-datasets.md) for SQLite arm commits, physical/RNG checkpoint pairing, import, portable bundles and raw-root mapping. Canonical metric alignment on those histories belongs to [validation/pathway_metrics/alignment](../experiments/paper/validation/pathway_metrics/alignment/README.md). A 16-step exported observation grid does not replace the full adaptive trajectory integral.
 

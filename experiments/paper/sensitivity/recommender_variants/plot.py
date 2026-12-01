@@ -10,7 +10,7 @@ from common.plotting import setup_paper_params
 from ehk.plotting import effects as shared_plot
 from experiments.paper.sensitivity.recommender_variants.labels import label, labels_for_rows
 from experiments.paper.sensitivity.recommender_variants import design as cfg
-from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, completed_cell_task_ids, completed_task_ids, contrast_table, coverage_by_setting, opinion_random_factorial, read_study, study_tables, variant_arm_coverage
+from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS, completed_cell_task_ids, completed_task_ids, contrast_table, coverage_by_setting, factor_effects, read_study, study_tables, variant_arm_coverage
 
 def _plot_scope(sample, contrasts, destination, *, title, setting='all', repost='all', factorial=None):
     destination.mkdir(parents=True, exist_ok=True)
@@ -21,8 +21,12 @@ def _plot_scope(sample, contrasts, destination, *, title, setting='all', repost=
     across_families = contrasts[contrasts['arm'].str.startswith('Opinion') & contrasts['control'].str.startswith('Structure')]
     shared_plot.plot_effects(within_family, destination, [arm for arm in arms if not arm.endswith('M9')], stem='differences_from_m9', setting=setting, repost=repost, title=title, label=label)
     shared_plot.plot_effects(across_families, destination, cfg.VARIANTS['Opinion'], stem='opinion_minus_structure', setting=setting, repost=repost, title=title, label=label)
+    shared_plot.plot_effects(contrasts[contrasts['control'] == 'Random'], destination, arms, stem='differences_from_random', setting=setting, repost=repost, title=title, label=labels_for_rows(sample))
+    noise_controls = contrasts[contrasts['arm'].str.endswith('Noise0') & contrasts['control'].isin(('Opinion', 'OpinionM9', 'Structure', 'StructureM9'))]
+    if not noise_controls.empty:
+        shared_plot.plot_effects(noise_controls, destination, tuple(noise_controls['arm'].unique()), stem='ranked_noise_controls', setting=setting, repost=repost, title=title, label=labels_for_rows(sample))
     if factorial is not None and (not factorial.empty):
-        shared_plot.plot_effects(factorial.rename(columns={'contrast': 'arm'}), destination, FACTORIAL_CONTRASTS, stem='opinion_random_factorial', setting=setting, repost=repost, title=title, label=label)
+        shared_plot.plot_effects(factorial.rename(columns={'contrast': 'arm'}), destination, FACTORIAL_CONTRASTS, stem='factor_effects', setting=setting, repost=repost, title=title, label=label)
 from ehk.analysis.storage import write_table
 
 def analyze(directory: Path, output: Path, *, make_figures=True):
@@ -39,7 +43,7 @@ def analyze(directory: Path, output: Path, *, make_figures=True):
     if runs.empty:
         raise ValueError('completed records contain no recommendation-policy arms')
     contrasts = contrast_table(runs)
-    factorial = opinion_random_factorial(plan, runs)
+    factorial = factor_effects(plan, runs)
     arm_coverage = variant_arm_coverage(plan, records, binding=binding)
     coverage_rows = coverage_by_setting(plan, records)
     coverage = rows_frame(coverage_rows).drop(columns='stages')
@@ -47,12 +51,12 @@ def analyze(directory: Path, output: Path, *, make_figures=True):
     completed = completed_task_ids(plan, records)
     complete_runs = runs[runs['task_id'].isin(complete_ids)]
     complete_contrasts = contrast_table(complete_runs) if not complete_runs.empty else pd.DataFrame()
-    complete_factorial = opinion_random_factorial(plan, complete_runs) if not complete_runs.empty else pd.DataFrame()
+    complete_factorial = factor_effects(plan, complete_runs) if not complete_runs.empty else pd.DataFrame()
     output.mkdir(parents=True, exist_ok=True)
     for name, table in (('runs', runs), ('trajectories', trajectories), ('contrasts', contrasts), ('coverage', coverage), ('complete_cell_contrasts', complete_contrasts)):
         write_table(output, f'{name}.csv.gz', table)
         table.to_csv(output / f'{name}.csv', index=False)
-    for name, table in (('arm_coverage', arm_coverage), ('opinion_random_factorial', factorial), ('complete_cell_opinion_random_factorial', complete_factorial)):
+    for name, table in (('arm_coverage', arm_coverage), ('factor_effects', factorial), ('complete_cell_factor_effects', complete_factorial)):
         write_table(output, f'{name}.csv.gz', table)
         table.to_csv(output / f'{name}.csv', index=False)
     report = shared_plot.analysis_report(directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at)

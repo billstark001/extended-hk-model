@@ -23,13 +23,21 @@ def _stop(process, job_path):
         process.communicate()
 
 
-def _validate_summary(summary: ArmObservation, metadata: ScenarioMetadata, steps, directory, exposure_trace):
+def _validate_summary(summary: ArmObservation, metadata: ScenarioMetadata, steps, directory, exposure_trace, *, fixed_horizon=True):
     points = summary.endpoints
+    expected_steps = list(steps)
+    if not fixed_horizon:
+        if summary.stop_reason not in ("horizon", "halt") or not steps[0] <= summary.stopped_at <= steps[-1]:
+            raise ValueError(f"incomplete persistent observation window: {directory}")
+        if summary.stop_reason == "horizon" and summary.stopped_at != steps[-1]:
+            raise ValueError(f"incomplete persistent observation window: {directory}")
+        expected_steps = [step for step in steps if step <= summary.stopped_at]
+        if expected_steps[-1] != summary.stopped_at:
+            expected_steps.append(summary.stopped_at)
     if (
-        summary.stop_reason != "horizon"
-        or summary.stopped_at != steps[-1]
-        or [point.step for point in points] != steps
-        or [point.relative_step for point in points] != [step - steps[0] for step in steps]
+        (fixed_horizon and (summary.stop_reason != "horizon" or summary.stopped_at != steps[-1]))
+        or [point.step for point in points] != expected_steps
+        or [point.relative_step for point in points] != [step - steps[0] for step in expected_steps]
         or len(summary.final_opinions) != metadata.NodeCount
     ):
         raise ValueError(f"incomplete persistent observation window: {directory}")
@@ -128,6 +136,6 @@ def observe_persistent(
     if message.type != "research_result" or message.protocol != "smp-research-result-v1":
         raise ValueError("native research result has an invalid protocol")
     summary = message.result
-    _validate_summary(summary, metadata, steps, directory, exposure_trace)
+    _validate_summary(summary, metadata, steps, directory, exposure_trace, fixed_horizon=fixed_horizon)
     summary.run_directory = str(directory)
     return summary

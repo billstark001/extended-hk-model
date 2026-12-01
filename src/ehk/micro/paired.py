@@ -9,8 +9,7 @@ from dataclasses import replace
 from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import RunStatus, TaskJournal, Workflow, interruptible, session_lock
 from common.experiments.plans import freeze_manifest
-from ehk.domain import (Binding, FullResult, Plan, PolicyChange, RecommenderParams, ScenarioMetadata,
-                        Task, TrajectoryPrecision, freeze_plan)
+from ehk.domain import RecommenderParams, TrajectoryPrecision, freeze_plan
 from common.io.json import sha
 from ehk.micro.persistent import observe_persistent
 from ehk.analysis.storage import StudyStore, raw_availability
@@ -18,6 +17,7 @@ from ehk.analysis.storage import StudyStore, raw_availability
 
 def observe(
     binary, dataset, task, phase, arm, steps, *, change=None, detailed=False, checkpoints=(), parameters=None,
+    fixed_horizon=True,
 ):
     metadata = replace(task.metadata, UniqueName=arm, MaxSimulationStep=steps[-1],
                        CheckpointSteps=tuple(sorted(set((*checkpoints, steps[0])))),
@@ -30,7 +30,7 @@ def observe(
     trace = parent / arm / "exposure.jsonl.gz" if detailed else None
     result = observe_persistent(
         binary, parent, metadata, steps, policy_change=change,
-        exposure_trace=trace, fixed_horizon=True,
+        exposure_trace=trace, fixed_horizon=fixed_horizon,
     )
     result.run_directory = None
     result.raw_record = (parent / arm).relative_to(dataset).as_posix()
@@ -52,7 +52,7 @@ def checkpoint_path(dataset, task, phase, arm, step):
 def paired(
     binary, dataset, task, phase, start, horizon, arms, *, source=None, detailed=False,
     parameters=None, existing=None, on_progress=None, binary_sha256=None, arm_binary_sha256=None,
-    observation_steps,
+    observation_steps, fixed_horizon=True,
 ):
     steps = [start + step for step in observation_steps(horizon)]
     result = dict(existing or {})
@@ -73,6 +73,7 @@ def paired(
         observed = result[arm] if reusable else observe(
             binary, dataset, task, phase, arm, steps, change=change, detailed=detailed,
             parameters=(parameters or {}).get(arm),
+            fixed_horizon=fixed_horizon,
         )
         checkpoint = physical_checkpoint(checkpoint_path(dataset, task, phase, arm, start))
         if initial is None:
@@ -105,7 +106,7 @@ def storage_preflight(binary, control, task_metadata):
 
 
 def run_dataset(directory, binary, workers, *, plan_factory, binding_factory, task_runner,
-                result_arms, resume=False, cache_valid=None):
+                result_arms, resume=False, cache_valid=None, task_cache_valid=None):
     """Schedule frozen paired tasks while each study owns its scientific callbacks."""
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
     if not 1 <= workers <= 6:
@@ -128,6 +129,8 @@ def run_dataset(directory, binary, workers, *, plan_factory, binding_factory, ta
                 return False
             result = record.result
             if cache_valid is not None and not cache_valid(result, binding):
+                return False
+            if task_cache_valid is not None and not task_cache_valid(task, result, plan, binding):
                 return False
             return all(complete_raw(directory, arm) for arm in result_arms(result))
 

@@ -1,6 +1,16 @@
-"""Labels owned by this experiment protocol."""
+"""Labels derived from effective parameters, including inactive StructureRandom noise."""
+from experiments.paper.sensitivity.recommender_variants import design
+from experiments.paper.sensitivity.recommender_variants.analysis import FACTORIAL_CONTRASTS
 
-LABELS = {'zeta_at_score_noise_0': 'ζ: 4 − 1, score σ = 0', 'zeta_at_score_noise_2': 'ζ: 4 − 1, score σ = 2', 'score_noise_at_zeta_1': 'Score σ: 2 − 0, ζ = 1', 'score_noise_at_zeta_4': 'Score σ: 2 − 0, ζ = 4', 'interaction': 'ζ effect at σ = 2 − at σ = 0'}
+LABELS = {
+    **{f"OpinionRandom_zeta_{z}_minus_1_noise_{n:g}": f"OpW ζ: {z} − 1, σ={n:g}"
+       for z in (4, 16) for n in design.NOISES},
+    **{f"OpinionRandom_noise_0.1_minus_0_zeta_{z}": f"OpW σ: .1 − 0, ζ={z}" for z in design.ZETAS},
+    **{f"OpinionRandom_interaction_zeta_{z}_minus_1": f"OpW ζ×σ ({z} vs 1)" for z in (4, 16)},
+    **{f"StructureRandom_zeta_{z}_minus_1": f"StW ζ: {z} − 1" for z in (4, 16)},
+    **{f"OpinionRandom_noise_2_minus_0.1_zeta_{z}": f"OpW σ: 2 − .1, ζ={z}" for z in design.ZETAS},
+}
+assert set(LABELS) == set(FACTORIAL_CONTRASTS)
 
 
 def label(name):
@@ -8,13 +18,19 @@ def label(name):
 
 
 def labels_for_rows(rows):
-    """Use the actual recorded OpinionRandom factors rather than an arm-name guess."""
     labels = dict(LABELS)
-    if "recommender" in rows:
-        for arm, block in rows[rows["recommender"] == "OpinionRandom"].groupby("arm"):
-            factors = block[["zeta", "score_noise"]].drop_duplicates()
-            if len(factors) != 1:
-                raise ValueError(f"ambiguous OpinionRandom configuration: {arm}")
-            zeta, noise = factors.iloc[0]
-            labels[arm] = f"OpinionRandom (ζ={zeta:g}, score σ={noise:g})"
+    for arm, block in rows.groupby("arm"):
+        factors = block[["recommender", "zeta", "score_noise", "query_noise"]].drop_duplicates()
+        if len(factors) != 1:
+            raise ValueError(f"ambiguous recommendation configuration: {arm}")
+        row = factors.iloc[0]
+        if row.recommender == "OpinionRandom":
+            labels[arm] = f"OpW ζ={row.zeta:g}, σ={row.score_noise:g}"
+        elif row.recommender == "StructureRandom":
+            labels[arm] = f"StW ζ={row.zeta:g}"
+        elif row.recommender == "Random":
+            labels[arm] = "Random"
+        else:
+            noise = row.query_noise if row.recommender.startswith("Opinion") else row.score_noise
+            labels[arm] = f"{row.recommender} σ={noise:g}"
     return lambda name: labels.get(name, name)

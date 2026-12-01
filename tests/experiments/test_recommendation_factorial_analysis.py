@@ -1,131 +1,61 @@
-"""Factorial additions retain existing observations and count only paired evidence."""
-
-import matplotlib.pyplot as plt
+"""Concentration effects use only their own matched tasks and current protocol."""
 import pandas as pd
 import pytest
 from dataclasses import replace
 from ehk.domain import Binding, FullResult
-from tests.experiments.recommendation_fixtures import arm as fixture_arm, point, plan as fixture_plan
-
-from ehk.analysis import arms as shared_analysis
-from experiments.paper import comparison_protocol
-from ehk.plotting import effects as plot
-from experiments.paper.sensitivity.recommender_variants.labels import label
-from experiments.paper.sensitivity.recommender_variants import analysis
-from experiments.paper.sensitivity.recommender_variants import design as cfg
+from tests.experiments.recommendation_fixtures import arm, point
+from experiments.paper.sensitivity.recommender_variants import analysis, design, study
 
 
 def _plan():
-    return fixture_plan("recommender_variants", tasks=cfg.generate_tasks()[:2])
+    plan = study.make_plan()
+    return replace(plan, tasks=(plan.tasks[0], plan.tasks[31]))
 
 
 def _rows(plan, *, omit=None):
-    values = (
-        {(1, 0): 1, (4, 0): 3, (1, 2): 2, (4, 2): 8},
-        {(1, 0): 2, (4, 0): 5, (1, 2): 4, (4, 2): 11},
-    )
     rows = []
-    for task, observed in zip(plan.tasks, values):
-        for arm, configuration in cfg.variant_arms(plan.protocol).items():
-            parameters = task.metadata.RecSysParams.with_overrides(configuration.parameters)
-            factors = parameters.Steepness, parameters.OpRandomNoiseStd
-            if configuration.recommender != "OpinionRandom" or (task.id, factors) == omit:
+    for index, task in enumerate(plan.tasks):
+        for name, cfg in design.variant_arms(plan.protocol, task).items():
+            if (task.id, name) == omit:
                 continue
-            rows.append({
-                "task_id": task.id, "setting": task.setting, "sensitivity": "core",
-                "epsilon": 0.45, "history": 0, "repost": task.metadata.HKParams.RepostRate,
-                "stage": "full", "arm": arm, "recommender": "OpinionRandom",
-                "zeta": factors[0], "score_noise": factors[1],
-                **dict.fromkeys(comparison_protocol.EFFECTS, observed[factors]),
-            })
-    return pd.DataFrame(rows).sample(frac=1, random_state=3)
+            zeta = cfg.parameters.Steepness or 1
+            noise = cfg.parameters.OpRandomNoiseStd or 0
+            value = (index + 1) * zeta + noise * zeta
+            rows.append(dict(task_id=task.id, setting=task.setting, sensitivity="core", epsilon=.45,
+                history=0, repost=task.metadata.HKParams.RepostRate, stage="full", arm=name,
+                **dict.fromkeys(design.EFFECTS, value)))
+    return pd.DataFrame(rows)
 
 
-def test_frozen_six_arm_plan_remains_complete_after_factorial_extension():
+def test_three_level_effects_and_noise_interaction_are_paired():
     plan = _plan()
-    original = [arm for family in plan.protocol.variants.values() for arm in family]
-    records = {task.id: FullResult(arms={name: fixture_arm() for name in original}) for task in plan.tasks}
-    assert analysis.completed_task_ids(plan, records) == set()
-    coverage = analysis.variant_arm_coverage(plan, records).groupby("arm")["completed"].sum()
-    assert all(coverage[arm] == 2 for arm in original)
-    assert sum(coverage[arm] for arm in coverage.index if arm not in original) == 0
-    assert all(row.completed == 0 for row in analysis.coverage_by_setting(plan, records))
-    plan.protocol = replace(plan.protocol, variant_arms=None)
-    assert analysis.completed_task_ids(plan, records) == set(records)
-    assert all(row.completed == row.planned for row in analysis.coverage_by_setting(plan, records))
+    values = analysis.factor_effects(plan, _rows(plan))
+    pooled = values[(values.setting == "all") & (values.metric == design.EFFECTS[0])].set_index("contrast")
+    assert pooled.loc["OpinionRandom_zeta_16_minus_1_noise_0", "mean"] == 22.5
+    assert pooled.loc["StructureRandom_zeta_16_minus_1", "mean"] == 22.5
+    assert pooled.loc["OpinionRandom_interaction_zeta_16_minus_1", "mean"] == pytest.approx(1.5)
+    assert pooled.loc["OpinionRandom_noise_0.1_minus_0_zeta_16", "mean"] == pytest.approx(1.6)
+    assert pooled.n.eq(2).all()
 
 
-def test_factorial_contrasts_pair_initial_states_and_difference_of_differences():
+def test_missing_arm_changes_only_affected_pair_counts():
     plan = _plan()
-    result = analysis.opinion_random_factorial(plan, _rows(plan))
-    pooled = result[(result["setting"] == "all") & (result["metric"] == "separation_change")].set_index("contrast")
-    expected = {
-        "zeta_at_score_noise_0": 2.5, "zeta_at_score_noise_2": 6.5,
-        "score_noise_at_zeta_1": 1.5, "score_noise_at_zeta_4": 5.5, "interaction": 4,
-    }
-    for name, mean in expected.items():
-        assert pooled.loc[name, "n"] == 2
-        assert pooled.loc[name, "mean"] == pytest.approx(mean)
+    values = analysis.factor_effects(plan, _rows(plan, omit=(plan.tasks[1].id, "OpinionRandomZeta1Noise0")))
+    pooled = values[(values.setting == "all") & (values.metric == design.EFFECTS[0])].set_index("contrast")
+    assert pooled.loc["OpinionRandom_interaction_zeta_16_minus_1", "n"] == 1
+    assert pooled.loc["OpinionRandom_zeta_16_minus_1_noise_0.1", "n"] == 2
+    assert pooled.loc["StructureRandom_zeta_16_minus_1", "n"] == 2
 
 
-def test_partial_factorial_uses_available_pairs_and_requires_all_four_for_interaction():
-    plan = _plan()
-    result = analysis.opinion_random_factorial(plan, _rows(plan, omit=(plan.tasks[1].id, (1, 0))))
-    pooled = result[(result["setting"] == "all") & (result["metric"] == "separation_change")].set_index("contrast")
-    assert pooled.loc["zeta_at_score_noise_2", "n"] == 2
-    assert pooled.loc["score_noise_at_zeta_4", "n"] == 2
-    assert pooled.loc["interaction", "n"] == 1
-    assert pooled.loc["interaction", "mean"] == 4
-    assert pd.isna(pooled.loc["interaction", "lo"])
-
-
-def test_pending_factorial_reports_zero_pairs_without_dropping_original_arm():
-    plan = _plan()
-    rows = _rows(plan)
-    rows = rows[(rows["zeta"] == 1) & (rows["score_noise"] == 2)]
-    result = analysis.opinion_random_factorial(plan, rows)
-    assert not result.empty and (result["n"] == 0).all()
-    assert result["mean"].isna().all()
-    plan.protocol = replace(plan.protocol, variant_arms=None)
-    assert analysis.opinion_random_factorial(plan, rows).empty
-
-
-def test_factorial_plot_labels_score_noise_and_retains_paired_counts(tmp_path, monkeypatch):
-    plan = _plan()
-    result = analysis.opinion_random_factorial(plan, _rows(plan))
-    captured = []
-    monkeypatch.setattr(plot, "plt_save_and_close", lambda fig, path: captured.append(fig))
-    plot.plot_effects(result.rename(columns={"contrast": "arm"}), tmp_path, analysis.FACTORIAL_CONTRASTS, label=label)
-    try:
-        labels = [item.get_text() for item in captured[0].axes[0].get_yticklabels()]
-        assert any("score σ" in item for item in labels)
-        assert all(item.get_text() == "n=2" for item in captured[0].axes[0].texts)
-    finally:
-        for fig in captured:
-            plt.close(fig)
-
-
-def test_mixed_binary_provenance_keeps_reused_arms_and_rejects_conflicts():
+def test_current_records_bind_the_actual_executable_and_reject_wrong_hash():
     plan = _plan()
     plan.tasks = plan.tasks[:1]
-    configurations = cfg.variant_arms(plan.protocol)
-    original = {arm for family in plan.protocol.variants.values() for arm in family}
-    binding = Binding(binary_sha256="old", arm_binary_sha256={
-        name: "old" if name in original else "fixed" for name in configurations})
-    arms = {name: fixture_arm(endpoints=(point(separation=.1),), raw_record=f"raw/{name}",
-                      binary_sha256="fixed" if name not in original else None) for name in configurations}
-    records = {plan.tasks[0].id: FullResult(arms=arms)}
-    runs, trajectories = analysis.study_tables(plan, records, binding=binding)
-    for table in (runs, trajectories, analysis.variant_arm_coverage(plan, records, binding=binding)):
-        assert set(table.loc[table["arm"].isin(original), "binary_sha256"]) == {"old"}
-        assert set(table.loc[~table["arm"].isin(original), "binary_sha256"]) == {"fixed"}
-    arms[next(name for name in configurations if name not in original)].binary_sha256 = "wrong"
+    configurations = design.variant_arms(plan.protocol, plan.tasks[0])
+    binding = Binding(binary_sha256="current", arm_binary_sha256=dict.fromkeys(configurations, "current"))
+    observed = {name: arm(endpoints=(point(separation=.1),), binary_sha256="current") for name in configurations}
+    records = {plan.tasks[0].id: FullResult(arms=observed)}
+    runs, _ = analysis.study_tables(plan, records, binding=binding)
+    assert len(runs) == 14 and set(runs.binary_sha256) == {"current"}
+    observed["Random"].binary_sha256 = "wrong"
     with pytest.raises(ValueError, match="binary does not match"):
         analysis.study_tables(plan, records, binding=binding)
-    with pytest.raises(ValueError, match="binary does not match"):
-        analysis.variant_arm_coverage(plan, records, binding=binding)
-    plan.protocol = replace(plan.protocol, variant_arms=None)
-    records[plan.tasks[0].id].arms = {name: arms[name] for name in original}
-    old_binding = Binding(binary_sha256="old")
-    old_runs, _ = analysis.study_tables(plan, records, binding=old_binding)
-    assert set(old_runs["binary_sha256"]) == {"old"}

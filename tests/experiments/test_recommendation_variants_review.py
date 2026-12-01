@@ -9,9 +9,8 @@ import pytest
 from ehk.domain import freeze_plan
 from common.io.json import atomic_json, sha
 from experiments.paper.comparison_protocol import EFFECTS
-from ehk.analysis.bundle import SCHEMA
 from ehk.analysis.storage import write_table
-from experiments.paper.sensitivity.recommender_variants import design, variants_review
+from experiments.paper.sensitivity.recommender_variants import analysis, design, variants_review
 from tests.experiments.recommendation_fixtures import bundle_manifest, plan as fixture_plan
 from experiments.paper.sensitivity.recommender_variants.figure_models import MatchedCoverage
 
@@ -23,7 +22,7 @@ def bundle_fixture(tmp_path):
     plan = freeze_plan(bundle / "data/study/plan.json", fixture_plan("recommender_variants", tasks=tasks))
     rows = []
     for index, task in enumerate(tasks):
-        for arm, spec in design.variant_arms(plan.protocol).items():
+        for arm, spec in design.variant_arms(plan.protocol, task).items():
             if index == 2 and arm == "OpinionRandomZeta4Noise0":
                 continue
             metadata = task.metadata
@@ -31,7 +30,7 @@ def bundle_fixture(tmp_path):
             value = .1 + .04 * params.Steepness + .02 * params.OpRandomNoiseStd
             rows.append({
                 "task_id": task.id, "arm": arm, "stage": "full", "recommender": spec.recommender,
-                "zeta": params.Steepness, "score_noise": params.OpRandomNoiseStd,
+                **vars(analysis._variant_columns(metadata, spec)),
                 "sensitivity": "core", "epsilon": .45, "history": 0, "setting": task.setting,
                 "influence": metadata.HKParams.Influence, "rewiring": metadata.HKParams.RewiringRate,
                 "repost": metadata.HKParams.RepostRate, "start_separation": 0., "start_excess": 0.,
@@ -69,21 +68,21 @@ def test_prepare_preserves_layout_and_compose_uses_only_plot_data(tmp_path):
     assert variants_review.prepare(bundle, output) == MatchedCoverage(matched=2, planned=3)
     data = json.loads((output / "plot_data.json").read_text())
     assert len(data["strata"]) == 1
-    assert len(data["arms"]) == 5
+    assert len(data["arms"]) == 14
     matched = pd.read_csv(output / "matched_runs.csv.gz")
     assert matched["task_id"].nunique() == 2
     assert matched.groupby("arm")["task_id"].nunique().eq(2).all()
     means = pd.read_csv(output / "matched_arm_means.csv")
     assert set(means.loc[means["setting"] == "all", "n"]) == {2}
     pairs = pd.read_csv(output / "paired_vs_m9.csv.gz")
-    assert len(pairs) == 2 * 8
+    assert len(pairs) == 2 * 13
     assert pairs.groupby("arm")["task_id"].nunique().eq(2).all()
     counts = pd.read_csv(output / "matched_pathway_counts.csv")
     assert counts.groupby("arm")["n"].sum().eq(2).all()
     effects = pd.DataFrame(data["strata"][0]["factorial"])
     assert set(effects.loc[effects["setting"] == "all", "n"]) == {2}
     layout = json.loads((output / "layout.json").read_text())
-    layout["summary_size"] = [8, 6]
+    layout["summary_size"] = [15, 12]
     layout["strata"] = ["core_e45_kh0"]
     atomic_json(output / "layout.json", layout)
     variants_review.prepare(bundle, output)
