@@ -51,6 +51,18 @@ python -m experiments.paper.sensitivity.recommender_variants.plot `
   E:/ResearchData/ehk/sensitivity/recommender-variants-long-v5 --tables-only
 ```
 
+To additionally calculate canonical `I_p/I_s/I_h/I_w` on every complete raw trajectory, export an authenticated bundle and run metric alignment. Both the fourteen main arms and the seven task-local controls retain their own recorded recommendation parameters. Naturally stopped paths use their actual endpoints.
+
+```powershell
+$Dataset = 'E:/ResearchData/ehk/sensitivity/recommender-variants-long-v5'
+$Bundle = "$Dataset-bundle"
+$Preparation = "$Dataset-metric-preparation"
+$Metrics = "$Dataset-metrics"
+python -m tools.paper_records.bundle export --dataset $Dataset --output $Bundle --require-complete
+python -m experiments.paper.validation.pathway_metrics.alignment prepare --bundle $Bundle --output $Preparation
+python -m experiments.paper.validation.pathway_metrics.alignment.run --preparation $Preparation --output $Metrics --workers 4
+```
+
 Tables include runs, actual stops, trajectories, arm/task coverage, comparisons to Random and within-family M9, noise controls and `factor_effects`. The latter reports OpinionRandom concentration at both main noise levels, its noise effect at each zeta and interactions; StructureRandom concentration; and local sigma=2 diagnostics. Every contrast uses its own matched tasks and reports n. Local diagnostics are never pooled as if planned across the full grid. Pairing occurs at initialization; endpoints can occur at different natural stopping times. Exposure rates use actual updates and actual shown contents.
 
 The report keeps P/E, first-passage labels, terminal components and KDE peak counts distinct from the I_h/I_p/I_s/I_w measurement family. In particular, sigma=0 can remove candidates outside the recommendation window; fill and compatible/cross-group exposure help explain the resulting dynamics.
@@ -71,6 +83,6 @@ The main review cohort requires all fourteen main arms for the same task. Local 
 python -m experiments.paper.sensitivity.recommender_variants.smoke --smp-binary SMP_EXECUTABLE
 ```
 
-This uses twelve nodes, two updates, one ordinary group and one local group (14+21 arms), writes/reads the real native records and exports analysis tables. An additional no-change case checks natural stopping at step 61, including the 13-round final partial window. All smoke outputs live in a temporary directory and are removed on success or failure. It never starts the formal design.
+This uses twelve nodes, two updates, one ordinary group and one local group (14+21 arms), writes/reads the real native records, exports analysis tables and checks canonical metric alignment on all 35 paths. An additional no-change case checks natural stopping at step 61, including the 13-round final partial window. All smoke outputs live in a temporary directory and are removed on success or failure. It never starts the formal design.
 
-Preparation verified on 2026-12-01: all 35 short native trajectories were written, read and analysed; the independent natural-stop check ended at 61 with its true 13-round final window. All smoke outputs were removed automatically. This is workflow verification, not evidence about long-run scientific effects.
+Preparation verified on 2026-12-01: all 35 short native trajectories were written, read and analysed, including portable export, canonical metric collection/alignment and reporting for the main and local arms; the independent natural-stop check ended at 61 with its true 13-round final window. All smoke outputs were removed automatically. This is workflow verification, not evidence about long-run scientific effects.

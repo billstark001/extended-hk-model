@@ -177,7 +177,19 @@ def _prepare_task(layout: BundleLayout, task: Task, result: StagedResult | FullR
             registry = layout.plan.protocol.variant_arms
             if registry is None:
                 raise ValueError("variant plan lacks its declared recommendation parameters")
-            parameters = parameters.with_overrides(registry[route.name].parameters)
+            configuration = registry.get(route.name)
+            if configuration is None:
+                protocol, hk = layout.plan.protocol, metadata.HKParams
+                local = protocol.variant_local_arms or {}
+                eligible = (task.sensitivity == "core"
+                    and (hk.Influence, hk.RewiringRate) == protocol.variant_local_setting
+                    and hk.RepostRate == protocol.variant_local_repost
+                    and hk.Tolerance == protocol.core_epsilon
+                    and metadata.PostRetainCount == protocol.core_history)
+                if not eligible or route.name not in local:
+                    raise ValueError(f"variant arm is outside its declared task scope: {route.name}")
+                configuration = local[route.name]
+            parameters = parameters.with_overrides(configuration.parameters)
         hk = metadata.HKParams
         if metadata.RNG is None or metadata.PostRetainCount is None or task.sensitivity is None or task.replicate is None:
             raise ValueError("prepared recommendation task lacks its actual seed or coordinates")

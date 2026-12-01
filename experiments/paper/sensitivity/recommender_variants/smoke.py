@@ -9,7 +9,10 @@ from ehk.domain import Binding, freeze_plan
 from ehk.micro.persistent import observe_persistent
 from ehk.analysis.storage import StudyStore
 from common.io.json import atomic_json, sha
+from ehk.analysis.bundle import export_bundle
 from experiments.paper.sensitivity.recommender_variants import design, study, analysis, plot
+from experiments.paper.validation.pathway_metrics.alignment.core import prepare
+from experiments.paper.validation.pathway_metrics.alignment.run import run as align_metrics
 
 
 def run(binary):
@@ -20,7 +23,8 @@ def run(binary):
     selected = tuple(replace(t, metadata=replace(t.metadata, NodeCount=12, NodeFollowCount=3,
                                                 MaxSimulationStep=2)) for t in (ordinary, local))
     with tempfile.TemporaryDirectory(prefix="ehk-recommender-variants-smoke-") as temporary:
-        directory = Path(temporary)
+        root = Path(temporary)
+        directory = root / "dataset"
         plan = freeze_plan(directory / "plan.json", replace(full, tasks=selected,
                            protocol=replace(full.protocol, reference_horizon=2)))
         binding = Binding(binary_sha256=sha(binary), arm_binary_sha256=dict.fromkeys(design.variant_arms(plan.protocol), sha(binary)))
@@ -35,6 +39,14 @@ def run(binary):
         report = plot.analyze(directory, directory / "report", make_figures=False)
         _, records = analysis.read_study(directory)
         assert len(analysis.completed_task_ids(plan, records)) == 2
+        bundle = root / "bundle"
+        export_bundle(directory, bundle, read_study=analysis.read_study,
+                      analyze_study=plot.analyze, require_complete=True)
+        prepared = prepare([bundle], root / "metric-preparation")
+        assert prepared.paths == sum(counts) and prepared.pending_raw_paths == 0
+        aligned = align_metrics(root / "metric-preparation", root / "metrics",
+                                workers=1, make_figures=False)
+        assert aligned.state == "complete" and aligned.collection.completed_paths == sum(counts)
         metadata = replace(selected[0].metadata, UniqueName="natural-stop", MaxSimulationStep=80,
             HKParams=replace(selected[0].metadata.HKParams, Influence=0., RewiringRate=0., RepostRate=0.))
         try:
@@ -45,7 +57,8 @@ def run(binary):
         assert natural.endpoints[-1].step == 61
         assert natural.endpoints[-1].exposure.updates == 13 * metadata.NodeCount
         return dict(main_arms=counts[0], local_arms=counts[1], completed=report.completed,
-                    natural_stop=natural.stopped_at, actual_terminal_window=13, cleaned=True)
+                    canonical_metric_paths=prepared.paths, natural_stop=natural.stopped_at,
+                    actual_terminal_window=13, cleaned=True)
 
 
 def main(argv=None):
