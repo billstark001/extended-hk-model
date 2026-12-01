@@ -1,4 +1,6 @@
-# EHK primary analysis routes
+# EHK reanalysis and retained result identities
+
+Current commands use the [purpose-based experiment catalog](../experiments/paper/README.md). The [reproduction guide](paper-reproduction.md) covers canonical new simulation profiles; this document retains the versioned historical datasets and measurement conventions. Paths in frozen receipts remain historical producer evidence and must not be rewritten after code relocation. Set actual raw roots explicitly; the current F drive is not the archived volume.
 
 ## Measurement contract
 
@@ -33,23 +35,19 @@ histories, observation databases and JSON archives.
 
 ## Original scans
 
-From this repository in PowerShell:
+From this repository in PowerShell, set `$RawRoot` to the actual mounted run directory. Historical F-drive paths are not current-volume defaults:
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 $env:MKL_NUM_THREADS = '1'
 .\.venv\Scripts\python.exe -m experiments.paper.analyze gradation `
-  --raw-root F:/pathway-index-scan/data2/run `
+  --raw-root $RawRoot `
   --metadata-source original-design --origin original-data2 `
   --database outputs/paper/reanalysis_20261127/original/stats.sqlite --concurrency 4
 ```
 
-This selects all 12,288 planned tasks. `--limit N` or `--tasks NAME ...` selects a
-subset; repeating the full command reuses matching complete documents. Other
-modes are `epsilon` and `replicate`, each requiring its own actual raw root. The
-inspected F:/pathway-index-scan/data1/2/3 roots contain gradation records only.
-Different data roots remain different origins even when task names match.
+This selects all 12,288 planned tasks. `--limit N` or `--tasks NAME ...` selects a subset; repeating the full command reuses matching complete documents. Other modes are `epsilon` and `replicate`, each requiring its own actual raw root. The previously inspected archive data1/2/3 roots contain gradation records only; their historical F drive is not assumed to be the current volume. Different data roots remain different origins even when task names match.
 
 The default `--metadata-source record` reads stored metadata.json. The explicit
 `original-design` declaration is for the historical datasets that lack it. Output
@@ -71,28 +69,18 @@ For the main original-design descriptive summary (St0; Op0/2/6):
   --output outputs/paper/reanalysis_20261127/groups
 ```
 
-Use the returned analysis_id when a database contains multiple revisions. The
-historical 0.6 split must be reassessed; it does not establish PbS/SbP first passage.
-Use `--history-scope zero` in a separate output directory for the auxiliary
-k_h=0 subset. Pooling data2/data3 requires both named `--origin` arguments;
-the full current commands and output conventions are in the
-[formal figure guide](../experiments/paper/pathway_index/README.md).
+Use the returned analysis_id when a database contains multiple revisions. The historical 0.6 split must be reassessed; it does not establish PbS/SbP first passage. Use `--history-scope zero` in a separate output directory for the auxiliary k_h=0 subset. Pooling data2/data3 requires both named `--origin` arguments; the full current commands and output conventions are in the [formal figure guide](../experiments/paper/mechanisms/network_structure/README.md).
 
 ## Recommendation observations and analysis
 
-The migrated local batch is already available at
-`E:/ResearchData/ehk/recommendation/20261127/<profile>/analysis.sqlite`, with its
-plan and binding. Its original JSON observations have verified ZIP archives in
-the same directories. Source JSON cleanup status is recorded in the receipts;
-complete raw histories remain on F:. Use this SQLite copy directly for analysis.
+The migrated local batch is already available at `E:/ResearchData/ehk/recommendation/20261127/<profile>/analysis.sqlite`, with its plan and binding. Its original JSON observations have verified ZIP archives in the same directories. Source JSON cleanup status is recorded in the receipts; complete raw histories remain on the archived experiment volume. Use this SQLite copy directly for analysis.
 
-The canonical study directory contains plan.json, executable bindings and
-analysis.sqlite. Existing JSON datasets are imported explicitly once:
+Set `$LegacyObservationRoot` and `$ActualRawRoot` to the actual mounted source and raw dataset. The canonical study directory contains plan.json, executable bindings and analysis.sqlite. Existing JSON datasets are imported explicitly once:
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.paper_records.import_json `
-  --source F:/ehk_cache/run/staged `
-  --raw-root F:/ehk_cache/run/staged `
+  --source $LegacyObservationRoot `
+  --raw-root $ActualRawRoot `
   --output outputs/paper/reanalysis_20261127/staged
 ```
 
@@ -149,19 +137,7 @@ unversioned task-name pickle. KDE approximation studies explicitly evaluate exac
 and candidate densities with the shared metric core; they do not change formal
 analysis defaults or retain another formula implementation.
 
-Original figure entry points remain main_scan.plot, pathway_index.plot,
-pathway_index.plot_raw, pathway_index.plot_trajectories,
-mechanism_cases.plot_cluster_and_repost, epsilon_scan.plot and replicate.plot
-under experiments.paper. Set SIMULATION_STAT_DIR to the selected database's
-containing directory and select EHK_STATS_ORIGIN/EHK_ANALYSIS_ID explicitly,
-or EHK_STATS_ORIGINS for a declared compatible batch union. All seven figure
-entries and pathway_index.grouped_summary accept repeated --database, repeated
---origin, repeated --analysis-id and --output arguments. Main-scan, pathway and
-cluster/repost plots use the original design as their main scope;
---history-scope zero keeps auxiliary figures in a separate subdirectory.
-The registered original-figure filename is stats-v3.sqlite; an explicitly named
-database used elsewhere does not change it. Grouped plots additionally require
-EHK_IW_CUTOFF. Missing or obsolete protocols cause a clear error, never a fallback.
+Current figure entries are `main_scan.plot`, `main_scan.plot_trajectories`, `mechanisms.network_structure.plot`, `mechanisms.network_structure.plot_raw`, `reposting.natural_evolution.plot_cluster_and_repost`, `sensitivity.confidence_boundary.plot` and `mechanisms.network_structure.closure_comparison` under `experiments.paper`. The [migration table](paper-entrypoint-migration.md) maps former paths to these owners. Set SIMULATION_STAT_DIR to the selected database's containing directory and select EHK_STATS_ORIGIN/EHK_ANALYSIS_ID explicitly, or EHK_STATS_ORIGINS for a declared compatible batch union. All seven figure entries and `mechanisms.network_structure.grouped_summary` accept repeated --database, repeated --origin, repeated --analysis-id and --output arguments. Main-scan, pathway and cluster/repost plots use the original design as their main scope; --history-scope zero keeps auxiliary figures in a separate subdirectory. The registered original-figure filename is stats-v3.sqlite; an explicitly named database used elsewhere does not change it. Grouped plots additionally require EHK_IW_CUTOFF. Missing or obsolete protocols cause a clear error, never a fallback.
 
 Separate statistics databases can be read together without creating or changing
 a database. For the original data, data2/data3 live in

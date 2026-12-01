@@ -4,7 +4,7 @@ Microscopic code and reproduction workflows for [Segregation Before Polarization
 
 Install the Python project and the separate runtime bindings as described in [runtime installation and data locations](docs/runtime-dependencies.md). The microscopic solver stays in [social-media-models](https://github.com/billstark001/social-media-models); the pair-measure solver stays in [social-media-mesoscopic-models](https://github.com/billstark001/social-media-mesoscopic-models). Set executable, source and data paths through the ignored `.env` or environment.
 
-Run `python -m experiments.paper.run --help` for paper simulation groups. Analysis and plots remain in `experiments/paper`; its `scenarios.generate_tasks(name)` exposes the original ordered tasks and `SCENARIO_AXES` lists their coordinates. See the [reanalysis guide](docs/ehk-reanalysis-20261122.md) for versioned statistics and reproducible reruns. Use `python -m experiments.drift_probe.run --help` for the standalone temporary drift probe (moved out of `paper`).
+The [EHK experiment catalog](experiments/paper/README.md) groups work into main scan, mechanisms, reposting, interventions, sensitivity and validation. Read the [reproduction guide](docs/paper-reproduction.md) and [old-to-new entry-point table](docs/paper-entrypoint-migration.md) before launching or relocating data. Run `python -m experiments.paper.run --help` for canonical simulation profiles and `python -m experiments.paper.analyze --help` for saved-run measurement. `experiments.paper.protocols` registers purpose-owned designs. The [reanalysis guide](docs/ehk-reanalysis-20261122.md) retains historical result identities; archived drive letters do not identify the current mounted volume.
 
 The main-paper Figure 1 uses two fixed, seeded examples and a single network-and-index layout. See the [Figure 1 reproduction guide](experiments/paper/mechanisms/pathway_formation/FIGURE1.md) for `figure1_design` simulation and `plot_baseline` rendering commands.
 
@@ -27,7 +27,7 @@ python -m mypy
 
 The root `ruff.toml` uses 120 columns and keeps short containers compact despite trailing commas. Public API docstrings describe units, array shapes, cache identity and output side effects; experiment protocols and generated numerical results retain their existing meaning.
 
-`pyproject.toml` selects the typed theory/storage core, main workflow and positive contract fixtures for mypy. Tests also check that malformed seeds, missing task fields, misspelled energies and invalid pair hashes produce type errors when mypy is installed. Data contracts are concentrated in `common.types`, `theory.types` and `experiments.paper_theory.types`, following the [module boundaries](docs/architecture.md). They retain plain dictionaries, existing wire formats and NumPy arrays. `typing_extensions` supports the project's Python 3.10 minimum; no Pydantic dependency is needed.
+`pyproject.toml` selects the typed theory/storage core, main workflow and positive contract fixtures for mypy. Tests also check that malformed seeds, missing task fields, misspelled energies and invalid pair hashes produce type errors when mypy is installed. Data contracts are concentrated in `common.types`, `theory.types` and `experiments.paper_theory.types`, following the [module boundaries](docs/architecture.md). They retain plain dictionaries, existing wire formats and NumPy arrays. `typing_extensions` supports the project's Python 3.11 minimum; no Pydantic dependency is needed.
 
 ## Citation
 

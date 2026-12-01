@@ -10,7 +10,7 @@ The three repositories have separate responsibilities. Keep them as separate che
 
 ## Install
 
-Use Python >=3.10 and a Go version satisfying both runtimes' `go.mod` and the experiment engine (currently Go >=1.26.7). The micro command uses CGO/SQLite; install a C compiler for those CLI builds. The default mesoscopic backend is pure Go; Accelerate/OpenBLAS are optional and are not required here.
+Use Python >=3.11 and a Go version satisfying both runtimes' `go.mod` and the experiment engine (currently Go >=1.26.7). The micro command uses CGO/SQLite; install a C compiler for those CLI builds. The default mesoscopic backend is pure Go; Accelerate/OpenBLAS are optional and are not required here.
 
 For sibling checkouts, run these commands from the model repository root:
 
@@ -61,3 +61,7 @@ Publication is separate from Git. An optional data archive should include the se
 The CAS 2026 study serves as a literature citation and motivates the question. It is not an input dataset or a rerun target of the theory workflow. Existing `experiments/paper` remains available for the original microscopic paper.
 
 Both paper studies share `common.experiments` for plans, provenance, execution, progress and recovery. Original EHK simulations use its single concurrent task runner. Theory `run`/`resume` can use `--binding-batch` for mesoscopic measure batching. Tasks own the model APIs; the common package does not import either binding. Native batch launchers run in isolated process groups for interruption cleanup.
+
+## EHK scientific workflows
+
+Current EHK generation, measurement and plotting commands are listed in the [reproduction guide](paper-reproduction.md) and [experiment catalog](../experiments/paper/README.md). Use the [entry migration table](paper-entrypoint-migration.md) for moved modules. Supply actual mounted raw roots explicitly; archived drive letters and frozen source-map keys remain provenance, not current path defaults.

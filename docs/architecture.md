@@ -4,7 +4,55 @@
 
 `src/common` owns model-independent settings, I/O and hashes, numerical/statistical tools, plotting primitives and process/build/environment services. `src/ehk` owns microscopic observables, geometry and model-specific visualizations. Both `experiments/paper` and `experiments/paper_theory` use `common.experiments` for their durable task lifecycle. Scientific observable definitions, statistical choices and figure selection remain study-owned.
 
+The sibling paper's `paper_api` retains its scientific validation, historical cohort certification, window selection and rendering. It imports generic output services directly from `common.io`, `common.storage.tables` and `common.plotting.files`. `common.runtime.locks.file_lock` supplies process-released ownership for sessions, native build publication and existing collection-lock probes. Probe receipt construction lives in `ehk.micro.bridge_collection`; `ehk.micro.probe` owns interactive client/defaults caching and `ehk.micro.native_archive` owns diagnostic native archive decoding. There are no paper-side infrastructure forwarding modules or another probe builder.
+
 `ehk.bridges` reads public probe SQLite collections and owns exact bridge-window and censored episode statistics; qualification remains in the Go library. `common.survival` provides weighted KM/restricted means independently of a study. The [six-point bridge workflow](../experiments/paper/reposting/natural_evolution/README.md) owns source selection, authenticated collection prefixes, windows, tables and Figure 4 d–f. It uses the shared task lifecycle and imports no paper-artifact implementation. Collection and derived-analysis identities are separate, so revising an estimator or renderer does not require collecting unchanged native data again.
+
+## EHK scientific ownership and shared services
+
+`experiments/paper` uses six themes; a leaf study owns one scientific purpose or a few closely related purposes. Theme directories provide navigation, not duplicated execution frameworks:
+
+```text
+experiments/paper/
+  run.py, analyze.py                 canonical simulation and measurement CLI
+  protocols.py, study_registry.py    task and scientific callback registries
+  comparison_protocol.py            shared nine-cell comparison design
+  main_scan/                        scan design, heatmaps and trajectories
+  mechanisms/
+    pathway_formation/              Figure 1 and full/q-zero/alpha-zero controls
+    network_structure/              network organization, Figure 5 and closure comparison
+    force_landscape/                frozen-state drift probe and supplementary landscapes
+  reposting/natural_evolution/       saved-run bridge collection and complete Figure 4
+  interventions/
+    staged_switching/               early/middle/late policy comparison
+    timing/                         fixed/state-triggered temporary switching
+  sensitivity/
+    confidence_boundary/            epsilon selection and local history-0 check
+    recommender_variants/           implementation and score-noise/steepness comparisons
+  validation/
+    pathway_metrics/                independent pathway diagnostics; alignment/ for branch metrics
+    numerical_measurement/          explicit KDE numerical audit
+    simulator_audit/                three-build paired trajectories and runtime audit
+```
+
+The receiver-continuity and production/display extensions remain [planned](paper-planned-experiments.md). The three-build runtime audit has an implemented execution protocol under `validation/simulator_audit`; preparation checks establish workflow execution, not long-run scientific results. The [reproduction guide](paper-reproduction.md) and [entry migration](paper-entrypoint-migration.md) describe implemented commands.
+
+| Layer | Responsibilities |
+|---|---|
+| SMP Go library and bindings | Model stepping, recommendation and RNG, checkpoint/trajectory/event formats, native group/bridge definitions, feed exposure instrumentation |
+| `src/common` | Task lifecycle, frozen plans, locks/recovery, progress, process/build/storage services, hashes, transactions, numerical estimators and plotting primitives |
+| `src/ehk/micro` | SMP adapter and persistent jobs; `paired` verifies branch checkpoints/RNG and persists native observations; `original` runs original-design profiles; `traces` decodes actual feeds; `bridge_collection` requests native measurements |
+| `src/ehk/metrics` and `bridges` | One canonical metric core and measurement protocol; bridge readers, exact windows and censored episodes; no study-specific cohort selection |
+| `src/ehk/analysis` | Authenticated raw/statistics readers and locations; arm storage/summaries, trajectory helpers and portable bundle services; callers provide scientific validators/analyzers |
+| `src/ehk/plotting` | EHK graph/trajectory/effect plot primitives; no fixed manuscript panel selection |
+| `experiments/paper` | Physical parameter grids, treatment arms, trigger/schedule/failure rules, common-cohort requirements, comparisons, inference choices, result tables and figure composition |
+| `tools/paper_records` | Explicit maintenance/import/job-conversion commands and the portable bundle CLI; `experiments.paper.study_registry` supplies owning-study callbacks instead of reusable `ehk` libraries dispatching scientific profiles |
+
+`recommendation_shared` has been removed. Its model-specific execution, storage, arm analysis and effects now live in the EHK source packages above. `ehk.analysis.bundle` is a library with explicit callbacks; `python -m tools.paper_records.bundle` is its command. There are no old Python import or CLI aliases. Frozen task names, profile strings, source-map keys and persisted statistic modes are data-format identities and are not relabeled.
+
+The shared nine-cell parameter and initialization contract for staged, timing and variant comparisons lives in `experiments/paper/comparison_protocol.py`: it is shared scientific design, not model-independent infrastructure. `study_registry.py` provides explicit owner callbacks. General mean/interval and survival estimators belong to common; choices of paired arms, matched complete cohorts, thresholds and strata belong to the scientific study. A common repeat number is not evidence of shared initialization. Reusing an actual reference state requires its physical state/RNG and generating-source binding, while reusing an estimator or renderer need not regenerate unchanged native observations.
+
+Historical raw data remain read-only. New corrected-rule dynamics require a new executable binding and a regenerated reference/checkpoint family from the intended initialization. Neither code relocation nor a source-path mapping repairs an old Structure cache. Moving a recorded source path does not authorize rewriting its hash; supported historical readers authenticate the original producer identity explicitly.
 
 `src/lifted` owns finite-population conditional probabilities, all-agent outcome handling, commitment-time bounds and joint increment diagnostics. Its runtime adapters reuse public theory initialization/transport interfaces and the two Go libraries. `experiments/paper_lifted` owns its named validation/calibration/formal designs, data-dependent follow-up plans and CSV-only figures, using the same `common.experiments` lifecycle and `RunStorage`. Lifted-specific estimators do not belong to `theory`. Shared code remains in its actual owning package; no study imports another study's Python implementation. The existing theory Go instrumentation source is explicitly selected by both builds for initialization. The lifted continuation adapter implements instrumentation, not model stepping. See the [commitment study](../experiments/paper_lifted/README.md).
 
@@ -60,9 +108,9 @@ A generic optional batch callback lets each adapter choose native runtime batchi
 
 Replaced executors, design dispatchers and forwarding modules are deleted. Frozen historical jobs use `theory.runtime.historical` for authenticated read-only access. Their saved scientific protocols and current study protocols retain their own meaning. The [study guide](../experiments/paper_theory/README.md#shared-experiment-lifecycle) documents CLI, storage and native batch behavior. No Python code aliases preserve the removed orchestration APIs; binary formats and supported CLI routes remain the compatibility boundaries.
 
-Original-paper `scenarios.py` exposes `generate_tasks(name)` and four lazy study generators. `SCENARIO_AXES` records ordered Cartesian axes; mechanism scenarios use an explicit case axis with physical parameters. Golden fingerprints verify all 14,099 original metadata dictionaries and their order. Plot and statistics callers use the same definitions without import-time scenario generation.
+Original-paper designs live with their scientific owners. `protocols.py` registers canonical profiles and exposes task generation without import-time simulation. Historical metadata dictionaries and ordering retain their saved-data meaning; new epsilon/closure initialization sharing is a distinct frozen seed protocol. Analysis uses the explicit design selection while retaining historical statistics modes.
 
-`experiments/drift_probe` is a separate temporary study, moved out of `paper`. Its eleven cases and `all` aggregate use the shared `TaskRegistry`; execution, frozen per-attempt plans, completion journals and timing also use the common lifecycle. The explicit module move replaces the old probe command path. Its record schema, probe options and existing environment setting names are retained.
+`experiments/paper/mechanisms/force_landscape` owns the eleven-case drift probe and supplementary landscape renderer. Its `all` aggregate uses TaskRegistry; execution, frozen plans, completion journals and timing use the common lifecycle. The former `experiments.drift_probe` entry is removed. Saved record schemas, probe options and environment setting names retain their recorded meaning.
 
 Theory analysis uses `common.experiments.artifacts.ArtifactCache` for immutable derived blocks, with scientific dependencies declared by the study. Raw extraction reuses unchanged CSV records. Summary blocks are scoped by physical comparison group; bootstrap curves, representative fields and CDF variation have independent keys. The source-free CSV bundle includes all recorded scalar series/native grids, analysis protocols, coverage and hashes. `--force` bypasses analysis caches. The legacy binary schemas, frozen identities and default CLI orchestration remain unchanged; `--phase` selects computational stages without introducing another executor. Original-paper/drift-probe stage boundaries are not changed here.
 
