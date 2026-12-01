@@ -10,7 +10,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from scipy.interpolate import interp1d
 
-import experiments.paper.protocols as cfg
+from experiments.paper.mechanisms.pathway_formation.design import historical_tasks
 from common.numerics import estimate_force_field_kde
 from common.storage.documents import DocumentStore
 from common.io.json import fingerprint, sha
@@ -340,7 +340,7 @@ if __name__ == "__main__":
     args = parse_args()
     setup_paper_params()
 
-    recs = [RawSimulationRecord(str(workspace_dir("local_mech")), d) for d in cfg.mechanism_tasks()]
+    recs = [RawSimulationRecord(str(workspace_dir("local_mech")), d) for d in historical_tasks()]
 
     plot_group(
         recs[:1] + recs[3:6],

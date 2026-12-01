@@ -1,6 +1,6 @@
-# Temporary drift probe
+# Force landscapes and frozen-state drift probe
 
-This standalone temporary study uses the counterfactual probe implemented by `social-media-models`. Go reads archived runs and reconstructs the selected states directly. Tasks use the shared `TaskRegistry`, frozen plans, execution and timing journals; `--scenario all` selects the eleven saved-record cases.
+This study uses the counterfactual probe implemented by `social-media-models`. Go reads archived runs and reconstructs the selected states directly. Tasks use the shared `TaskRegistry`, frozen plans, execution and timing journals; `--scenario all` selects the eleven saved-record cases.
 
 See [`RESULTS.md`](RESULTS.md) for the completed run's numerical summary.
 
@@ -23,7 +23,7 @@ cd ../extended-hk-model
 python -m experiments.paper.mechanisms.force_landscape.run
 ```
 
-Existing `EHK_SOCIAL_FORCE_INPUT_DIR` and `EHK_SOCIAL_FORCE_OUTPUT_DIR` settings remain supported. The default input directory is `outputs/experiments/paper/mechanism_cases/raw`. Set `EHK_SOCIAL_FORCE_INPUT_DIR` in `.env` or use `--workspace` when the records live elsewhere.
+Existing `EHK_SOCIAL_FORCE_INPUT_DIR` and `EHK_SOCIAL_FORCE_OUTPUT_DIR` settings remain supported. The default input directory is `outputs/experiments/paper/mechanisms/pathway_formation/raw`. Set `EHK_SOCIAL_FORCE_INPUT_DIR` in `.env` or use `--workspace` when the records live elsewhere.
 
 `SMP_PROBE_BINARY` configures the same probe executable used for paper pathway statistics. Archived directories without `metadata.json` receive their explicit scenario metadata in the probe request; the source files remain unchanged.
 
@@ -48,7 +48,7 @@ python -m experiments.paper.mechanisms.force_landscape.run \
 
 ## Outputs
 
-`outputs/experiments/drift_probe/` contains:
+`outputs/experiments/paper/mechanisms/force_landscape/` contains:
 
 - `counterfactual_probe_<scenario>.npz` for all 11 mechanism records;
 - `manifest.json`;
@@ -79,7 +79,7 @@ python -m experiments.paper.mechanisms.force_landscape.plot_supplement \
   --landscape probe
 ```
 
-The outputs replace the corresponding supplementary PDF/PNG pairs under `outputs/experiments/paper/mechanism_cases/figures/`. Omit `--landscape probe` (or select `observational`) to use the observational time-window KDE potentials.
+The outputs write the supplementary PDF/PNG pairs under `EHK_FORCE_LANDSCAPE_OUTPUT_DIR/figures`, default `outputs/experiments/paper/mechanisms/force_landscape/figures/`. Omit `--landscape probe` (or select `observational`) to use the observational time-window KDE potentials.
 
 The main-paper network-and-index figure is generated independently:
 
@@ -95,8 +95,8 @@ To draw a standalone comparison from saved NPZ files without rerunning the probe
 
 ``` bash
 python -m experiments.paper.mechanisms.force_landscape.plot \
-  outputs/experiments/drift_probe/counterfactual_probe_pbs.npz \
-  outputs/experiments/drift_probe/counterfactual_probe_sbp.npz
+  outputs/experiments/paper/mechanisms/force_landscape/counterfactual_probe_pbs.npz \
+  outputs/experiments/paper/mechanisms/force_landscape/counterfactual_probe_sbp.npz
 ```
 
 The landscape programs are separated by scientific role:
@@ -105,4 +105,4 @@ The landscape programs are separated by scientific role:
 - `experiments.paper.mechanisms.force_landscape.plot_supplement`: supplementary observational KDE or counterfactual-probe landscapes;
 - `theory.force_landscape.plot`: analytic ideal-state landscapes.
 
-The paper figures go to `outputs/experiments/paper/mechanism_cases/figures/`; the analytic figure goes to `outputs/theory/force_landscape/figures/`.
+Figure 1 uses the pathway-formation output; supplementary landscapes use the force-landscape output. The analytic figure goes to `outputs/theory/force_landscape/figures/`.

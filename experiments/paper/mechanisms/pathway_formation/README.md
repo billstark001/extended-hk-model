@@ -1,22 +1,6 @@
-# Reproducible original-paper runs and process controls
+# Pathway formation and process controls
 
-The original `epsilon`, `gradation`, `mech`, and `replicate` task names, axis orders and historical `generate_tasks()` metadata remain unchanged. Existing raw inputs are read using their actual saved metadata; seeds are never attached retrospectively to an old unseeded run.
-
-## Original-paper recalculation
-
-New execution uses a separate schema-2 plan with explicit PCG64-DXSM root seeds, replicate/axis coordinates, graph size and expected degree, recommender parameters, collection channels and float64 opinion/opinion-sum precision. Seeds are a stable SHA-256 derivation of a declared namespace, study and coordinate, independent of concurrency and execution order. Each original task gets an independent seed. Change `--seed-namespace` to obtain a separate deterministic ensemble.
-
-Use a **new output directory**. Historical UniqueNames are intentionally retained for the existing analysis interface. The seeded runner rejects a same-name record with different parameters or RNG, including an unseeded legacy record.
-
-```sh
-PYTHONPATH=src:. python -m experiments.paper.run gradation --plan-only
-PYTHONPATH=src:. python -m experiments.paper.run gradation \
-  --run-dir /path/to/new-paper-run/gradation --freeze-only
-PYTHONPATH=src:. python -m experiments.paper.run gradation \
-  --run-dir /path/to/new-paper-run/gradation --concurrency 4
-```
-
-The same commands accept `epsilon`, `replicate` or `mech`. `--workspace` continues to read an existing `sim_ws.json` entry; it is mutually exclusive with `--run-dir`. The frozen plan and executable/Python working-tree provenance are stored under `RUN_DIR/.paper-runtime/STUDY/`. Actual resolved metadata remains in each ordinary SMP scenario directory. The provenance includes binary SHA-256 and Go build information, Python Git revision/diff, and source hashes (including untracked Python modules). A changed frozen plan, executable or source tree requires a new run directory; finish code changes before freezing a production run.
+This study owns the paired full/q-zero/alpha-zero mechanism control and [Figure 1](FIGURE1.md). Canonical generation of the historical mechanism case list uses `python -m experiments.paper.run pathway_cases`; general seeded-run and data selection instructions are in the [reproduction guide](../../../../docs/paper-reproduction.md).
 
 ## Paired process controls
 

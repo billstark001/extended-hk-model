@@ -9,18 +9,19 @@ from common.experiments.plans import read_plan
 from common.io.json import atomic_json, sha
 from common.runtime.failures import ProtocolError
 from experiments.paper.mechanisms.pathway_formation import figure1_design as design
-from experiments.paper.protocols import execution_tasks, mechanism_tasks
+from experiments.paper.protocols import execution_tasks
+from experiments.paper.mechanisms.pathway_formation.design import historical_tasks
 
 
 def test_figure1_metadata_matches_verified_repost_variants_without_changing_legacy_cases():
-    baselines = {task.coordinates.case: task for task in execution_tasks("mech")}
+    baselines = {task.coordinates.case: task for task in execution_tasks("pathway_cases")}
     tasks = design.figure1_tasks()
     assert design.SNAPSHOT_TIMES == (0.1, 0.25, 0.5, 1.0)
     for task, case in zip(tasks, design.FIGURE1_CASES, strict=True):
         original = baselines[f"baseline_{case.key}"].metadata
         expected = replace(original, UniqueName=case.name, HKParams=replace(original.HKParams, RepostRate=0.1))
         assert task.metadata == expected
-    legacy = {metadata.UniqueName: metadata for metadata in mechanism_tasks()}
+    legacy = {metadata.UniqueName: metadata for metadata in historical_tasks()}
     assert legacy["s_mech_baseline_pbs"].HKParams.RepostRate == 0
     assert legacy["s_mech_baseline_sbp"].HKParams.RepostRate == 0
     tasks[0].metadata.RNG.Seed1 = "0xffffffffffffffff"
