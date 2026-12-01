@@ -5,6 +5,7 @@ from pathlib import Path
 from common.io.json import json_default
 
 from experiments.paper.analysis_designs import get_mode_names, run_mode
+from experiments.paper.protocols import TASKS
 
 DEFAULT_STAT_CONCURRENCY = 6
 
@@ -30,6 +31,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_STAT_CONCURRENCY,
         help=f"Worker process count (default {DEFAULT_STAT_CONCURRENCY}).",
     )
+    parser.add_argument("--design", choices=TASKS.names,
+                        help="Canonical study design, required explicitly for a kh=0 local check.")
+    parser.add_argument("--opinion-peak-distance", type=int, choices=(20, 50), default=50,
+                        help="Peak separation in the 1001-point grid; 50 is primary, 20 is explicit sensitivity.")
+    parser.add_argument("--leiden-seed", type=int, default=20261130,
+                        help="Frozen directed-modularity Leiden analysis seed.")
     parser.add_argument("--database", type=Path, help="Independent document statistics database.")
     parser.add_argument("--raw-root", type=Path, help="Direct directory containing the raw scenario subdirectories.")
     parser.add_argument(
@@ -83,6 +90,9 @@ def main(argv: list[str] | None = None):
         endpoint_complement=args.endpoint_complement,
         task_names=args.tasks,
         metadata_source=args.metadata_source,
+        design=args.design,
+        opinion_peak_distance=args.opinion_peak_distance,
+        leiden_seed=args.leiden_seed,
     )
     print(json.dumps(result, indent=2, default=json_default))
     return result

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 c = Context(ignore_prefix="get_")
-c.set_state(active_threshold=0.98, min_inactive_value=0.75, opinion_peak_distance=50, endpoint_complement=True)
+c.set_state(active_threshold=0.98, min_inactive_value=0.75, opinion_peak_distance=50, leiden_seed=20261130, endpoint_complement=True)
 
 
 def floyd_warshall_weight_matrix(A: NDArray):
@@ -46,6 +46,7 @@ def get_fw_stats(A_in: NDArray):
 
 
 def get_triads_stats(A: NDArray):
+    """Count directed transitive two-path closures, sum((A @ A) * A), including multiplicity."""
     # A: adjacency boolean array (nonedge = 0)
     A2 = A @ A
     A_triads = np.copy(A2)
@@ -337,7 +338,7 @@ def get_n_triads_and_bc_hom(scenario_record: RawSimulationRecord):
 
 
 @c.selector
-def get_last_community_count(scenario_record: RawSimulationRecord):
+def get_last_community_count(scenario_record: RawSimulationRecord, leiden_seed: int):
     import json
     from collections import Counter
 
@@ -350,7 +351,7 @@ def get_last_community_count(scenario_record: RawSimulationRecord):
     igraph_g.add_vertices(list(last_graph.nodes()))
     igraph_g.add_edges(edges)
 
-    partition = leidenalg.find_partition(igraph_g, leidenalg.ModularityVertexPartition)
+    partition = leidenalg.find_partition(igraph_g, leidenalg.ModularityVertexPartition, seed=leiden_seed)
 
     membership = partition.membership
     result = dict(zip(last_graph.nodes(), membership))
@@ -417,6 +418,7 @@ valid_state_vars = {
     "active_threshold",
     "min_inactive_value",
     "opinion_peak_distance",
+    "leiden_seed",
     "endpoint_complement",
     "probe_binary",
 }

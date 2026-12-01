@@ -6,7 +6,52 @@ from itertools import product
 from ehk.micro.scenarios import reproducible_metadata
 from ehk.domain import Coordinates, ControlProtocol, Plan, Task, RANKED_TIE_RULE
 
-from experiments.paper.protocols import MECHANISM_CASES
+from ehk.micro.scenarios import ScenarioMetadata, create_scenario_metadata
+
+@dataclass(frozen=True)
+class MechanismCase:
+    rewiring: float
+    influence: float
+    repost_rate: float
+    recsys_type: str
+    post_retain_count: int = 3
+
+    def metadata(self, name: str) -> ScenarioMetadata:
+        return create_scenario_metadata(name, rewiring=self.rewiring, influence=self.influence,
+                                       repost_rate=self.repost_rate, recsys_type=self.recsys_type,
+                                       post_retain_count=self.post_retain_count)
+
+
+MECHANISM_CASES = {
+    "baseline": MechanismCase(rewiring=0.05, influence=0.05, repost_rate=0, recsys_type="Random"),
+    "baseline_pbs": MechanismCase(rewiring=0.025, influence=0.05, repost_rate=0, recsys_type="Random"),
+    "baseline_sbp": MechanismCase(rewiring=0.025, influence=0.005, repost_rate=0, recsys_type="Random"),
+    "influence": MechanismCase(rewiring=0.05, influence=0.1, repost_rate=0, recsys_type="Random"),
+    "retweet": MechanismCase(rewiring=0.05, influence=0.05, repost_rate=0.1, recsys_type="Random"),
+    "op_recsys": MechanismCase(rewiring=0.05, influence=0.05, repost_rate=0, recsys_type="OpinionM9"),
+    "phase1": MechanismCase(rewiring=1.0, influence=0.005, repost_rate=0.5, recsys_type="StructureM9", post_retain_count=0),
+    "phase2": MechanismCase(rewiring=1.0, influence=0.005, repost_rate=0.0, recsys_type="StructureM9", post_retain_count=0),
+    "phase3": MechanismCase(rewiring=0.1, influence=0.1, repost_rate=0.0, recsys_type="OpinionM9", post_retain_count=6),
+    "phase4": MechanismCase(rewiring=0.03, influence=1.0, repost_rate=0.0, recsys_type="OpinionM9", post_retain_count=6),
+    "phase5": MechanismCase(rewiring=0.03, influence=1.0, repost_rate=0.0, recsys_type="StructureM9", post_retain_count=0),
+}
+CASE_AXES = {"case": tuple(MECHANISM_CASES)}
+
+
+def historical_tasks() -> list[ScenarioMetadata]:
+    """Original eleven illustrative cases, retaining their archived names and defaults."""
+    return [parameters.metadata(f"s_mech_{name}") for name, parameters in MECHANISM_CASES.items()]
+
+
+def execution_tasks(*, seed_namespace: str) -> list[Task]:
+    tasks = []
+    for metadata, case in zip(historical_tasks(), MECHANISM_CASES, strict=True):
+        coordinates = Coordinates(case=case)
+        identity = {"namespace": seed_namespace, "study": "mech", "coordinates": coordinates}
+        tasks.append(Task(id=metadata.UniqueName, coordinates=coordinates,
+                          metadata=reproducible_metadata(metadata, identity)))
+    return tasks
+
 
 CASES = ("baseline_pbs", "baseline_sbp", "baseline", "op_recsys")
 ARMS = ("full", "q_zero", "alpha_zero")

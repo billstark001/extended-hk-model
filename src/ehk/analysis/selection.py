@@ -25,7 +25,7 @@ def measurement_protocol(protocol: AnalysisProtocol) -> dict[str, object]:
     """
     return {name: getattr(protocol, name) for name in (
         "metrics", "endpoint_complement", "common_statistics", "metric_revision",
-        "metadata_source", "first_passage", "opinion_peak_distance",
+        "metadata_source", "first_passage", "opinion_peak_distance", "leiden_seed", "community_partition", "triad_count",
         "active_threshold", "min_inactive_value", "extra_statistics", "versions", "native_probe",
     )}
 

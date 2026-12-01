@@ -1,145 +1,36 @@
+"""Typed microscopic statistics computation without paper designs or workspace policy."""
+
 import json
 import os
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
-import experiments.paper.protocols as cfg
-from common.experiments.registry import TaskRegistry
 from ehk.domain import ScenarioMetadata, parse_metadata
-from ehk.analysis.models import AnalysisOptions, FirstPassage, PlanSummary
-from ehk.metrics.pathway import EXCESS_THRESHOLD, OBSERVATION_INTERVAL, SEPARATION_THRESHOLD
+from ehk.analysis.records import ScenarioStatistics
 from ehk.metrics.protocol import METRIC_REVISION
 from ehk.micro.observables import c
-from ehk.analysis.records import ScenarioStatistics
-from ehk.analysis.statistics import analyze_statistics
-from ehk.analysis.locations import statistics_database
-from experiments.paths import SMP_PROBE_BINARY
-from experiments.workspaces import instance_name as resolve_instance_name
-from experiments.workspaces import workspace_dir
-
-# These 3 lists control which common statistics are present for each mode.
-EPS_COMMON_STATS = [
-    "step",
-    "active_step",
-    "active_step_threshold",
-    "g_index_mean_active",
-    "x_indices",
-    "h_index",
-    "p_index",
-    "g_index",
-    "pathway_integral",
-    "rho_edge",
-    "rho_post",
-    "event_count",
-    "event_step_mean",
-    "triads",
-    "x_mean_vars",
-    "mean_vars_smpl",
-    "last_community_count",
-    "last_community_sizes",
-    "last_opinion_peak_count",
-]
-
-GRAD_COMMON_STATS = [
-    "step",
-    "active_step",
-    "active_step_threshold",
-    "g_index_mean_active",
-    "x_indices",
-    "h_index",
-    "p_index",
-    "g_index",
-    "pathway_integral",
-    "rho_edge",
-    "rho_post",
-    "event_count",
-    "event_step_mean",
-    "triads",
-    "x_mean_vars",
-    "mean_vars_smpl",
-    "last_opinion_peak_count",
-]
-
-REP_COMMON_STATS = [
-    "step",
-    "active_step",
-    "active_step_threshold",
-    "g_index_mean_active",
-    "x_indices",
-    "h_index",
-    "p_index",
-    "g_index",
-    "pathway_integral",
-    "rho_edge",
-    "rho_post",
-    "event_count",
-    "event_step_mean",
-    "triads",
-    "x_mean_vars",
-    "mean_vars_smpl",
-    "last_community_count",
-    "last_community_sizes",
-    "last_opinion_peak_count",
-]
-
-
-def _skip_if_peak_exists(exist_stats: ScenarioStatistics | None) -> bool:
-    return _skip_gradation(exist_stats) and exist_stats.last_opinion_peak_count is not None
-
-
-def _skip_gradation(exist_stats: ScenarioStatistics | None) -> bool:
-    return (
-        exist_stats is not None
-        and exist_stats.complete
-        and exist_stats.metric_revision == METRIC_REVISION
-        and exist_stats.pathway_integral is not None
-        and exist_stats.x_indices is not None
-    )
 
 
 @dataclass(frozen=True)
-class ModeConfig:
-    name: str
-    scenarios: Callable[[], list[cfg.ScenarioMetadata]]
-    common_stats: list[str]
-    opinion_peak_distance: int
-    skip_exist: Callable[[ScenarioStatistics | None], bool]
-    include_backdrop: bool
+class AnalysisConfig:
+    common_stats: tuple[str, ...] | list[str]
+    opinion_peak_distance: int = 50
+    include_backdrop: bool = False
+    leiden_seed: int = 20261130
 
 
-MODE_CONFIGS: dict[str, ModeConfig] = {
-    "epsilon": ModeConfig(
-        name="epsilon",
-        scenarios=cfg.epsilon_tasks,
-        common_stats=EPS_COMMON_STATS,
-        opinion_peak_distance=20,
-        skip_exist=_skip_if_peak_exists,
-        include_backdrop=False,
-    ),
-    "gradation": ModeConfig(
-        name="gradation",
-        scenarios=cfg.gradation_tasks,
-        common_stats=GRAD_COMMON_STATS,
-        opinion_peak_distance=50,
-        skip_exist=_skip_gradation,
-        include_backdrop=True,
-    ),
-    "replicate": ModeConfig(
-        name="replicate",
-        scenarios=cfg.replicate_tasks,
-        common_stats=REP_COMMON_STATS,
-        opinion_peak_distance=50,
-        skip_exist=_skip_if_peak_exists,
-        include_backdrop=False,
-    ),
-}
+def statistics_complete(row: ScenarioStatistics | None) -> bool:
+    return (row is not None and row.complete and row.metric_revision == METRIC_REVISION
+            and row.pathway_integral is not None and row.x_indices is not None)
 
 
-def _populate_statistics(record: ScenarioStatistics, config: ModeConfig, include_probe: bool) -> None:
+def statistics_with_peaks_complete(row: ScenarioStatistics | None) -> bool:
+    return statistics_complete(row) and row.last_opinion_peak_count is not None
+
+
+def _populate_statistics(record: ScenarioStatistics, config: AnalysisConfig, include_probe: bool) -> None:
     selected = set(config.common_stats)
     if "step" in selected:
         record.step = c.total_steps
@@ -186,21 +77,21 @@ def _populate_statistics(record: ScenarioStatistics, config: ModeConfig, include
         record.pathway_label, record.separation_step, record.segregation_step = c.pathway_label, c.separation_step, c.segregation_step
 
 
-def get_statistics_for_mode(
+def get_statistics(
     scenario_metadata: ScenarioMetadata,
     scenario_base_path: str,
     origin: str,
     exist_stats: ScenarioStatistics | None,
-    mode: str,
+    config: AnalysisConfig,
     active_threshold=0.98,
     min_inactive_value=0.75,
     include_pathway_probe=False,
     endpoint_complement=True,
     metadata_source="record",
+    probe_binary=None,
 ):
     from smp_bindings import RawSimulationRecord
 
-    config = MODE_CONFIGS[mode]
     scenario_name = scenario_metadata.UniqueName
 
     if not os.path.isdir(os.path.join(scenario_base_path, scenario_name)):
@@ -240,10 +131,13 @@ def get_statistics_for_mode(
             active_threshold=active_threshold,
             min_inactive_value=min_inactive_value,
             opinion_peak_distance=config.opinion_peak_distance,
+            leiden_seed=config.leiden_seed,
             endpoint_complement=endpoint_complement,
         )
         if include_pathway_probe:
-            c.set_state(probe_binary=SMP_PROBE_BINARY.resolve())
+            if probe_binary is None:
+                raise ValueError("probe_binary is required for native first-passage measurements")
+            c.set_state(probe_binary=Path(probe_binary))
 
         hk_params = actual_metadata.HKParams
         record = ScenarioStatistics(
@@ -270,87 +164,3 @@ def get_statistics_for_mode(
         )
         _populate_statistics(record, config, include_pathway_probe)
         return record
-
-
-STATISTICS = TaskRegistry(MODE_CONFIGS)
-
-
-def get_mode_names() -> list[str]:
-    return sorted(STATISTICS.names)
-
-
-def run_mode(
-    mode: str,
-    instance_name: str | None,
-    concurrency: int,
-    *,
-    database=None,
-    limit=None,
-    force=False,
-    include_pathway_probe=False,
-    plan_only=False,
-    raw_root=None,
-    origin=None,
-    endpoint_complement=True,
-    task_names=None,
-    metadata_source="record",
-):
-    if mode not in MODE_CONFIGS:
-        valid = ", ".join(get_mode_names())
-        raise ValueError(f"Unsupported mode: {mode}. expected one of: {valid}")
-
-    stats_db_path = str(database or statistics_database())
-
-    if raw_root is None and instance_name is None:
-        raise ValueError("provide an instance_name or --raw-root")
-    scenario_base_path = str(Path(raw_root).resolve() if raw_root else workspace_dir(instance_name))
-    if not os.path.isdir(scenario_base_path) and not plan_only:
-        raise FileNotFoundError(scenario_base_path)
-
-    c.set_state(active_threshold=0.98, min_inactive_value=0.75, endpoint_complement=endpoint_complement)
-
-    mode_config = STATISTICS.select(mode)[0]
-    get_statistics = partial(
-        get_statistics_for_mode,
-        mode=mode,
-        include_pathway_probe=include_pathway_probe,
-        endpoint_complement=endpoint_complement,
-        metadata_source=metadata_source,
-    )
-    scenarios = mode_config.scenarios()
-    if task_names is not None:
-        requested = set(task_names)
-        available = {metadata.UniqueName for metadata in scenarios}
-        if not requested or requested - available:
-            raise ValueError(f"unknown or empty task selection: {sorted(requested - available)}")
-        scenarios = [metadata for metadata in scenarios if metadata.UniqueName in requested]
-    if limit is not None:
-        if limit < 1:
-            raise ValueError("limit must be positive")
-        scenarios = scenarios[:limit]
-    if plan_only:
-        return PlanSummary(mode, stats_db_path, scenario_base_path, len(scenarios),
-                           os.path.isdir(scenario_base_path), METRIC_REVISION,
-                           include_pathway_probe, endpoint_complement, metadata_source, tuple(scenarios))
-
-    return analyze_statistics(
-        get_statistics,
-        scenario_base_path,
-        stats_db_path,
-        origin or (str(Path(scenario_base_path).resolve()) if raw_root else resolve_instance_name(instance_name)),
-        scenarios,
-        mode=mode,
-        protocol=AnalysisOptions(
-            common_statistics=tuple(mode_config.common_stats), metric_revision=METRIC_REVISION,
-            endpoint_complement=endpoint_complement, metadata_source=metadata_source,
-            first_passage=FirstPassage(OBSERVATION_INTERVAL, SEPARATION_THRESHOLD, EXCESS_THRESHOLD)
-            if include_pathway_probe else None,
-            opinion_peak_distance=mode_config.opinion_peak_distance, active_threshold=.98,
-            min_inactive_value=.75, extra_statistics="backdrop" if mode_config.include_backdrop else "none",
-            skip_existing=mode_config.skip_exist.__name__,
-        ),
-        ignore_exist=False,
-        is_complete=mode_config.skip_exist,
-        concurrency=concurrency,
-        force=force,
-    )

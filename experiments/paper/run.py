@@ -1,4 +1,4 @@
-"""Original-paper simulation CLI; runtime wire arguments and output layouts are unchanged."""
+"""Dispatch paper experiments to their scientific owners and shared microscopic adapters."""
 
 import argparse
 import json
@@ -9,11 +9,11 @@ from common.io.json import json_default
 from experiments.paths import SMP_BINARY
 from experiments.workspaces import workspace_dir
 
-from experiments.paper.interventions.staged_switching.design import STUDIES
 from experiments.paper.sensitivity.recommender_variants.design import STUDY as IMPLEMENTATIONS
-from experiments.paper.protocols import SEED_NAMESPACE, TASKS
+from experiments.paper.protocols import SEED_NAMESPACE, TASKS, make_plan as original_plan
 from ehk.micro.original import freeze_study, run_simulations
-from experiments.paper.protocols import make_plan as original_plan
+
+STUDIES = ("staged", "staged_timing")
 
 
 def main(argv=None):
@@ -58,35 +58,31 @@ def main(argv=None):
         directory = workspace_dir(args.workspace, args.scenario) / args.scenario
         return run_study(directory, args.smp_binary or SMP_BINARY.resolve(), args.concurrency)
     if args.scenario in (*STUDIES, "recommendation"):
-        from experiments.paper.sensitivity.recommender_variants.study import make_plan, run_study
-        from experiments.paper.interventions.staged_switching.study import run_campaign
+        from experiments.paper.interventions.staged_switching import study as staged
+        from experiments.paper.interventions.timing import study as timing
 
         if args.freeze_only:
             parser.error("--freeze-only is for original-paper scenarios")
         if not 1 <= args.concurrency <= 6:
             parser.error("recommendation concurrency must be between 1 and 6")
         if args.plan_only:
-            plans = (
-                [make_plan(study) for study in STUDIES]
-                if args.scenario == "recommendation"
-                else make_plan(args.scenario)
-            )
+            plans = ([staged.make_plan("staged"), timing.make_plan()]
+                     if args.scenario == "recommendation"
+                     else timing.make_plan() if args.scenario == "staged_timing" else staged.make_plan("staged"))
             print(json.dumps(plans, indent=2, default=json_default))
             return
         if args.scenario == "recommendation":
             if args.stage_evidence:
                 parser.error("the campaign uses its own staged evidence")
-            return run_campaign(
-                workspace_dir(args.workspace), args.smp_binary or SMP_BINARY.resolve(), args.concurrency
-            )
+            return staged.run_campaign(workspace_dir(args.workspace), args.smp_binary or SMP_BINARY.resolve(),
+                                       args.concurrency)
         directory = workspace_dir(args.workspace, args.scenario) / args.scenario
-        return run_study(
-            args.scenario,
-            directory,
-            args.smp_binary or SMP_BINARY.resolve(),
-            args.concurrency,
-            stage_evidence=args.stage_evidence,
-        )
+        if args.scenario == "staged_timing":
+            return timing.run_study(args.scenario, directory, args.smp_binary or SMP_BINARY.resolve(),
+                                    args.concurrency, stage_evidence=args.stage_evidence)
+        if args.stage_evidence:
+            parser.error("--stage-evidence requires the timing follow-up")
+        return staged.run_study(args.scenario, directory, args.smp_binary or SMP_BINARY.resolve(), args.concurrency)
     if args.stage_evidence:
         parser.error("--stage-evidence requires a recommendation study")
     if args.plan_only:
@@ -101,16 +97,15 @@ def main(argv=None):
     directory.mkdir(parents=True, exist_ok=True)
     if args.freeze_only:
         return freeze_study(
-            args.scenario, directory, args.smp_binary or SMP_BINARY.resolve(), seed_namespace=args.seed_namespace
+            original_plan(args.scenario, seed_namespace=args.seed_namespace), directory, args.smp_binary or SMP_BINARY.resolve()
         )
     init_logger(None, str(directory / "logfile.log"))
     print(f"Result Directory: {directory}")
     return run_simulations(
-        args.scenario,
+        original_plan(args.scenario, seed_namespace=args.seed_namespace),
         directory,
         args.smp_binary or SMP_BINARY.resolve(),
         args.concurrency,
-        seed_namespace=args.seed_namespace,
     )
 
 

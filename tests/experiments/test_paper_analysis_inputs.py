@@ -25,7 +25,7 @@ def test_plan_selection_creates_no_output_and_rejects_unknown_tasks(tmp_path):
 def test_missing_recorded_metadata_requires_explicit_design_declaration(tmp_path, monkeypatch):
     import smp_bindings
 
-    metadata = tasks.cfg.generate_tasks("gradation")[0]
+    metadata = tasks.cfg.generate_tasks("main_scan")[0]
     (tmp_path / metadata.UniqueName).mkdir()
 
     class Raw:

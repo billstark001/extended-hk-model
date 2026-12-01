@@ -61,14 +61,17 @@ def analysis_protocol(options: AnalysisOptions | None = None) -> AnalysisProtoco
     binding_root = Path(smp_bindings.__file__).resolve().parent
     native_probe = None
     if options.first_passage is not None:
-        from experiments.paths import SMP_PROBE_BINARY
-        binary = SMP_PROBE_BINARY.resolve()
+        from common.settings import register_path
+        binary = (Path(options.probe_binary).expanduser().resolve() if options.probe_binary is not None
+                  else register_path("SMP_PROBE_BINARY", "../social-media-models/smp-probe").resolve())
         native_probe = ProbeIdentity(str(binary), sha(binary))
     return AnalysisProtocol(
         metrics=metric_protocol(endpoint_complement=options.endpoint_complement),
         endpoint_complement=options.endpoint_complement, common_statistics=options.common_statistics,
         metric_revision=options.metric_revision, metadata_source=options.metadata_source,
         first_passage=options.first_passage, opinion_peak_distance=options.opinion_peak_distance,
+        leiden_seed=options.leiden_seed, community_partition="leiden-directed-modularity-v1",
+        triad_count="directed-transitive-two-paths-v1",
         active_threshold=options.active_threshold, min_inactive_value=options.min_inactive_value,
         extra_statistics=options.extra_statistics, skip_existing=options.skip_existing,
         analysis_sources={path.relative_to(root).as_posix(): sha(path) for path in sources},

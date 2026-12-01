@@ -174,7 +174,9 @@ def parse_plan(wire):
         protocol = parse_dataclass(RecommendationProtocol, body["protocol"])
     elif profile == "paired_process_controls":
         protocol = parse_dataclass(ControlProtocol, body["protocol"])
-    elif profile in ("epsilon", "gradation", "mech", "replicate"):
+    elif profile in ("main_scan", "confidence_boundary", "pathway_cases", "closure_comparison",
+                     "confidence_boundary_kh0_local", "closure_comparison_kh0",
+                     "epsilon", "gradation", "mech", "replicate"):
         protocol = parse_dataclass(OriginalProtocol, body["protocol"])
     else:
         raise ValueError(f"unsupported EHK study profile: {profile}")

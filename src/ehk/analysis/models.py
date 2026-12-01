@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -33,7 +33,9 @@ class AnalysisOptions:
     endpoint_complement: bool = True
     metadata_source: str = "record"
     first_passage: FirstPassage | None = None
-    opinion_peak_distance: int | None = None
+    opinion_peak_distance: int | None = 50
+    leiden_seed: int = 20261130
+    probe_binary: str | None = None
     active_threshold: float = .98
     min_inactive_value: float = .75
     extra_statistics: str | None = None
@@ -49,6 +51,9 @@ class AnalysisProtocol(WireRecord):
     metadata_source: str | None = None
     first_passage: FirstPassage | None = None
     opinion_peak_distance: int | None = None
+    leiden_seed: int | None = None
+    community_partition: str | None = None
+    triad_count: str | None = None
     active_threshold: float | None = None
     min_inactive_value: float | None = None
     extra_statistics: str | None = None
@@ -140,4 +145,7 @@ class PlanSummary:
     endpoint_complement: bool
     metadata_source: str
     tasks: tuple[ScenarioMetadata, ...]
+    design: str | None = None
+    opinion_peak_distance: int = 50
+    leiden_seed: int = 20261130
     state: str = "planned"

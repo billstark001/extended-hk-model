@@ -15,16 +15,16 @@ from experiments.paper.protocols import make_plan
 
 
 def test_seeded_execution_retains_historical_names_and_has_independent_coordinates():
-    old, new = generate_tasks("gradation"), execution_tasks("gradation")
+    old, new = generate_tasks("main_scan"), execution_tasks("main_scan")
     assert [task.id for task in new] == [metadata.UniqueName for metadata in old]
     seeds = [canonical(task.metadata.RNG) for task in new]
     assert len(seeds) == len(set(seeds))
     assert new[0].coordinates == Coordinates(replicate=0, rewiring=.005, influence=.005,
                                               repost=0., recommendation="st")
     assert all(metadata.RNG is None for metadata in old)
-    assert execution_tasks("mech") == execution_tasks("mech")
-    assert execution_tasks("mech", seed_namespace="independent")[0].metadata.RNG != execution_tasks("mech")[0].metadata.RNG
-    plan = make_plan("mech")
+    assert execution_tasks("pathway_cases") == execution_tasks("pathway_cases")
+    assert execution_tasks("pathway_cases", seed_namespace="independent")[0].metadata.RNG != execution_tasks("pathway_cases")[0].metadata.RNG
+    plan = make_plan("pathway_cases")
     assert json.loads(canonical(plan))["tasks"][0]["metadata"]["RNG"]
 
 
@@ -45,12 +45,12 @@ def test_control_arms_share_initial_rng_and_change_only_the_intended_process():
 
 
 def test_seeded_runner_cannot_cache_unseeded_or_differently_seeded_output(tmp_path):
-    task = execution_tasks("mech")[0]
+    task = execution_tasks("pathway_cases")[0]
     directory = tmp_path / task.id
     directory.mkdir()
     (directory / "finished-000001.msgpack").touch()
     path = directory / "metadata.json"
-    atomic_json(path, generate_tasks("mech")[0])
+    atomic_json(path, generate_tasks("pathway_cases")[0])
     adapter = SimulationAdapter(tmp_path / "smp", tmp_path)
     with pytest.raises(ValueError, match="existing simulation differs.*RNG"):
         adapter.is_cached(task)
@@ -68,9 +68,9 @@ def test_seeded_runner_cannot_cache_unseeded_or_differently_seeded_output(tmp_pa
 def test_original_run_plan_prints_without_resolving_private_workspace(capsys):
     from experiments.paper.run import main
 
-    main(["mech", "--plan-only"])
+    main(["pathway_cases", "--plan-only"])
     plan = json.loads(capsys.readouterr().out)
-    assert plan["schema"] == 2 and plan["tasks"][0]["metadata"]["RNG"]
+    assert plan["schema"] == 3 and plan["tasks"][0]["metadata"]["RNG"]
 
 
 def test_primary_smp_adapter_isolates_mutable_metadata_in_parallel(tmp_path, monkeypatch):
@@ -78,7 +78,7 @@ def test_primary_smp_adapter_isolates_mutable_metadata_in_parallel(tmp_path, mon
     from common.experiments.execution import execute_tasks
     import smp_bindings.simulation as binding
 
-    tasks = execution_tasks("mech")[:2]
+    tasks = execution_tasks("pathway_cases")[:2]
     originals = deepcopy([task.metadata for task in tasks])
     finished = set()
 

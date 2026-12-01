@@ -14,13 +14,13 @@ chronological signed trapezoids on its own full zero-to-end adaptive grid.
 `--no-endpoint-complement` selects the existing integral-only convention.
 There is no alternate formula switch or historical multi-convention audit.
 
-Run from the model repository using its installed environment:
+Run from the model repository using its installed environment. Set `$RawRoot` to the actual archive run root; historical F-drive paths do not identify the current mounted volume:
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 .\.venv\Scripts\python.exe -m experiments.paper.analyze gradation `
-  --raw-root F:/pathway-index-scan/data2/run `
+  --raw-root $RawRoot `
   --metadata-source original-design --origin original-data2 `
   --database outputs/paper/reanalysis_20261127/stats.sqlite --concurrency 4
 ```
@@ -33,7 +33,7 @@ raw files; RNG provenance remains unavailable. Population size is read and
 validated from actual history. Existing metadata cannot be overridden through
 this declaration. The raw files are never rewritten.
 
-The modes are `gradation`, `epsilon`, and `replicate`. Omission of `--tasks` and
+The saved-statistics modes are `gradation`, `epsilon`, and `replicate`. Generation uses canonical `main_scan`, `confidence_boundary` and `closure_comparison` profiles. Select a local history-0 check with the explicit `--design` profile; it is not inferred from a path. Omission of `--tasks` and
 `--limit` selects the entire design. `--tasks NAME ...` selects named tasks;
 `--limit N` selects a bounded prefix. `--plan-only` performs no writes.
 `--raw-root` selects a direct directory; the positional workspace name selects a
@@ -69,3 +69,5 @@ is specified independently; it is not a first-passage classifier.
 
 See [the workflow guide](ehk-reanalysis-20261122.md) for paired-study
 SQLite import, full metric collection and figure entry points.
+
+New seeded epsilon and closure designs prescribe common initialization seeds across treatments; old source metadata is not rewritten. The primary new opinion-peak distance is 50; `--opinion-peak-distance 20` is an explicit sensitivity. Each analysis records its peak settings and Leiden seed. Database parsing is owned by `ehk.analysis.locations`; scientific origins, design and result protocols remain explicit.

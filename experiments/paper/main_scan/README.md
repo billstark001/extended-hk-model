@@ -1,4 +1,28 @@
-# Formal main-scan figures
+# Main parameter scan and formal figures
+
+## Bounded workflow verification
+
+`python -m experiments.paper.main_scan.smoke` generates, measures and renders
+three declared `(alpha,q)` points: `(.03,.10),(.05,.05),(.10,.03)`. Repeat 0
+covers all four repost probabilities and St0/Op0/Op2/Op6: 48 trajectories, each
+with 500 nodes and a maximum of 2048 steps. These are bounded execution checks;
+the original 12,288-task declaration and 20,000-step cap remain unchanged.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$env:OMP_NUM_THREADS='1'
+python -m experiments.paper.main_scan.smoke `
+  --directory E:/ResearchData/ehk/original/20261201/main-scan-smoke `
+  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --workers 4
+```
+
+On 2026-12-01 all 48 generation and measurement tasks completed and six PDF/PNG
+figure exports were produced. `selection.json` declares the bounded scope;
+`verification.json`, the native `.paper-runtime` plan/binding, raw histories and
+`statistics/stats-v3.sqlite` retain actual producer identities. Select a new
+directory when the frozen producer binding changes.
+
+The `main_scan` generation profile owns the original `12 repeats × 8 alpha × 8 q × 4 p × 4 recommendation/history settings` design (12,288 runs). Its alpha/q axis is `.005,.01,.03,.05,.1,.3,.5,1`, p is `0,.1,.25,.5`, and settings are StructureM9 history 0 plus OpinionM9 history 0/2/6. Preview with `python -m experiments.paper.run main_scan --plan-only`; use a new `--run-dir` and the actual corrected executable for a new seeded run. New original-profile generation and the distinct saved-statistics mode `gradation` are explained in the [reproduction guide](../../../docs/paper-reproduction.md).
 
 Run these commands from the model repository in PowerShell. They read existing
 statistics only; they do not start simulations or recompute state indices.
@@ -33,26 +57,26 @@ if ($LASTEXITCODE -ne 0) { throw 'main_scan plotting failed' }
 foreach ($FigureCutoff in @('0.6', '0.7')) {
   & $FigurePython -m experiments.paper.mechanisms.network_structure.plot @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
-    --output "$FigureOutput/iw-$FigureCutoff/pathway_index"
+    --output "$FigureOutput/iw-$FigureCutoff/network_structure"
   if ($LASTEXITCODE -ne 0) { throw 'Figure 5 plotting failed' }
   & $FigurePython -m experiments.paper.mechanisms.network_structure.plot_raw @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
-    --output "$FigureOutput/iw-$FigureCutoff/pathway_index"
+    --output "$FigureOutput/iw-$FigureCutoff/network_structure"
   if ($LASTEXITCODE -ne 0) { throw 'history-control plotting failed' }
   & $FigurePython -m experiments.paper.reposting.natural_evolution.plot_cluster_and_repost @FigureSelection `
     --history-scope original-design --cutoff $FigureCutoff `
-    --output "$FigureOutput/iw-$FigureCutoff/mechanism_cases"
+    --output "$FigureOutput/iw-$FigureCutoff/reposting"
   if ($LASTEXITCODE -ne 0) { throw 'cluster/repost plotting failed' }
 }
 
 # This figure already separates St0/Op0/Op2/Op6 and repost probabilities.
 & $FigurePython -m experiments.paper.main_scan.plot_trajectories @FigureSelection `
-  --output "$FigureOutput/pathway_index"
+  --output "$FigureOutput/main_scan"
 if ($LASTEXITCODE -ne 0) { throw 'trajectory plotting failed' }
 
 # Optional auxiliary subset: separate zero/figures, without overwriting main figures.
 & $FigurePython -m experiments.paper.mechanisms.network_structure.plot @FigureSelection `
-  --history-scope zero --cutoff 0.6 --output "$FigureOutput/iw-0.6/pathway_index"
+  --history-scope zero --cutoff 0.6 --output "$FigureOutput/iw-0.6/network_structure"
 if ($LASTEXITCODE -ne 0) { throw 'zero-history plotting failed' }
 ```
 
@@ -82,7 +106,7 @@ recommended. `--cutoff` takes precedence over `EHK_IW_CUTOFF`.
 
 ## Read separate statistics databases
 
-All original figure entries and `pathway_index.grouped_summary` accept repeated
+All original figure entries and `mechanisms.network_structure.grouped_summary` accept repeated
 `--database` arguments. For the separate data1 and data2/data3 databases, select
 the physical inputs and the three origins explicitly:
 
