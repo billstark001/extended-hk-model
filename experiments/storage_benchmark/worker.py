@@ -23,7 +23,7 @@ def _catalog(path):
 
 
 def _choose_queries(catalog):
-    anchor = next((row for row in catalog if row.get("mode") == "gradation"), catalog[len(catalog) // 2])
+    anchor = next((row for row in catalog if row.get("mode") == "main_scan"), catalog[len(catalog) // 2])
     scope = {key: anchor[key] for key in ("origin", "mode", "analysis_id")}
     selective = {**scope, **{key: anchor[key] for key in ("recsys_type", "decay", "rewiring", "repost_rate")}}
     if "post_retain_count" in anchor:
@@ -33,12 +33,11 @@ def _choose_queries(catalog):
 
 
 def run(request):
+    source_options = {}
     if request.get("sources_pack"):
         import hashlib
 
         import numpy as np
-
-        from . import corpus
 
         packed = Path(request["sources_pack"]).read_bytes()
         if hashlib.sha256(packed).hexdigest() != request["sources_pack_sha256"]:
@@ -46,10 +45,9 @@ def run(request):
         sources = json.loads(packed)
         sources["lengths"] = np.asarray(sources["lengths"], dtype=np.int64)
         sources["length_probabilities"] = np.asarray(sources["length_probabilities"], dtype=float)
-        sources["actual_files"] = [Path(path) for path in sources["actual_files"]]
-        corpus.load_sources = lambda: sources
+        source_options["sources"] = sources
     profile, backend_name = request["profile"], request["backend"]
-    profile_info = get_profile(profile)
+    profile_info = get_profile(profile, **source_options)
     count = request.get("limit") or profile_info["count"]
     directory = Path(request["directory"])
     catalog = _catalog(request["catalog"])
@@ -76,7 +74,7 @@ def run(request):
         if action == "load":
             total_started = time.perf_counter()
             input_digest = __import__("hashlib").sha256()
-            for index, document in enumerate(iter_documents(profile, limit=count)):
+            for index, document in enumerate(iter_documents(profile, limit=count, **source_options)):
                 expected = catalog[index]
                 if document_digest(document) != expected["full_digest"]:
                     raise ValueError("corpus is not deterministic")
@@ -140,7 +138,7 @@ def run(request):
                 before = time.perf_counter()
                 backend.update_state(identifier, state)
                 timings.append(time.perf_counter() - before)
-                expected = document_at(index, profile)
+                expected = document_at(index, profile, **source_options)
                 expected.update(state)
                 if document_digest(backend.get(identifier)) != document_digest(expected):
                     raise ValueError("state update changed unrelated payload")

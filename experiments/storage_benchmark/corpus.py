@@ -6,28 +6,35 @@ remain NumPy values until a shared benchmark codec prepares them for a backend.
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import json
 import sqlite3
 from collections import Counter
 from contextlib import closing
 from copy import deepcopy
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-from experiments.paper.protocols import TASKS, execution_tasks
+from experiments.paper.protocols import execution_tasks
+from ehk.analysis.storage import StudyStore
+from ehk.domain import StagedResult, parse_plan, read_plan, to_wire
 
 ROOT = Path(__file__).resolve().parents[2]
-STUDY = ROOT / "outputs/paper/recommendation_manuscript/completed_20261119/data/study"
-SCHEMA_DATABASE = ROOT / "outputs/experiments/paper/reanalysis_smoke_20261122/stats-final.sqlite"
-PROBE_DIRECTORY = ROOT / "outputs/experiments/paper/mechanism_cases/social_force_probe"
 CORPUS_SEED = 2026112201
-CORPUS_REVISION = "research-storage-corpus-v2"
+CORPUS_REVISION = "research-storage-corpus-v3"
 FULL_PAPER_COUNT = 14099
 PROFILES = ("actual_available", "full_paper", "versioned_2x")
+PAPER_PROFILES = ("confidence_boundary", "main_scan", "pathway_cases", "closure_comparison")
+
+
+@dataclass(frozen=True)
+class SourcePaths:
+    schema_database: Path
+    study: Path
+    probe_directory: Path
 
 
 def _sha(path):
@@ -47,48 +54,81 @@ def _json_bytes(value):
 
 
 def _source(path, **values):
-    return {"path": str(Path(path).relative_to(ROOT)), "sha256": _sha(path), **values}
+    return {"path": str(Path(path).resolve()), "sha256": _sha(path), **values}
 
 
-@lru_cache(maxsize=1)
-def load_sources():
+def _snapshot(path):
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"storage corpus source is unavailable: {path}")
+    wal = Path(str(path) + "-wal")
+    if wal.is_file() and wal.stat().st_size:
+        raise ValueError(f"use a frozen SQLite backup with no pending WAL: {path}")
+    return _source(path)
+
+
+def paper_tasks():
+    """Serialize typed designs at the corpus boundary, retaining current profile names."""
+    tasks = [dict(to_wire(task), mode=profile)
+             for profile in PAPER_PROFILES for task in execution_tasks(profile)]
+    if len(tasks) != FULL_PAPER_COUNT:
+        raise ValueError("original paper task count changed; revise this corpus explicitly")
+    return tasks
+
+
+def load_sources(paths: SourcePaths | None = None):
     """Measure available exports; fail rather than silently invent missing sources.
 
-    All SQLite access is read-only. This caches small schema/provenance objects,
-    not the full corpus or all exported trajectories.
+    All SQLite access is read-only. Only schema/provenance and source identities
+    are retained, not the full corpus or all observed trajectories.
     """
-    required = [SCHEMA_DATABASE, STUDY / "plan.json", PROBE_DIRECTORY / "counterfactual_probe_baseline.npz"]
+    if paths is None:
+        raise ValueError("explicit --schema-database, --study and --probe-directory are required")
+    schema_database = Path(paths.schema_database).resolve()
+    study = Path(paths.study).resolve()
+    probe_directory = Path(paths.probe_directory).resolve()
+    required = [schema_database, study / "plan.json", study / "analysis.sqlite",
+                probe_directory / "counterfactual_probe_baseline.npz"]
     for path in required:
         if not path.is_file():
             raise FileNotFoundError(f"storage corpus source is unavailable: {path}")
-    with closing(sqlite3.connect(SCHEMA_DATABASE.resolve().as_uri() + "?mode=ro", uri=True)) as database:
+    schema_source = _snapshot(schema_database)
+    actual_source = _snapshot(study / "analysis.sqlite")
+    plan_source = _source(study / "plan.json")
+    with closing(sqlite3.connect(schema_database.as_uri() + "?mode=ro", uri=True)) as database:
         rows = database.execute("SELECT body FROM documents ORDER BY namespace,key").fetchall()
+    rows = [(row, json.loads(row[0])) for row in rows]
+    rows = [(row, item) for row, item in rows
+            if all(item.get(key) is not None for key in ("name", "metadata", "protocol", "source"))]
     if not rows:
-        raise ValueError("the real analysis schema database is empty")
-    schemas = [json.loads(row[0]) for row in rows]
+        raise ValueError("the analysis schema database contains no statistics documents")
+    schemas = [item for _, item in rows]
     schema = next((value for value in schemas if value.get("name", "").endswith("_full")), schemas[0])
-    plan = json.loads((STUDY / "plan.json").read_text())
-    tasks = {task["id"]: task for task in plan["tasks"]}
-    files = sorted((STUDY / "records").glob("*.json.gz"))
-    if not files:
-        raise ValueError("no actual staged summary records are available")
+    plan = read_plan(study / "plan.json")
+    if plan.profile != "staged":
+        raise ValueError("storage calibration requires an explicitly selected staged study")
+    tasks = {task.id: to_wire(task) for task in plan.tasks}
     references, branches, final_sizes = Counter(), Counter(), Counter()
-    real_files = []
-    for path in files:
-        with gzip.open(path, "rt") as handle:
-            envelope = json.load(handle)
-        result = envelope["result"]
-        if path.stem.removesuffix(".json") not in tasks:
-            raise ValueError(f"actual summary is outside its plan: {path}")
-        reference = result["reference"]
-        references[len(reference["endpoints"])] += 1
-        final_sizes[len(reference["final_opinions"])] += 1
-        for stage in result.get("stages", {}).values():
-            for arm in stage["arms"].values():
-                branches[len(arm["endpoints"])] += 1
-                final_sizes[len(arm["final_opinions"])] += 1
-        real_files.append(_source(path, task_id=path.stem.removesuffix(".json")))
-    probe_files = sorted(PROBE_DIRECTORY.glob("counterfactual_probe_*.npz"))
+    actual_ids, real_records = [], []
+    with StudyStore(study, readonly=True) as store:
+        for task in plan.tasks:
+            entry = store.get_task(task, plan)
+            if entry is None:
+                continue
+            result = entry.result
+            if not isinstance(result, StagedResult):
+                raise ValueError(f"not a staged observation: {task.id}")
+            references[len(result.reference.endpoints)] += 1
+            final_sizes[len(result.reference.final_opinions)] += 1
+            for stage in result.stages.values():
+                for arm in stage.arms.values():
+                    branches[len(arm.endpoints)] += 1
+                    final_sizes[len(arm.final_opinions)] += 1
+            actual_ids.append(task.id)
+            real_records.append(dict(task_id=task.id, document_sha256=_identity(to_wire(entry))))
+    if not actual_ids:
+        raise ValueError("no committed staged observations are available")
+    probe_files = sorted(probe_directory.glob("counterfactual_probe_*.npz"))
     probe_shapes = {}
     for path in probe_files:
         with np.load(path, allow_pickle=False) as arrays:
@@ -100,12 +140,9 @@ def load_sources():
         if probe_shapes and shapes != probe_shapes:
             raise ValueError("observed mechanism probe array shapes differ")
         probe_shapes = shapes
-    paper_tasks = []
-    for mode in TASKS.names:
-        for task in execution_tasks(mode):
-            paper_tasks.append({**task, "mode": mode})
-    if len(paper_tasks) != FULL_PAPER_COUNT:
-        raise ValueError("original paper task count changed; revise this corpus explicitly")
+    if not probe_shapes:
+        raise ValueError("mechanism probes contain no numeric arrays")
+    generated_tasks = paper_tasks()
     combined = references + branches
     lengths = np.array(sorted(combined), dtype=np.int64)
     counts = np.array([combined[int(length)] for length in lengths], dtype=np.float64)
@@ -119,26 +156,34 @@ def load_sources():
             "source_bytes": _json_bytes(item["source"]),
             "row_sha256": hashlib.sha256(row[0].encode()).hexdigest(),
         }
-        for row, item in zip(rows, schemas, strict=True)
+        for row, item in rows
     ]
+    for source in (schema_source, actual_source):
+        if _snapshot(source["path"]) != source:
+            raise ValueError(f"corpus source changed during inventory: {source['path']}")
+    if _sha(plan_source["path"]) != plan_source["sha256"]:
+        raise ValueError("corpus source plan changed during inventory")
     return {
         "schema": schema,
-        "tasks": paper_tasks,
+        "tasks": generated_tasks,
         "actual_tasks": tasks,
-        "actual_files": files,
-        "actual_protocol": plan["protocol"],
+        "actual_ids": actual_ids,
+        "actual_study": str(study),
+        "actual_plan": to_wire(plan),
+        "actual_protocol": to_wire(plan.protocol),
         "lengths": lengths,
         "length_probabilities": counts / counts.sum(),
         "final_opinion_size": final_sizes.most_common(1)[0][0],
         "probe_shapes": probe_shapes,
         "provenance": {
-            "schema_database": _source(SCHEMA_DATABASE),
+            "schema_database": schema_source,
             "schema_rows": schema_measurements,
-            "actual_plan": _source(STUDY / "plan.json"),
-            "actual_records": real_files,
+            "actual_plan": plan_source,
+            "actual_database": actual_source,
+            "actual_records": real_records,
             "mechanism_probes": [_source(path) for path in probe_files],
             "original_scenario_source": _source(ROOT / "experiments/paper/protocols.py"),
-            "original_mode_counts": dict(Counter(task["mode"] for task in paper_tasks)),
+            "original_mode_counts": dict(Counter(task["mode"] for task in generated_tasks)),
             "observed_reference_lengths": dict(references),
             "observed_branch_lengths": dict(branches),
             "observed_final_opinion_sizes": dict(final_sizes),
@@ -148,16 +193,16 @@ def load_sources():
     }
 
 
-def get_profile(profile="full_paper"):
+def get_profile(profile="full_paper", *, sources=None):
     """Return count and auditable measured-source/assumption information."""
     if profile not in PROFILES:
         raise ValueError(f"unknown corpus profile: {profile}")
-    sources = load_sources()
+    sources = load_sources() if sources is None else sources
     actual = profile == "actual_available"
     revisions = 2 if profile == "versioned_2x" else 1
     return {
         "profile": profile,
-        "count": len(sources["actual_files"]) if actual else FULL_PAPER_COUNT * revisions,
+        "count": len(sources["actual_ids"]) if actual else FULL_PAPER_COUNT * revisions,
         "revisions": revisions,
         "corpus_revision": CORPUS_REVISION,
         "seed": CORPUS_SEED,
@@ -176,11 +221,11 @@ def get_profile(profile="full_paper"):
         if actual
         else [
             "The complete original-paper task coordinates are real, but generated numerical results are not simulations.",
-            "33/129-point probabilities are measured across available staged branches/reference runs, not the offline original scan.",
+            "Observation-length probabilities are measured across the selected staged branches/reference runs, not the offline original scan.",
             "The measured staged length mixture is transferred to the original-paper analysis schema as a storage-size assumption.",
-            "500 final opinions are included as a measured summary shape, not as an observed field of every original scan statistic.",
+            "Final-opinion count is calibrated from the selected summaries, not an observed field of every original scan statistic.",
             "Synthetic horizons are independently chosen between 1024 and the original 20000-step cap; their distribution is not an observed stopping-time estimate.",
-            "Only the 11 mechanism tasks receive probe grids, matching the available 11 probe exports and their exact dimensions.",
+            "Only the 11 pathway-case tasks receive probe grids, using the selected NPZ dimensions.",
             "Additional analysis revisions contain independently perturbed synthetic arrays; no dataset-wide constant padding is used.",
         ],
     }
@@ -243,14 +288,24 @@ def _actual_arm(arm, prefix):
     }
 
 
+@lru_cache(maxsize=1)
+def _actual_plan(serialized):
+    return parse_plan(json.loads(serialized))
+
+
 def _actual_document(index, sources):
-    path = sources["actual_files"][index]
-    content = path.read_bytes()
-    if hashlib.sha256(content).hexdigest() != sources["provenance"]["actual_records"][index]["sha256"]:
-        raise ValueError(f"actual corpus source changed after inventory: {path}")
-    envelope = json.loads(gzip.decompress(content))
+    task_id = sources["actual_ids"][index]
+    plan_source = sources["provenance"]["actual_plan"]
+    if _sha(plan_source["path"]) != plan_source["sha256"]:
+        raise ValueError("actual corpus source plan changed after inventory")
+    plan = _actual_plan(json.dumps(sources["actual_plan"], sort_keys=True))
+    task = next(task for task in plan.tasks if task.id == task_id)
+    with StudyStore(sources["actual_study"], readonly=True) as store:
+        saved = store.get_task(task, plan)
+    envelope = None if saved is None else to_wire(saved)
+    if envelope is None or _identity(envelope) != sources["provenance"]["actual_records"][index]["document_sha256"]:
+        raise ValueError(f"actual corpus source changed after inventory: {task_id}")
     result = envelope["result"]
-    task_id = path.stem.removesuffix(".json")
     metadata = deepcopy(sources["actual_tasks"][task_id]["metadata"])
     analysis_id = "actual-staged-summary-transform-v1"
     identifier = _identity(["actual-staged", task_id, analysis_id])
@@ -340,7 +395,7 @@ def _synthetic_document(index, sources):
         "opinion_diff_seg_std": generator.uniform(0.01, 0.1, 5).astype(np.float64),
         "final_opinions": np.sort(np.clip(terminal, -1, 1)).astype(np.float64),
     }
-    if task["mode"] == "mech":
+    if task["mode"] == "pathway_cases":
         probe = {}
         # Source packs sort JSON keys; consume the RNG in that same stable order.
         for name in sorted(sources["probe_shapes"]):
@@ -375,13 +430,13 @@ def _synthetic_document(index, sources):
     }
 
 
-def document_at(index, profile="full_paper"):
+def document_at(index, profile="full_paper", *, sources=None):
     """Regenerate one document independently of iteration/worker scheduling."""
     if profile not in PROFILES:
         raise ValueError(f"unknown corpus profile: {profile}")
-    sources = load_sources()
+    sources = load_sources() if sources is None else sources
     count = (
-        len(sources["actual_files"])
+        len(sources["actual_ids"])
         if profile == "actual_available"
         else FULL_PAPER_COUNT * (2 if profile == "versioned_2x" else 1)
     )
@@ -390,11 +445,12 @@ def document_at(index, profile="full_paper"):
     return _actual_document(index, sources) if profile == "actual_available" else _synthetic_document(index, sources)
 
 
-def iter_documents(profile="full_paper", limit=None):
-    count = get_profile(profile)["count"]
+def iter_documents(profile="full_paper", limit=None, *, sources=None):
+    sources = load_sources() if sources is None else sources
+    count = get_profile(profile, sources=sources)["count"]
     if limit is not None:
         if type(limit) is not int or limit < 0:
             raise ValueError("limit must be a nonnegative integer")
         count = min(count, limit)
     for index in range(count):
-        yield document_at(index, profile)
+        yield document_at(index, profile, sources=sources)

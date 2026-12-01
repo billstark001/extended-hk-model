@@ -2,7 +2,6 @@
 
 import json
 from copy import deepcopy
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -23,6 +22,56 @@ def test_content_check_covers_array_shape_dtype_and_nested_values():
         assert document_digest(original) != document_digest({**original, "payload": {"nested": [changed]}})
     assert payload_size(original["payload"]) == 32
     assert header_document(original) == {"_id": "a", "complete": True}
+
+
+def test_windows_peak_rss_uses_the_native_high_water_measurement(monkeypatch):
+    import psutil
+    from experiments.storage_benchmark import common
+
+    monkeypatch.setattr(common.sys, "platform", "win32")
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(
+        memory_info=lambda: SimpleNamespace(rss=4096, peak_wset=8192)))
+    assert common.peak_rss_bytes() == 8192
+
+
+def test_allocation_count_is_not_reported_as_zero_when_unavailable(tmp_path):
+    from experiments.storage_benchmark.common import directory_size
+
+    path = tmp_path / "sample"
+    path.write_bytes(b"one measured file")
+    measured = directory_size(tmp_path)
+    assert measured["apparent_bytes"] == len(b"one measured file")
+    if hasattr(path.stat(), "st_blocks"):
+        assert measured["allocated_bytes"] == path.stat().st_blocks * 512
+    else:
+        assert measured["allocated_bytes"] is None
+
+
+def test_windows_worker_limit_kills_only_its_own_child(tmp_path, monkeypatch):
+    import psutil
+
+    class Child:
+        pid = 123
+        killed = False
+        waited = False
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self):
+            self.waited = True
+
+    child = Child()
+    monkeypatch.setattr(driver, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(driver.subprocess, "Popen", lambda *args, **kwargs: child)
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(
+        memory_info=lambda: SimpleNamespace(rss=5 * 1024**3)))
+    with pytest.raises(RuntimeError, match="4 GiB"):
+        driver._execute({}, tmp_path / "result.json", tmp_path, {})
+    assert child.killed and child.waited
 
 
 def test_changed_frozen_plan_fails_before_worker_launch(tmp_path):
@@ -89,10 +138,11 @@ def _roundtrip_fixture(tmp_path, monkeypatch, *, sorted_fields):
     sources = {
         "lengths": np.array([3, 5], dtype=np.int64),
         "length_probabilities": np.array([0.5, 0.5]),
-        "actual_files": [tmp_path / f"source-{index}" for index in range(3)],
+        "actual_ids": [f"source-{index}" for index in range(3)],
         "tasks": [
             {"mode": family}
-            for family in ("epsilon", "epsilon", "gradation", "gradation", "mech", "mech", "replicate", "replicate")
+            for family in ("confidence_boundary", "confidence_boundary", "main_scan", "main_scan",
+                           "pathway_cases", "pathway_cases", "closure_comparison", "closure_comparison")
         ],
         "probe_shapes": {"z": [3], "a": [3]},
     }
@@ -103,15 +153,15 @@ def _roundtrip_fixture(tmp_path, monkeypatch, *, sorted_fields):
     monkeypatch.setattr(driver, "load_sources", loader)
     monkeypatch.setattr(corpus, "load_sources", loader)
 
-    def generate(index, profile):
-        state = corpus.load_sources()
+    def generate(index, profile, *, sources=None):
+        state = corpus.load_sources() if sources is None else sources
         assert state["lengths"].dtype == np.int64
-        assert all(isinstance(path, Path) for path in state["actual_files"])
+        assert all(isinstance(value, str) for value in state["actual_ids"])
         revision, task = divmod(index, len(state["tasks"]))
         family = state["tasks"][task]["mode"]
         rng = np.random.default_rng(index)
         names = sorted(state["probe_shapes"]) if sorted_fields else state["probe_shapes"]
-        payload = {name: rng.normal(size=3) for name in names} if family == "mech" else {"series": rng.normal(size=3)}
+        payload = {name: rng.normal(size=3) for name in names} if family == "pathway_cases" else {"series": rng.normal(size=3)}
         return {"_id": f"{profile}-{index}", "mode": family, "analysis_id": str(revision), "payload": payload}
 
     monkeypatch.setattr(corpus, "document_at", generate)
@@ -129,7 +179,7 @@ def test_preflight_covers_families_all_mechanisms_and_revision_boundaries(tmp_pa
     selected = {sample["index"] for sample in by_profile["versioned_2x"]}
     assert {4, 5, 12, 13, 7, 8, 9} <= selected
     assert len(by_profile["actual_available"]) == 3
-    assert driver._unpack_sources(packed)["actual_files"] == sources["actual_files"]
+    assert driver._unpack_sources(packed)["actual_ids"] == sources["actual_ids"]
 
 
 def test_preflight_rejects_rng_order_changes_before_even_limited_catalog_generation(tmp_path, monkeypatch):
@@ -137,7 +187,7 @@ def test_preflight_rejects_rng_order_changes_before_even_limited_catalog_generat
     monkeypatch.setattr(
         driver, "iter_documents", lambda *_args, **_kwargs: pytest.fail("catalog generated before preflight")
     )
-    with pytest.raises(ValueError, match="index=4 family=mech"):
+    with pytest.raises(ValueError, match="index=4 family=pathway_cases"):
         driver.prepare(tmp_path / "new-campaign", tmp_path / "vendor", profiles=("full_paper",), limit=1)
     assert corpus.load_sources is loader
     report = json.loads((tmp_path / "new-campaign/source-pack-preflight.json").read_text())
@@ -149,11 +199,11 @@ def test_preflight_rejects_rng_order_changes_before_even_limited_catalog_generat
 @pytest.fixture
 def prepare_fixture(tmp_path, monkeypatch):
     _roundtrip_fixture(tmp_path, monkeypatch, sorted_fields=True)
-    monkeypatch.setattr(driver, "get_profile", lambda _profile: {"count": 2})
+    monkeypatch.setattr(driver, "get_profile", lambda _profile, **kwargs: {"count": 2})
     monkeypatch.setattr(
         driver,
         "iter_documents",
-        lambda profile, limit=None: (corpus.document_at(index, profile) for index in range(limit or 2)),
+        lambda profile, limit=None, **kwargs: (corpus.document_at(index, profile, **kwargs) for index in range(limit or 2)),
     )
     monkeypatch.setattr(driver, "_hardware", lambda: {"fixture": True})
     return tmp_path / "vendor"
@@ -297,10 +347,12 @@ def test_subset_resume_skips_only_matching_successful_jobs(tmp_path, prepare_fix
 def test_prepare_cli_passes_explicit_selections_and_retains_defaults(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(driver, "prepare", lambda *_args, **kwargs: calls.append(kwargs))
-    base = ["prepare", "--directory", str(tmp_path)]
+    base = ["prepare", "--directory", str(tmp_path), "--schema-database", str(tmp_path / "stats.sqlite"),
+            "--study", str(tmp_path / "staged"), "--probe-directory", str(tmp_path / "probes")]
     driver.main(base)
     assert calls[-1]["backends"] == driver.BACKENDS
     assert calls[-1]["actions"] == driver.ACTIONS
+    assert calls[-1]["source_paths"] == corpus.SourcePaths(tmp_path / "stats.sqlite", tmp_path / "staged", tmp_path / "probes")
     driver.main([*base, "--backends", "indexed_split", "sqlite_optimized", "--actions", "scan_metadata", "scan_full"])
     assert calls[-1]["backends"] == ["indexed_split", "sqlite_optimized"]
     assert calls[-1]["actions"] == ["scan_metadata", "scan_full"]
@@ -315,6 +367,9 @@ def test_prepare_cli_passes_explicit_selections_and_retains_defaults(tmp_path, m
         ["prepare", "--actions", "missing"],
         ["run", "--backends", "sqlite_optimized"],
         ["report", "--actions", "scan_full"],
+        ["prepare"],
+        ["run", "--study", "another-study"],
+        ["report", "--schema-database", "another.sqlite"],
     ],
 )
 def test_cli_rejects_missing_unknown_or_unfrozen_overrides(tmp_path, arguments):

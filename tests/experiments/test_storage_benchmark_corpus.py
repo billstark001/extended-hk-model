@@ -1,15 +1,20 @@
 """Corpus identity and source transformations, independent of database adapters."""
 
-import gzip
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from common.io.json import atomic_json
+from common.storage.documents import DocumentStore
+from ehk.analysis.storage import StudyStore
+from ehk.domain import freeze_plan, to_wire
 from experiments.storage_benchmark import corpus
+from tests.experiments import recommendation_fixtures as f
 
 
 def _array_digest(value):
@@ -22,55 +27,60 @@ def _array_digest(value):
     return value
 
 
+def _frozen_source_files(tmp_path):
+    study = tmp_path / "staged"
+    full = f.plan()
+    plan = freeze_plan(study / "plan.json", replace(full, tasks=full.tasks[:1]))
+    observation = f.arm(endpoints=(f.point(0, separation=.2),
+        f.point(16, separation=.4, counters=replace(f.exposure(), rewires=3))),
+        opinions=(-.5, .5), raw_record="raw/fixture")
+    with StudyStore(study) as store:
+        store.put_task(plan.tasks[0], replace(f.staged(), reference=observation), plan=plan)
+    schema = tmp_path / "stats.sqlite"
+    with DocumentStore(schema) as store:
+        store.put("statistics", "one", dict(name="fixture_full", metadata=to_wire(plan.tasks[0].metadata),
+                  protocol={"verification": "real-schema-template"}, source={"directory": "original", "files": []}))
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    shapes = {"z_force": [11, 201], "a_force": [3, 7], "x": [201], "potential": [11, 201]}
+    np.savez(probes / "counterfactual_probe_baseline.npz", **{key: np.zeros(shape) for key, shape in shapes.items()})
+    return corpus.SourcePaths(schema, study, probes), plan
+
+
 @pytest.fixture
 def fixture_sources(tmp_path, monkeypatch):
-    metadata = {
-        "UniqueName": "fixture",
-        "HKParams": {"Influence": 0.05, "RewiringRate": 0.1, "RepostRate": 0.25, "Tolerance": 0.45},
-        "RecsysFactoryType": "OpinionM9",
-        "PostRetainCount": 2,
-    }
+    paths, plan = _frozen_source_files(tmp_path)
+    metadata = to_wire(plan.tasks[0].metadata)
     tasks = [
         {
             "id": f"s_fixture_{index}",
-            "mode": "epsilon"
+            "mode": "confidence_boundary"
             if index < 1600
-            else "gradation"
+            else "main_scan"
             if index < 13888
-            else "mech"
+            else "pathway_cases"
             if index < 13899
-            else "replicate",
+            else "closure_comparison",
             "metadata": metadata,
         }
         for index in range(corpus.FULL_PAPER_COUNT)
     ]
-    path = tmp_path / "actual.json.gz"
-    arm = {
-        "endpoints": [
-            {"step": 0, "pathway": {"separation": 0.2}, "exposure": {"rewires": 0}},
-            {"step": 16, "pathway": {"separation": 0.4}, "exposure": {"rewires": 3}},
-        ],
-        "final_opinions": [-0.5, 0.5],
-        "raw_record": "raw/fixture",
-        "stopped_at": 16,
-        "stop_reason": "horizon",
-        "terminal": {},
-        "rng": {"Seed1": "0x01"},
-    }
-    with gzip.open(path, "wt") as stream:
-        json.dump({"task_fingerprint": "actual-task", "result": {"reference": arm, "stages": {}}}, stream)
+    with StudyStore(paths.study, readonly=True) as store:
+        actual = to_wire(store.get_task(plan.tasks[0], plan))
     sources = {
         "tasks": tasks,
         "schema": {
             "protocol": {"verification": "real-schema-template"},
             "source": {"directory": "original", "files": [{"sha256": "real-source"}]},
         },
-        "actual_files": [path],
-        "actual_tasks": {"actual": {"metadata": metadata}},
-        "actual_protocol": {"cadence": 16},
+        "actual_ids": [plan.tasks[0].id],
+        "actual_study": str(paths.study),
+        "actual_plan": to_wire(plan),
+        "actual_tasks": {plan.tasks[0].id: to_wire(plan.tasks[0])},
+        "actual_protocol": to_wire(plan.protocol),
         "provenance": {
-            "actual_records": [{"path": "actual.json.gz", "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}],
-            "actual_plan": {"sha256": "actual-plan"},
+            "actual_records": [{"task_id": plan.tasks[0].id, "document_sha256": corpus._identity(actual)}],
+            "actual_plan": corpus._source(paths.study / "plan.json"),
             "observed_reference_lengths": {2: 1},
             "observed_branch_lengths": {},
         },
@@ -130,7 +140,7 @@ def test_payload_shapes_use_measured_sizes_and_mechanism_grids(fixture_sources):
 def test_actual_profile_preserves_observed_values_and_measure_names(fixture_sources):
     document = corpus.document_at(0, "actual_available")
     assert document["source"]["kind"] == "actual_exported_summary"
-    assert document["metadata"] == fixture_sources["actual_tasks"]["actual"]["metadata"]
+    assert document["metadata"] == fixture_sources["actual_tasks"][fixture_sources["actual_ids"][0]]["metadata"]
     np.testing.assert_array_equal(document["payload"]["reference.final_opinions"], [-0.5, 0.5])
     observations = document["payload"]
     np.testing.assert_array_equal(observations["reference.step"], [0, 16])
@@ -141,8 +151,10 @@ def test_actual_profile_preserves_observed_values_and_measure_names(fixture_sour
 
 
 def test_actual_source_mutation_is_detected(fixture_sources):
-    path = fixture_sources["actual_files"][0]
-    path.write_bytes(path.read_bytes() + b"changed")
+    path = Path(fixture_sources["actual_study"]) / "analysis.sqlite"
+    with sqlite3.connect(path) as database:
+        database.execute("UPDATE documents SET body=json_set(body, '$.observation.final_opinions[0]', .9) "
+                         "WHERE namespace='ehk-study-arms-v1'")
     with pytest.raises(ValueError, match="changed after inventory"):
         corpus.document_at(0, "actual_available")
 
@@ -152,12 +164,10 @@ def _source_pack_roundtrip(sources, path):
     packed = dict(sources)
     packed["lengths"] = sources["lengths"].tolist()
     packed["length_probabilities"] = sources["length_probabilities"].tolist()
-    packed["actual_files"] = [str(item) for item in sources["actual_files"]]
     atomic_json(path, packed)
     restored = json.loads(path.read_text())
     restored["lengths"] = np.asarray(restored["lengths"], dtype=np.int64)
     restored["length_probabilities"] = np.asarray(restored["length_probabilities"], dtype=float)
-    restored["actual_files"] = [Path(item) for item in restored["actual_files"]]
     return restored
 
 
@@ -195,7 +205,7 @@ def test_sorted_source_pack_preserves_each_array_and_revision(fixture_sources, t
     assert list(restored["probe_shapes"]) == sorted(fixture_sources["probe_shapes"])
     assert restored["lengths"].dtype == np.dtype("int64")
     assert restored["length_probabilities"].dtype == np.dtype("float64")
-    assert all(isinstance(path, Path) for path in restored["actual_files"])
+    assert restored["actual_ids"] == fixture_sources["actual_ids"]
     monkeypatch.setattr(corpus, "load_sources", lambda: restored)
     for index, profile in cases:
         after = corpus.document_at(index, profile)
@@ -234,3 +244,42 @@ def test_invalid_profiles_and_limits_fail(fixture_sources):
         corpus.get_profile("imaginary")
     with pytest.raises(ValueError):
         list(corpus.iter_documents(limit=-1))
+
+
+def test_explicit_sqlite_sources_prepare_every_typed_family_and_source_pack(tmp_path):
+    from collections import Counter
+    from experiments.storage_benchmark import run as driver
+
+    paths, plan = _frozen_source_files(tmp_path)
+    original_hashes = {path: corpus._sha(path) for path in (
+        paths.schema_database, paths.study / "plan.json", paths.study / "analysis.sqlite")}
+    sources = corpus.load_sources(paths)
+    assert Counter(task["mode"] for task in sources["tasks"]) == {
+        "confidence_boundary": 1600, "main_scan": 12288, "pathway_cases": 11, "closure_comparison": 200}
+    assert sources["actual_ids"] == [plan.tasks[0].id]
+    json.dumps(sources["tasks"])  # Real typed tasks and nested metadata are fully serialized.
+    mechanism = next(i for i, task in enumerate(sources["tasks"]) if task["mode"] == "pathway_cases")
+    assert corpus.document_at(mechanism, sources=sources)["payload"]["force_probe.a_force"].shape == (3, 7)
+    actual = corpus.document_at(0, "actual_available", sources=sources)
+    np.testing.assert_array_equal(actual["payload"]["reference.pathway.separation"], [.2, .4])
+    campaign = tmp_path / "campaign"
+    frozen = driver.prepare(campaign, tmp_path / "vendor", limit=1, repetitions=1, source_paths=paths)
+    assert frozen["source_pack_preflight"]["checked_documents"] >= 33
+    assert frozen["profiles"]["actual_available"]["count"] == 1
+    assert frozen["profiles"]["full_paper"]["corpus_revision"] == "research-storage-corpus-v3"
+    assert driver._unpack_sources(frozen["sources_pack"])["actual_ids"] == sources["actual_ids"]
+    assert {path: corpus._sha(path) for path in original_hashes} == original_hashes
+
+
+def test_sources_require_explicit_paths_and_frozen_sqlite(tmp_path):
+    with pytest.raises(ValueError, match="explicit --schema-database"):
+        corpus.load_sources()
+    paths, _ = _frozen_source_files(tmp_path)
+    with sqlite3.connect(paths.schema_database) as writer:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("UPDATE documents SET updated_ns=updated_ns+1")
+        writer.commit()
+        with pytest.raises(ValueError, match="frozen SQLite backup"):
+            corpus.load_sources(paths)
+    with pytest.raises(FileNotFoundError, match="unavailable"):
+        corpus.load_sources(replace(paths, study=tmp_path / "missing"))

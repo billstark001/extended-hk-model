@@ -19,7 +19,7 @@ from common.io.json import atomic_json, fingerprint, sha
 
 from . import corpus
 from .common import SCALARS, document_digest, header_document, payload_size
-from .corpus import PROFILES, get_profile, iter_documents, load_sources
+from .corpus import PROFILES, SourcePaths, get_profile, iter_documents, load_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKENDS = ("current", "tinymongo", "indexed_split")
@@ -77,11 +77,10 @@ def _hardware():
     return values
 
 
-def _sources_pack(directory):
-    sources = dict(load_sources())
+def _sources_pack(directory, sources=None):
+    sources = dict(load_sources() if sources is None else sources)
     sources["lengths"] = sources["lengths"].tolist()
     sources["length_probabilities"] = sources["length_probabilities"].tolist()
-    sources["actual_files"] = [str(path) for path in sources["actual_files"]]
     path = directory / "sources-pack.json"
     atomic_json(path, sources)
     return path
@@ -94,14 +93,13 @@ def _unpack_sources(path):
     sources = json.loads(Path(path).read_text())
     sources["lengths"] = np.asarray(sources["lengths"], dtype=np.int64)
     sources["length_probabilities"] = np.asarray(sources["length_probabilities"], dtype=float)
-    sources["actual_files"] = [Path(value) for value in sources["actual_files"]]
     return sources
 
 
 def _preflight_indices(profile, sources):
     """Cover families, every mechanism task, and every revision before loading."""
     if profile == "actual_available":
-        count = len(sources["actual_files"])
+        count = len(sources["actual_ids"])
         return sorted({0, count // 2, count - 1}) if count else []
     if profile not in ("full_paper", "versioned_2x"):
         raise ValueError(f"unknown corpus profile: {profile}")
@@ -111,7 +109,7 @@ def _preflight_indices(profile, sources):
         family_indices.setdefault(task["mode"], []).append(index)
     representatives = {0, len(tasks) // 2, len(tasks) - 1}
     for family, indices in family_indices.items():
-        representatives.update(indices if family == "mech" else (indices[0], indices[-1]))
+        representatives.update(indices if family == "pathway_cases" else (indices[0], indices[-1]))
     revisions = 2 if profile == "versioned_2x" else 1
     selected = {revision * len(tasks) + index for revision in range(revisions) for index in representatives}
     for revision in range(1, revisions):
@@ -119,11 +117,10 @@ def _preflight_indices(profile, sources):
     return sorted(index for index in selected if 0 <= index < revisions * len(tasks))
 
 
-def _preflight_source_pack(directory, source_pack, profiles):
+def _preflight_source_pack(directory, source_pack, profiles, sources=None):
     """Compare live and JSON-roundtripped documents before any catalog or DB load."""
-    live_sources = load_sources()
+    live_sources = load_sources() if sources is None else sources
     packed_sources = _unpack_sources(source_pack)
-    original_loader = corpus.load_sources
     report = {
         "schema": 1,
         "status": "running",
@@ -137,14 +134,12 @@ def _preflight_source_pack(directory, source_pack, profiles):
             indices = _preflight_indices(profile, live_sources)
             checked = []
             for index in indices:
-                corpus.load_sources = lambda: live_sources
-                expected = corpus.document_at(index, profile)
+                expected = corpus.document_at(index, profile, sources=live_sources)
                 expected_full = document_digest(expected)
                 expected_header = document_digest(header_document(expected))
                 family, revision = expected.get("mode"), expected.get("analysis_id")
                 del expected
-                corpus.load_sources = lambda: packed_sources
-                actual = corpus.document_at(index, profile)
+                actual = corpus.document_at(index, profile, sources=packed_sources)
                 actual_full = document_digest(actual)
                 actual_header = document_digest(header_document(actual))
                 del actual
@@ -168,7 +163,6 @@ def _preflight_source_pack(directory, source_pack, profiles):
         report.update(status="failed", error_type=type(error).__name__, error=str(error))
         raise
     finally:
-        corpus.load_sources = original_loader
         atomic_json(path, report)
     return path, report
 
@@ -216,6 +210,7 @@ def prepare(
     repetitions=3,
     query_repetitions=2,
     limit=None,
+    source_paths=None,
 ):
     backends = _selection(backends, BACKEND_CHOICES, "backends")
     selected_actions = _selection(actions, ACTION_CHOICES, "actions")
@@ -227,17 +222,18 @@ def prepare(
         raise ValueError("benchmark directory is already frozen; use run to resume or choose a new directory")
     if repetitions < 1 or query_repetitions < 1 or limit is not None and limit < 1:
         raise ValueError("repetitions and limits must be positive")
-    source_pack = _sources_pack(directory)
-    preflight_path, preflight = _preflight_source_pack(directory, source_pack, profiles)
+    sources = load_sources() if source_paths is None else load_sources(source_paths)
+    source_pack = _sources_pack(directory, sources)
+    preflight_path, preflight = _preflight_source_pack(directory, source_pack, profiles, sources)
     profile_info = {}
     for profile in profiles:
-        info = get_profile(profile)
+        info = get_profile(profile, sources=sources)
         count = min(limit, info["count"]) if limit is not None else info["count"]
         path = directory / f"catalog-{profile}.jsonl"
         raw_bytes = 0
         combined = hashlib.sha256()
         with path.open("w") as output:
-            for index, document in enumerate(iter_documents(profile, limit=count)):
+            for index, document in enumerate(iter_documents(profile, limit=count, sources=sources)):
                 full_digest = document_digest(document)
                 row = {
                     "_id": document["_id"],
@@ -338,7 +334,10 @@ def _execute(request, result_path, directory, environment, *, timeout=900):
                 raise RuntimeError(f"benchmark worker failed ({process.returncode}); see {log_path}")
         except BaseException:
             if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
+                if os.name == "nt":
+                    process.kill()
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
             process.wait()
             raise
     result = json.loads(result_path.read_text())
@@ -491,10 +490,19 @@ def main(argv=None):
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--query-repetitions", type=int, default=2)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--schema-database", type=Path, help="Frozen original-analysis SQLite snapshot")
+    parser.add_argument("--study", type=Path, help="Frozen staged study with plan.json and analysis.sqlite")
+    parser.add_argument("--probe-directory", type=Path, help="Explicit saved counterfactual_probe_*.npz directory")
     args = parser.parse_args(argv)
     if args.action not in ("prepare", "all") and (args.backends is not None or args.actions is not None):
         parser.error("--backends and --actions belong to prepare/all; run/report use the frozen plan")
+    if args.action not in ("prepare", "all") and any(
+        value is not None for value in (args.schema_database, args.study, args.probe_directory)
+    ):
+        parser.error("source selectors belong to prepare/all; run/report use the frozen source pack")
     if args.action in ("prepare", "all"):
+        if any(value is None for value in (args.schema_database, args.study, args.probe_directory)):
+            parser.error("prepare/all require --schema-database, --study and --probe-directory")
         prepare(
             args.directory,
             args.vendor,
@@ -504,6 +512,7 @@ def main(argv=None):
             repetitions=args.repetitions,
             query_repetitions=args.query_repetitions,
             limit=args.limit,
+            source_paths=SourcePaths(args.schema_database, args.study, args.probe_directory),
         )
     if args.action in ("run", "all"):
         run(args.directory)

@@ -6,7 +6,6 @@ import hashlib
 import json
 import math
 import os
-import resource
 import sys
 import threading
 from pathlib import Path
@@ -75,6 +74,12 @@ def payload_size(value):
 
 
 def peak_rss_bytes():
+    if sys.platform == "win32":
+        import psutil
+
+        return int(psutil.Process(os.getpid()).memory_info().peak_wset)
+    import resource
+
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return int(value if sys.platform == "darwin" else value * 1024)
 
@@ -111,10 +116,12 @@ class RSSSampler:
 
 def directory_size(directory):
     files = [path for path in Path(directory).rglob("*") if path.is_file()]
+    stats = [path.stat() for path in files]
     return {
         "file_count": len(files),
-        "apparent_bytes": sum(path.stat().st_size for path in files),
-        "allocated_bytes": sum(getattr(path.stat(), "st_blocks", 0) * 512 for path in files),
+        "apparent_bytes": sum(stat.st_size for stat in stats),
+        "allocated_bytes": (sum(stat.st_blocks * 512 for stat in stats)
+                            if all(hasattr(stat, "st_blocks") for stat in stats) else None),
     }
 
 
