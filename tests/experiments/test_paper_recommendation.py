@@ -1,4 +1,6 @@
 """Synthetic checks for state classification and paired recommendation analysis."""
+from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+
 
 import networkx as nx
 import numpy as np
@@ -84,7 +86,7 @@ def test_timing_gate_uses_same_seed_stage_contrasts_and_complete_evidence():
 
 
 def test_design_covers_core_cells_and_paired_single_factor_sensitivities():
-    staged, timing = (generate_tasks(name) for name in ("staged", "staged_timing"))
+    staged, timing = ((timing_design.generate_tasks(name) if name == "staged_timing" else generate_tasks(name)) for name in ("staged", "staged_timing"))
     variants = variants_design.generate_tasks()
     assert len(staged) == len(variants) == 496 and len(timing) == 432
     assert cfg.SETTINGS == [
@@ -121,7 +123,7 @@ def test_design_covers_core_cells_and_paired_single_factor_sensitivities():
 ])
 def test_extension_preserves_every_existing_task_field(study, expected_count, expected_hash):
     existing_settings = {(0.01, 0.30), (0.03, 0.10), (0.05, 0.05), (0.10, 0.03), (0.30, 0.01)}
-    tasks = variants_design.generate_tasks() if study == "recommender_variants" else generate_tasks(study)
+    tasks = variants_design.generate_tasks() if study == "recommender_variants" else (timing_design.generate_tasks(study) if study == "staged_timing" else generate_tasks(study))
     existing = [task for task in tasks if (
         task.metadata.HKParams.Influence, task.metadata.HKParams.RewiringRate
     ) in existing_settings]
@@ -145,7 +147,7 @@ def test_contrasts_and_stage_interactions_keep_measurement_settings_separate():
                     row["separation_change"] = delta if stage == "late" and arm == "switch" else 0
                     rows.append(row)
     runs = pd.DataFrame(rows)
-    contrasts = contrast_table(runs, "staged")
+    contrasts = contrast_table(runs)
     pooled = contrasts[(contrasts["setting"] == "all") & (contrasts["stage"] == "late") & (contrasts["metric"] == "separation_change")]
     assert len(pooled) == 3 and set(pooled["n"]) == {2}
     assert dict(zip(pooled["sensitivity"], pooled["mean"])) == pytest.approx({"core": 0.1, "epsilon": 0.5, "history": -0.1})
@@ -203,7 +205,7 @@ def test_new_analysis_rejects_old_design_schema(tmp_path):
     from experiments.paper.interventions.staged_switching import analysis
 
     freeze_plan(tmp_path / "plan.json", replace(fixture_plan(tasks=generate_tasks("staged")[:1]), schema=1))
-    with pytest.raises(ValueError, match="unsupported recommendation design version"):
+    with pytest.raises(ValueError, match="design version"):
         analysis.read_study(tmp_path)
 
 

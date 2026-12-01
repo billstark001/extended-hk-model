@@ -1,4 +1,6 @@
 """Canonical study boundaries preserve frozen plans, records and scientific outputs."""
+from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+
 
 import copy
 import json
@@ -39,9 +41,13 @@ def forbid_native_processes(monkeypatch):
 
 @pytest.mark.parametrize("profile", PLAN_FINGERPRINTS)
 def test_current_tie_contract_changes_only_the_recorded_protocol(profile):
-    plan = study.make_plan() if profile == "recommender_variants" else staged_study.make_plan(profile)
+    plan = study.make_plan() if profile == "recommender_variants" else (timing_study.make_plan(profile) if profile == "staged_timing" else staged_study.make_plan(profile))
     assert plan.protocol.ranked_tie_rule == RANKED_TIE_RULE
+    assert plan.schema == 4 and plan.protocol.campaign is None
     historical = to_wire(plan)
+    historical["schema"] = 3
+    historical["protocol"]["campaign"] = {"order": ["staged", "recommender_variants", "staged_timing"],
+        "max_native_workers": 6, "timing_requires": "core_stage_gate"}
     historical["protocol"].pop("ranked_tie_rule")
     assert fingerprint(historical) == PLAN_FINGERPRINTS[profile]
     assert fingerprint(plan) != PLAN_FINGERPRINTS[profile]
@@ -51,7 +57,7 @@ def test_current_tie_contract_changes_only_the_recorded_protocol(profile):
 
 @pytest.mark.parametrize("profile,namespace", [("staged", 0), ("staged_timing", 1), ("recommender_variants", 2)])
 def test_seed_namespaces_and_sensitivity_initializations_stay_frozen(profile, namespace):
-    plan = study.make_plan() if profile == "recommender_variants" else staged_study.make_plan(profile)
+    plan = study.make_plan() if profile == "recommender_variants" else (timing_study.make_plan(profile) if profile == "staged_timing" else staged_study.make_plan(profile))
     tasks = plan.tasks
     core = [task for task in tasks if task.sensitivity == "core"]
     assert len(core) == 432
@@ -195,6 +201,7 @@ def test_staged_campaign_releases_timing_without_waiting_for_variants(tmp_path, 
 
     monkeypatch.setattr(staged_study, "_preflight", lambda *args: None)
     monkeypatch.setattr(staged_study, "run_study", run_staged)
+    monkeypatch.setattr(timing_study, "run_study", run_staged)
     monkeypatch.setattr(study, "run_study", unavailable_variants)
     monkeypatch.setattr(staged_analysis, "read_study", lambda *args: (fixture_plan(tasks=()), {}))
     monkeypatch.setattr(staged_analysis, "stage_gate", lambda *args: StageGate(
@@ -240,18 +247,18 @@ def test_independent_variants_cli_runs_without_stage_campaign(tmp_path, monkeypa
 
 @pytest.mark.parametrize("profile", ("staged", "staged_timing", "recommender_variants"))
 def test_canonical_readers_reject_other_study_profiles_even_when_requested_explicitly(tmp_path, profile):
-    plan = study.make_plan() if profile == "recommender_variants" else staged_study.make_plan(profile)
+    plan = study.make_plan() if profile == "recommender_variants" else (timing_study.make_plan(profile) if profile == "staged_timing" else staged_study.make_plan(profile))
     plan.tasks = plan.tasks[:1]
     freeze_plan(tmp_path / "plan.json", plan)
     atomic_json(tmp_path / "runtime/binding.json", {"binary_sha256": "profile-boundary-fixture"})
     with StudyStore(tmp_path):
         pass
-    owner = analysis if profile == "recommender_variants" else staged_analysis
+    owner = analysis if profile == "recommender_variants" else (timing_analysis if profile == "staged_timing" else staged_analysis)
     other = staged_analysis if profile == "recommender_variants" else analysis
     assert owner.read_study(tmp_path)[0].profile == profile
-    with pytest.raises(ValueError, match="unexpected experiment"):
+    with pytest.raises(ValueError, match="unexpected.*experiment|not an? .*study"):
         other.read_study(tmp_path)
-    with pytest.raises(ValueError, match="unexpected experiment"):
+    with pytest.raises(ValueError, match="unexpected.*experiment|not an? .*study"):
         other.read_study(tmp_path, profile)
     with pytest.raises(ValueError, match="profile"):
         other.study_tables(plan, {})

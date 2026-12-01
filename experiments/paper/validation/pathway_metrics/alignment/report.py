@@ -34,7 +34,7 @@ from experiments.paper.validation.pathway_metrics.alignment.contracts import (Al
     EndpointRequest, ArchivedPeak, EndpointFeature, PathKey, PathwayInput, ClassifiedPath, table_records)
 
 from ehk.analysis.storage import read_table, write_table, task_digest
-from ehk.analysis.arms import read_study
+from experiments.paper.study_registry import study_reader
 
 STATE_METRICS = ("separation", "I_p", "excess_concordance", "I_h", "I_s", "edge_concordance", "pair_concordance")
 LABELS = {"separation": "P", "I_p": "$I_p$", "excess_concordance": "E", "I_h": "$I_h$",
@@ -127,7 +127,7 @@ def endpoint_features(preparation, endpoints):
                 raise ValueError("authenticated endpoint count table has ambiguous identities")
             archived = {PathKey(profile, row.task_id, row.stage, row.arm): row
                         for row in table_records(saved, ArchivedPeak)}
-        _, records = read_study(layout.study)
+        _, records = study_reader(profile)(layout.study)
         for task in plan.tasks:
             record = records.get(task.id)
             if record is None:

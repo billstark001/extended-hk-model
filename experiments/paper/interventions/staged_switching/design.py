@@ -1,120 +1,41 @@
-"""Fixed designs for the paper's paired recommendation experiments."""
-
-from itertools import product
+"""Activity-selected checkpoint switching experiment."""
 from dataclasses import replace
-from ehk.domain import (Task, Rng, RecommenderParams, LateActivity, Sensitivity, RecordingProtocol, RANKED_TIE_RULE,
-                        TrajectoryPrecision, CampaignProtocol, PrimaryOutcome, RecommendationProtocol)
-
-from ehk.metrics.pathway import EXCESS_THRESHOLD, OBSERVATION_INTERVAL, SEPARATION_THRESHOLD
-from ehk.micro.scenarios import create_scenario_metadata
-
-STUDIES = ("staged", "staged_timing")
-SEED_NAMESPACES = {"staged": 0, "staged_timing": 1}
-DESIGN_VERSION = 3
-REFERENCE = "OpinionM9"
-SWITCH = "StructureM9"
-REPLICATES = 16
-
-SETTING_PARAMS = [0.01, 0.03, 0.05, 0.10, 0.30]
-CROSS_SETTINGS = [(0.01, 0.10), (0.03, 0.30), (0.10, 0.01), (0.30, 0.03)]
-# Appending preserves the parameter coordinates used by existing RNG seeds.
-SETTINGS = [*zip(SETTING_PARAMS, reversed(SETTING_PARAMS)), *CROSS_SETTINGS]
-REPOST_RATES = (0.0, 0.1, 0.25)
-CORE_EPSILON = 0.45
-CORE_HISTORY = 0
-SENSITIVITY_SETTING = (0.05, 0.05)
-SENSITIVITY_REPOST = 0.1
-SENSITIVITIES = (
-    ("epsilon", 0.35, CORE_HISTORY),
-    ("epsilon", 0.55, CORE_HISTORY),
-    ("history", CORE_EPSILON, 2),
-    ("history", CORE_EPSILON, 6),
+from ehk.domain import LateActivity
+from ehk.metrics.pathway import EXCESS_THRESHOLD, SEPARATION_THRESHOLD
+from experiments.paper.comparison_protocol import (
+    SETTINGS, CROSS_SETTINGS, REPLICATES, REPOST_RATES, CORE_EPSILON, CORE_HISTORY,
+    SENSITIVITIES, REFERENCE_HORIZON, RECOMMENDER_PARAMS, NODE_COUNT, POST_SLOTS, EFFECTS,
+    observation_steps, generate_comparison_tasks, comparison_protocol, validate_comparison_plan,
 )
 
-REFERENCE_HORIZON = 2048
+STUDY = "staged"
+DESIGN_VERSION = 4
+REFERENCE = "OpinionM9"
+SWITCH = "StructureM9"
 FOLLOWUP = 512
-FIXED_TRIGGER = 128
-LATEST_TRIGGER = 1536
 STAGE_CHECKPOINTS = (0, 16, 32, 64, 128, 256, 512, 768, 1024, 1536, REFERENCE_HORIZON)
 STAGES = ("early", "middle", "late")
-LATE_ACTIVITY = LateActivity(opinion_shift=1e-3,rewires=1e-2,earliest_step=128,intervals=2)
-MIN_STAGE_EFFECT = 0.05
+LATE_ACTIVITY = LateActivity(opinion_shift=1e-3, rewires=1e-2, earliest_step=128, intervals=2)
+MIN_STAGE_EFFECT = .05
 
 
-RECOMMENDER_PARAMS = RecommenderParams(MixRate=0.1, NoiseStd=0.1, OpRandomNoiseStd=2.0,
-    RandomRatio=0.0, Tolerance=0.4, Steepness=1.0, UseCache=True, LogRecommendations=False)
-
-NODE_COUNT = 500
-POST_SLOTS = 10
-
-
-def observation_steps(horizon: int) -> list[int]:
-    return [*range(0, horizon, OBSERVATION_INTERVAL), horizon]
+def generate_tasks(study=STUDY):
+    if study != STUDY:
+        raise ValueError(f"not a staged switching study: {study}")
+    return generate_comparison_tasks(study, seed_namespace=0, include_sensitivities=True,
+                                     horizon=REFERENCE_HORIZON + FOLLOWUP)
 
 
-def generate_tasks(study: str) -> list[Task]:
-    if study not in STUDIES:
-        raise ValueError(f"unknown intervention study: {study}")
-    seed_namespace = SEED_NAMESPACES[study]
-    tasks = []
-    coordinates = [
-        (setting, repost, "core", CORE_EPSILON, CORE_HISTORY)
-        for setting, repost in product(SETTINGS, REPOST_RATES)
-    ]
-    if study != "staged_timing":
-        coordinates.extend(
-            (SENSITIVITY_SETTING, SENSITIVITY_REPOST, sensitivity, epsilon, history)
-            for sensitivity, epsilon, history in SENSITIVITIES
-        )
-    for replicate, ((influence, rewiring), repost, sensitivity, epsilon, history) in product(
-        range(REPLICATES), coordinates
-    ):
-        setting = f"al{round(100 * influence):02}_q{round(100 * rewiring):02}_e{round(100 * epsilon):02}_kh{history}"
-        name = f"s_{study}_{setting}_p{round(100 * repost):02}_sim{replicate:02}"
-        # Sensitivities reuse the matching core initialization, within a study.
-        coordinate = SETTINGS.index((influence, rewiring)) * len(REPOST_RATES) + REPOST_RATES.index(repost)
-        seed = (seed_namespace << 40) + coordinate * REPLICATES + replicate
-        metadata = create_scenario_metadata(
-            name,
-            influence=influence,
-            rewiring=rewiring,
-            repost_rate=repost,
-            recsys_type=REFERENCE,
-            post_retain_count=history,
-            tolerance=epsilon,
-            recsys_count=POST_SLOTS,
-            max_sim_step=REFERENCE_HORIZON + FOLLOWUP if study == "staged" else REFERENCE_HORIZON,
-        )
-        metadata = replace(metadata, NodeCount=NODE_COUNT, NodeFollowCount=15,
-            RecSysParams=replace(RECOMMENDER_PARAMS), RNG=Rng(Algorithm="pcg64-dxsm-v1",
-                Seed1=f"0x{0x45484B0000000000 + seed:016x}", Seed2=f"0x{0xB9B7B4FFFFFFFFFF - seed:016x}"))
-        tasks.append(Task(id=name,setting=setting,sensitivity=sensitivity,replicate=replicate,metadata=metadata))
-    return tasks
+def design_protocol(study=STUDY):
+    if study != STUDY:
+        raise ValueError(f"not a staged switching study: {study}")
+    return replace(comparison_protocol(include_sensitivities=True, late_trace=True),
+        reference=REFERENCE, switch=SWITCH, window=FOLLOWUP, checkpoints=STAGE_CHECKPOINTS,
+        late_activity=LATE_ACTIVITY, min_stage_effect=MIN_STAGE_EFFECT)
 
 
-def design_protocol(study: str) -> RecommendationProtocol:
-    if study not in STUDIES:
-        raise ValueError(f"unknown intervention study: {study}")
-    protocol = RecommendationProtocol(replicates=REPLICATES, settings=tuple(SETTINGS), repost_rates=REPOST_RATES,
-        core_epsilon=CORE_EPSILON, core_history=CORE_HISTORY,
-        sensitivities=tuple(Sensitivity(axis=axis,epsilon=epsilon,history=history,setting=SENSITIVITY_SETTING,
-            repost=SENSITIVITY_REPOST) for axis,epsilon,history in SENSITIVITIES) if study != "staged_timing" else (),
-        cadence=OBSERVATION_INTERVAL,
-        recording=RecordingProtocol(backend="persistent_smp",AgentNumber=True,OpinionSum=True,
-            RewiringEvent=True,PostEvent=True,ViewPostsEvent=False,ViewPostsDetails=False,
-            TrajectoryPrecision=TrajectoryPrecision(opinions="float64",opinion_sums="float64"),
-            prefix="replay_from_initialization_with_checkpoint_physical_and_rng_equality",
-            late_trace="followup_feed_details_jsonl_gzip" if study == "staged" else None),
-        campaign=CampaignProtocol(order=("staged","recommender_variants","staged_timing"),max_native_workers=6,timing_requires="core_stage_gate"),
-        exposure="interval_counters_and_late_feed_trace" if study == "staged" else "interval_counters",
-        separation_threshold=SEPARATION_THRESHOLD,excess_threshold=EXCESS_THRESHOLD,
-        cross_camp_margin_in_epsilon=0.25,reference_horizon=REFERENCE_HORIZON,terminal_major_mass=0.02,
-        reference=REFERENCE,switch=SWITCH,window=FOLLOWUP,ranked_tie_rule=RANKED_TIE_RULE)
-    if study == "staged":
-        return replace(protocol,checkpoints=STAGE_CHECKPOINTS,late_activity=LATE_ACTIVITY,min_stage_effect=MIN_STAGE_EFFECT)
-    return replace(protocol,fixed_trigger=FIXED_TRIGGER,latest_trigger=LATEST_TRIGGER,
-        primary_outcome=PrimaryOutcome(metric="end_separation",direction="lower",comparison="state minus fixed"),
-        gate_evidence="completed_core_staged_tasks")
+def validate_plan(plan):
+    validate_comparison_plan(plan, profile=STUDY, version=DESIGN_VERSION)
 
 
 def select_stages(points):

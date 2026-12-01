@@ -22,13 +22,12 @@ def test_variant_authoring_imports_do_not_depend_on_intervention_modules(monkeyp
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
-    for package, modules in (
-        ("recommendation_shared", ("analysis", "plot", "bundle", "runtime")),
-        ("recommender_variants", ("design", "analysis", "plot", "variants_review", "study")),
-    ):
-        for name in modules:
-            # Reload also executes import statements when another test already loaded the module.
-            importlib.reload(importlib.import_module(f"experiments.paper.{package}.{name}"))
+    modules = ["ehk.analysis.arms", "ehk.plotting.effects", "ehk.analysis.bundle", "ehk.micro.paired"]
+    modules.extend("experiments.paper.sensitivity.recommender_variants." + name
+                   for name in ("design", "analysis", "plot", "variants_review", "study"))
+    for name in modules:
+        importlib.reload(importlib.import_module(name))
+
 
 
 def test_variant_reader_uses_its_own_schema_version(tmp_path, monkeypatch):
@@ -45,5 +44,5 @@ def test_variant_reader_uses_its_own_schema_version(tmp_path, monkeypatch):
 def test_variant_reader_rejects_intervention_data(tmp_path):
     source = tmp_path / "staged"
     freeze_plan(source / "plan.json", fixture_plan(tasks=stage_design.generate_tasks("staged")[:1]))
-    with pytest.raises(ValueError, match="unexpected experiment plan"):
+    with pytest.raises(ValueError, match="unexpected.*experiment plan"):
         analysis.read_study(source)

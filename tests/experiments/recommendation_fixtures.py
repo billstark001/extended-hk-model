@@ -7,6 +7,7 @@ from ehk.domain import (AnalysisReport, ArmObservation, Binding, BundleManifest,
 from ehk.domain import PooledCoverage
 from smp_bindings.domain import TerminalMargins
 from experiments.paper.interventions.staged_switching import study as staged_study
+from experiments.paper.interventions.timing import study as timing_study
 from experiments.paper.sensitivity.recommender_variants import study as variants_study
 
 
@@ -54,7 +55,7 @@ def stage(start=0, arms=None):
 
 
 def plan(profile="staged", *, tasks=None):
-    value = variants_study.make_plan() if profile == "recommender_variants" else staged_study.make_plan(profile)
+    value = variants_study.make_plan() if profile == "recommender_variants" else (timing_study.make_plan(profile) if profile == "staged_timing" else staged_study.make_plan(profile))
     return value if tasks is None else replace(value, tasks=tuple(tasks))
 
 

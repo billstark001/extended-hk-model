@@ -18,28 +18,6 @@ METRICS = {
     "cross_camp_per_update": "Cross-camp posts per update",
 }
 
-STAGE_LABELS = {"early": "Early", "middle": "Middle", "late": "Late"}
-
-ARM_LABELS = {
-    "hold": "Keep OpinionM9",
-    "switch": "Switch to StructureM9",
-    "bridge": "StructureM9 + bridge",
-    "hide_reposts": "StructureM9 + hide reposts",
-    "always_structure": "Always StructureM9",
-    "state": "State trigger",
-    "fixed": "Fixed step",
-    "zeta_at_score_noise_0": "ζ: 4 − 1, score σ = 0",
-    "zeta_at_score_noise_2": "ζ: 4 − 1, score σ = 2",
-    "score_noise_at_zeta_1": "Score σ: 2 − 0, ζ = 1",
-    "score_noise_at_zeta_4": "Score σ: 2 − 0, ζ = 4",
-    "interaction": "ζ effect at σ = 2 − at σ = 0",
-}
-
-
-def label(name):
-    return ARM_LABELS.get(name, STAGE_LABELS.get(name, name))
-
-
 def measurement_label(rows):
     parameters = rows[["epsilon", "history"]].drop_duplicates()
     if len(parameters) != 1:
@@ -49,7 +27,7 @@ def measurement_label(rows):
 
 
 def plot_effects(
-    contrasts, output, order, *, stage_axis=False, stem="paired_effects", setting="all", repost="all", title=None
+    contrasts, output, order, *, stage_axis=False, stem="paired_effects", setting="all", repost="all", title=None, label=str
 ):
     pooled = contrasts[(contrasts["setting"] == setting) & (contrasts["repost"] == repost)]
     if pooled.empty or not (pooled["n"] > 0).any():
@@ -74,18 +52,11 @@ def plot_effects(
     plt_save_and_close(fig, str(output / stem))
 
 
-def plot_categories(runs, output, arms, *, stem, title=None):
+def plot_categories(runs, output, arms, *, stem, title=None, label=str):
     if runs.empty:
         return
     arms = [arm for arm in arms if arm in set(runs["arm"])]
     arm_labels = {arm: label(arm) for arm in arms}
-    if "recommender" in runs:
-        for arm, block in runs[runs["recommender"] == "OpinionRandom"].groupby("arm"):
-            factors = block[["zeta", "score_noise"]].drop_duplicates()
-            if len(factors) != 1:
-                raise ValueError(f"ambiguous OpinionRandom configuration: {arm}")
-            zeta, noise = factors.iloc[0]
-            arm_labels[arm] = f"OpinionRandom (ζ={zeta:g}, score σ={noise:g})"
     fig, axes = plt_figure(n_col=3, hw_ratio=0.85, sharey=True)
     fig.suptitle(title or measurement_label(runs))
     for index, (ax, column, categories, title) in enumerate(zip(

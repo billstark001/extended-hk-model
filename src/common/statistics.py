@@ -1,5 +1,7 @@
 """Resampling primitives; experiment modules choose independent sampling units."""
 
+from dataclasses import dataclass
+
 import numpy as np
 
 
@@ -150,3 +152,29 @@ def clustered_interval(clusters, weights, *, confidence=0.95):
         "lower": float(lo) if len(clusters) > 1 else None,
         "upper": float(hi) if len(clusters) > 1 else None,
     }
+
+
+@dataclass(frozen=True, kw_only=True)
+class StudentMeanInterval:
+    n: int
+    mean: float | None
+    lo: float | None
+    hi: float | None
+
+
+def student_t_mean_interval(values, *, confidence=.95):
+    """Student t interval across finite independent observations; singleton has no interval."""
+    from scipy.stats import t
+
+    if not 0 < confidence < 1:
+        raise ValueError("confidence must be between zero and one")
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    n = len(values)
+    if n == 0:
+        return StudentMeanInterval(n=0, mean=None, lo=None, hi=None)
+    mean = float(values.mean())
+    if n == 1:
+        return StudentMeanInterval(n=1, mean=mean, lo=None, hi=None)
+    half = float(t.ppf((1 + confidence) / 2, n - 1) * values.std(ddof=1) / np.sqrt(n))
+    return StudentMeanInterval(n=n, mean=mean, lo=mean-half, hi=mean+half)

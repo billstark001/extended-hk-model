@@ -1,5 +1,7 @@
 """Analyze matched interventions using typed observations and summaries."""
 
+from common.statistics import student_t_mean_interval
+
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -8,7 +10,6 @@ import pandas as pd
 from ehk.domain import Endpoint, MeanInterval, StageGate, Task, rows_frame
 from ehk.analysis import arms as shared
 from experiments.paper.interventions.staged_switching import design as cfg
-from common.statistics import student_t_mean_interval
 
 
 @dataclass(frozen=True)
@@ -20,8 +21,6 @@ class InterventionContrast:
 CONTRASTS = {
     "staged": (InterventionContrast("switch", "hold"), InterventionContrast("bridge", "switch"),
                InterventionContrast("hide_reposts", "switch")),
-    "staged_timing": (InterventionContrast("state", "fixed"), InterventionContrast("state", "hold"),
-                      InterventionContrast("state", "always_structure")),
 }
 
 
@@ -53,25 +52,27 @@ class StageInteraction(MeanInterval):
 
 
 def read_study(directory, study=None):
-    return shared.read_study(directory, study, profiles=cfg.STUDIES)
+    if study is not None and study != cfg.STUDY:
+        raise ValueError(f"not a staged switching study: {study}")
+    return shared.read_study(directory, validate_plan=cfg.validate_plan)
 
 
 def completed_task_ids(plan, records):
-    if plan.profile not in cfg.STUDIES:
+    if plan.profile != cfg.STUDY:
         raise ValueError(f"not an intervention profile: {plan.profile}")
     return {task.id for task in plan.tasks if task.id in records}
 
 
 def study_tables(plan, records, *, binding=None):
-    if plan.profile not in cfg.STUDIES:
+    if plan.profile != cfg.STUDY:
         raise ValueError(f"not an intervention profile: {plan.profile}")
-    return shared.study_tables(plan, records, binding=binding)
+    return shared.study_tables(plan, records, binding=binding, include_reference=True)
 
 
 def coverage_by_setting(plan, records):
     return shared.coverage_by_setting(
         plan, records, completed=completed_task_ids(plan, records),
-        stages=cfg.STAGES if plan.profile == "staged" else (),
+        stages=cfg.STAGES,
     )
 
 
@@ -79,8 +80,8 @@ def completed_cell_task_ids(plan, records):
     return shared.completed_cell_task_ids(plan, records, coverage=coverage_by_setting(plan, records))
 
 
-def contrast_table(runs, study):
-    return shared.contrast_table(runs, tuple((pair.treatment, pair.control) for pair in CONTRASTS[study]))
+def contrast_table(runs):
+    return shared.contrast_table(runs, tuple((pair.treatment, pair.control) for pair in CONTRASTS[cfg.STUDY]), metrics=cfg.EFFECTS)
 
 
 def stage_gate(tasks, records) -> StageGate:
@@ -163,7 +164,7 @@ def stage_interactions(runs):
     for identifying, block in shared.analysis_strata(runs):
         treated = block.loc[block["arm"] == "switch"].set_index(["task_id", "stage"])
         control = block.loc[block["arm"] == "hold"].set_index(["task_id", "stage"])
-        for metric in shared.EFFECTS:
+        for metric in cfg.EFFECTS:
             effects = (treated[metric].astype(float) - control[metric].astype(float)).unstack("stage")
             for earlier, later in combinations(cfg.STAGES, 2):
                 values = effects[later] - effects[earlier] if {earlier, later} <= set(effects.columns) else []

@@ -1,6 +1,5 @@
 """Recorded metrics, paired statistics and table helpers shared by recommendation studies."""
 
-from importlib import import_module
 import sys
 
 from common.experiments.progress import Progress
@@ -10,9 +9,9 @@ from dataclasses import fields
 
 import numpy as np
 import pandas as pd
-from scipy.stats import t
+from common.statistics import student_t_mean_interval
 
-from ehk.domain import (AnalysisStratum, CoverageRow, MeanInterval, FullResult, StagedResult,
+from ehk.domain import (AnalysisStratum, CoverageRow, StagedResult,
                         read_plan, rows_frame)
 from ehk.analysis.storage import StudyStore
 from ehk.analysis.arm_types import ExposureColumns, ArmSummary, RunIdentity, StudyRunRow, TrajectoryRow, ContrastRow
@@ -22,15 +21,6 @@ from ehk.metrics.polarization import opinion_peak_count
 OUTCOMES = ("consensus", "two groups", "three or more groups", "unresolved")
 
 PEAK_GROUPS = ("one mode", "two modes", "three or more modes")
-
-EFFECTS = (
-    "separation_change",
-    "excess_change",
-    "cross_camp_per_update",
-    "fill",
-    "rewires_per_update",
-    "opinion_shift_per_update",
-)
 
 SLOT_SOURCES = ("exploration", "policy", "bridge")
 
@@ -52,24 +42,11 @@ EXPOSURE_COUNTS = (
 )
 
 
-def read_study(directory: Path, study: str | None = None, *, profiles=None):
+def read_study(directory: Path, *, validate_plan):
+    """Read typed observations after the owning study validates its frozen plan."""
+    directory = Path(directory)
     plan = read_plan(directory / "plan.json")
-    if (
-        plan.study != "paper_recommendation"
-        or (study is not None and study != plan.profile)
-        or (profiles is not None and plan.profile not in profiles)
-    ):
-        raise ValueError(f"unexpected experiment plan at {directory}")
-    modules = {
-        "staged": "experiments.paper.recommendation.design",
-        "staged_timing": "experiments.paper.recommendation.design",
-        "recommender_variants": "experiments.paper.recommender_variants.design",
-    }
-    if plan.profile not in modules:
-        raise ValueError(f"unexpected experiment profile: {plan.profile}")
-    design = import_module(modules[plan.profile])
-    if plan.schema != design.DESIGN_VERSION:
-        raise ValueError("unsupported recommendation design version")
+    validate_plan(plan)
 
     records = {}
     progress = Progress(len(plan.tasks), stream=sys.stderr)
@@ -203,19 +180,6 @@ def summarize_arm(arm, prefix=()):
     )
 
 
-def student_t_mean_interval(values):
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    n = len(values)
-    if n == 0:
-        return MeanInterval(n=0, mean=None, lo=None, hi=None)
-    mean = float(values.mean())
-    if n == 1:
-        return MeanInterval(n=1, mean=mean, lo=None, hi=None)
-    half = float(t.ppf(0.975, n - 1) * values.std(ddof=1) / np.sqrt(n))
-    return MeanInterval(n=n, mean=mean, lo=mean-half, hi=mean+half)
-
-
 def analysis_strata(runs):
     for (sensitivity, epsilon, history), block in runs.groupby(["sensitivity", "epsilon", "history"]):
         yield AnalysisStratum(sensitivity=sensitivity, epsilon=epsilon, history=history, setting="all", repost="all"), block
@@ -230,9 +194,9 @@ def _identity_values(identity, *, staged):
     return tuple(getattr(identity, name) for name in names), names
 
 
-def study_tables(plan, records, *, binding=None, arm_columns=None):
+def study_tables(plan, records, *, binding=None, include_reference=False, arm_columns=None, factor_columns=()):
     rows, trajectories = [], []
-    staged = plan.profile == "staged"
+    staged = include_reference
     for task in plan.tasks:
         if task.id not in records:
             continue
@@ -251,7 +215,7 @@ def study_tables(plan, records, *, binding=None, arm_columns=None):
                 rows.append(StudyRunRow(identity=identity, summary=summarize_arm(arm,prefix), factors=factors))
                 trajectories.extend(TrajectoryRow(identity=identity, step=point.step, relative_step=point.relative_step,
                     pathway=point.pathway, exposure=exposure_columns(point.exposure)) for point in arm.endpoints)
-    factor_names = ("recommender", "zeta", "score_noise") if arm_columns else ()
+    factor_names = factor_columns
     identity_names = [item.name for item in fields(RunIdentity) if item.name != "reference_steps"]
     if staged:
         identity_names.insert(9,"reference_steps")
@@ -298,7 +262,7 @@ def completed_cell_task_ids(plan, records, *, coverage=None):
             if task.id in records and (task.setting, task.metadata.HKParams.RepostRate) in complete}
 
 
-def contrast_table(runs, pairs):
+def contrast_table(runs, pairs, *, metrics):
     summaries = []
     for identifying, block in analysis_strata(runs):
         for stage, phases in block.groupby("stage"):
@@ -308,7 +272,7 @@ def contrast_table(runs, pairs):
                 ids = treated.index.intersection(baseline.index)
                 if not len(ids):
                     continue
-                for metric in EFFECTS:
+                for metric in metrics:
                     deltas = treated.loc[ids,metric].astype(float)-baseline.loc[ids,metric].astype(float)
                     interval = student_t_mean_interval(deltas)
                     summaries.append(ContrastRow(sensitivity=identifying.sensitivity,epsilon=identifying.epsilon,

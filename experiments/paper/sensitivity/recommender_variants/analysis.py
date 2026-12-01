@@ -1,12 +1,13 @@
 """Typed full-trajectory and OpinionRandom factorial comparisons."""
 
+from common.statistics import student_t_mean_interval
+
 from dataclasses import dataclass
 import pandas as pd
 
 from ehk.domain import MeanInterval, rows_frame
 from ehk.analysis import arms as shared
 from experiments.paper.sensitivity.recommender_variants import design as cfg
-from common.statistics import student_t_mean_interval
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,9 @@ def _variant_columns(metadata, configuration) -> VariantColumns:
 
 
 def read_study(directory, study=None):
-    return shared.read_study(directory, study, profiles=(cfg.STUDY,))
+    if study is not None and study != cfg.STUDY:
+        raise ValueError(f"not an implementation-comparison study: {study}")
+    return shared.read_study(directory, validate_plan=cfg.validate_plan)
 
 
 def study_tables(plan, records, *, binding=None):
@@ -95,6 +98,7 @@ def study_tables(plan, records, *, binding=None):
     return shared.study_tables(
         plan, records, binding=binding,
         arm_columns=lambda metadata, name: _variant_columns(metadata, configurations[name]),
+        factor_columns=("recommender", "zeta", "score_noise"),
     )
 
 
@@ -109,7 +113,7 @@ def completed_cell_task_ids(plan, records):
 def contrast_table(runs):
     pairs = [(policy, family[1]) for family in cfg.VARIANTS.values() for policy in (family[0], family[2])]
     pairs.extend(zip(cfg.VARIANTS["Opinion"], cfg.VARIANTS["Structure"]))
-    return shared.contrast_table(runs, pairs)
+    return shared.contrast_table(runs, pairs, metrics=cfg.EFFECTS)
 
 
 def variant_arm_coverage(plan, records, *, binding=None):
@@ -156,7 +160,7 @@ def opinion_random_factorial(plan, runs):
     for identifying, block in shared.analysis_strata(runs):
         for stage, phases in block.groupby("stage"):
             selected = phases[phases["recommender"] == "OpinionRandom"]
-            for metric in shared.EFFECTS:
+            for metric in cfg.EFFECTS:
                 paired = selected.pivot(index="task_id", columns=["zeta", "score_noise"], values=metric)
                 for name, contrast in FACTORIAL_CONTRASTS.items():
                     keys = [term.factors for term in contrast.terms]

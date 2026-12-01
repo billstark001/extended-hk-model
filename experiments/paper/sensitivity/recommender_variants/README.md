@@ -1,6 +1,6 @@
 # Full-trajectory comparisons of EHK recommendation implementations
 
-This package owns the `recommender_variants` design, scheduling, analysis and figures. It compares recommendation implementations over complete trajectories from matched initial states. [`recommendation`](../../interventions/staged_switching/README.md) owns staged switching and online timing; [`recommendation_shared`](../../../../docs/paired-datasets.md) supplies shared runtime and analysis services.
+This package owns the `recommender_variants` design, scheduling, analysis and figures. It compares recommendation implementations over complete trajectories from matched initial states. [Staged switching](../../interventions/staged_switching/README.md) and [timing](../../interventions/timing/README.md) own intervention studies; [shared EHK services](../../../../docs/paired-datasets.md) supply runtime, observation storage and analysis helpers.
 
 ## Design and data compatibility
 
@@ -14,7 +14,7 @@ The OpinionRandom factorial design `zeta in {1,4} x sigma in {0,2}` controls `St
 
 OpinionRandom computes `b=max(1-abs(x_i-x_j)/0.4,0)`, then samples using weights `max(b+(1-2*b)*eta,0)^zeta`, where `eta ~ N(0,sigma^2)`. `sigma` is recommendation-score noise; increasing `zeta` also concentrates high weights produced by noise. Toggling noise changes subsequent RNG consumption. Pairing requires the same initialization and RNG state, without assuming identical process draws throughout diverging trajectories.
 
-Existing data directories, layouts, `study="paper_recommendation"`, `profile="recommender_variants"`, plan schemas, task IDs, coordinates and seeds are retained. The seed namespace keeps its historical value 2, independent of registry order. Historical `campaign.order` metadata preserves frozen fingerprints; this package schedules the study independently. Existing six-arm plans retain their frozen protocol and per-arm executable provenance.
+Historical data directories, layouts, `study="paper_recommendation"`, `profile="recommender_variants"`, task IDs, coordinates and seeds retain their recorded identity. New comparison plans use schema 4; supported schema-3 plans remain read-only under their original protocol. The seed namespace keeps its historical value 2, independent of registry order. Historical `campaign.order` metadata preserves frozen fingerprints; this package schedules the study independently. Existing six-arm plans retain their frozen protocol and per-arm executable provenance.
 
 ## Entry points and recovery
 
@@ -55,7 +55,7 @@ Analysis reads saved `P`, `E`, 16-step first-passage labels, confidence-componen
 
 ## Portable bundles and factorial figures
 
-`recommendation_shared.bundle export` validates and copies summaries, runs this study's analysis and compresses tables under `data/tables/`. `--require-complete` requires every arm in the frozen protocol; omit it for a partial export. Export describes the copied record generation without starting simulations.
+`tools.paper_records.bundle export` validates and copies summaries, runs this study's analysis and compresses tables under `data/tables/`. `--require-complete` requires every arm in the frozen protocol; omit it for a partial export. Export describes the copied record generation without starting simulations.
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
@@ -78,4 +78,4 @@ python -m experiments.paper.sensitivity.recommender_variants.plot \
   "$factorial_bundle/data/study" --output "$factorial_bundle/detail"
 ```
 
-This package owns design, execution, reading, analysis and factorial figures for implementation comparisons. The staged package rejects implementation-comparison data. [`recommendation_shared`](../../../../docs/paired-datasets.md) owns bundle export and authenticated JSON import.
+This package owns design, execution, reading, analysis and factorial figures for implementation comparisons. The staged package rejects implementation-comparison data. `tools.paper_records` owns bundle-export and authenticated-import commands; the reusable service is `ehk.analysis.bundle`.

@@ -1,11 +1,9 @@
 """Authenticated portable summary bundles for independent recommendation studies."""
 
-import argparse
 import json
 import shutil
 import tempfile
 from datetime import datetime, timezone
-from importlib import import_module
 from pathlib import Path
 
 from ehk.domain import BundleManifest, Plan, parse_dataclass, read_plan
@@ -13,27 +11,9 @@ from common.io.json import atomic_json, sha
 from common.experiments.lifecycle import session_lock
 from common.storage.documents import DocumentStore, DocumentWriter
 
-from ehk.analysis.arms import read_study
 from ehk.analysis.storage import DATABASE, LOCATIONS, DatasetLocation, dataset_raw_root
 
 SCHEMA = 2
-
-
-def analyze_study(directory, output, *, make_figures=True):
-    """Dispatch by the frozen profile without importing another study's figure code."""
-    profile = read_plan(Path(directory) / "plan.json").profile
-    packages = {
-        "staged": "recommendation",
-        "staged_timing": "recommendation",
-        "recommender_variants": "recommender_variants",
-    }
-    try:
-        package = packages[profile]
-    except KeyError:
-        raise ValueError(f"unsupported recommendation profile: {profile}") from None
-    return import_module(f"experiments.paper.{package}.plot").analyze(
-        directory, output, make_figures=make_figures,
-    )
 
 
 def _recover_data(output):
@@ -49,7 +29,7 @@ def _recover_data(output):
         backup.rename(current)
 
 
-def export_bundle(dataset, output, *, require_complete=False):
+def export_bundle(dataset, output, *, read_study, analyze_study, require_complete=False):
     """Copy authenticated completed summaries, then calculate local figure tables."""
     dataset, output = Path(dataset).resolve(), Path(output).resolve()
     if dataset == output or dataset in output.parents or output in dataset.parents:
@@ -59,10 +39,10 @@ def export_bundle(dataset, output, *, require_complete=False):
         raise ValueError("no completed recommendation arms")
     output.mkdir(parents=True, exist_ok=True)
     with session_lock(output / "runtime"):
-        return _export_locked(dataset, output, plan, require_complete=require_complete)
+        return _export_locked(dataset, output, plan, analyze_study=analyze_study, require_complete=require_complete)
 
 
-def _export_locked(dataset, output, plan, *, require_complete):
+def _export_locked(dataset, output, plan, *, analyze_study, require_complete):
     _recover_data(output)
     stage = Path(tempfile.mkdtemp(prefix=".export-", dir=output))
     try:
@@ -118,19 +98,3 @@ def read_bundle_manifest(bundle):
             if not path.resolve().is_relative_to((bundle / "data").resolve()) or sha(path) != expected:
                 raise ValueError(f"portable data changed: {relative}")
         return manifest
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    export = commands.add_parser("export", help="Freeze completed summaries into an authenticated portable bundle")
-    export.add_argument("--dataset", type=Path, required=True)
-    export.add_argument("--output", type=Path, required=True)
-    export.add_argument("--require-complete", action="store_true", help="Reject incomplete data and retain any prior export")
-    args = parser.parse_args(argv)
-    manifest = export_bundle(args.dataset, args.output, require_complete=args.require_complete)
-    print(json.dumps(manifest.__json__(), indent=2))
-
-
-if __name__ == "__main__":
-    main()

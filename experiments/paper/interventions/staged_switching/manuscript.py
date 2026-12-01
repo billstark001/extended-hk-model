@@ -22,6 +22,7 @@ from ehk.analysis import arms as shared_analysis
 from ehk.analysis import bundle as shared_bundle
 from ehk.analysis.storage import read_table
 from ehk.plotting import effects as shared_plot
+from experiments.paper.interventions.staged_switching.labels import label
 
 from experiments.paper.interventions.staged_switching.analysis import coverage_by_setting, read_study
 from experiments.paper.interventions.staged_switching.design import CROSS_SETTINGS
@@ -290,7 +291,7 @@ def _draw_panel(fig, ax, spec, style, *, compact=False):
             if arm not in spec.arms:
                 continue
             data = spec.arms[arm]
-            ax.plot(data.step, data.value, label=shared_plot.label(arm), color=style.colors[arm],
+            ax.plot(data.step, data.value, label=label(arm), color=style.colors[arm],
                     ls=CASE_STYLES[arm].ls, marker=CASE_STYLES[arm].marker, markevery=CASE_STYLES[arm].markevery,
                     lw=CASE_STYLES[arm].lw, zorder=CASE_STYLES[arm].zorder, markersize=2.8, markeredgewidth=0.65,
                     markerfacecolor="white" if arm == "hold" else style.colors[arm])
@@ -395,7 +396,7 @@ def compose(directory):
             handles = [Line2D([], [], color=style.colors[arm],
                               ls=CASE_STYLES[arm].ls, marker=CASE_STYLES[arm].marker, lw=CASE_STYLES[arm].lw, zorder=CASE_STYLES[arm].zorder,
                               markersize=3, markerfacecolor="white" if arm == "hold" else style.colors[arm],
-                              label=shared_plot.label(arm)) for arm in CASE_ARMS]
+                              label=label(arm)) for arm in CASE_ARMS]
             fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, fontsize=7)
         shared_plot._save_panel(fig, directory / "figures" / name)
     atomic_json(directory / "figure_manifest.json", {

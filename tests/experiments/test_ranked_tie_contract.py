@@ -1,4 +1,6 @@
 """New plans identify the fixed tie rule without relabeling historical evidence."""
+from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+
 
 from dataclasses import replace
 
@@ -16,10 +18,10 @@ from experiments.paper.sensitivity.recommender_variants import study as variants
 
 
 @pytest.mark.parametrize("factory", (
-    lambda: original.make_plan("mech"),
+    lambda: original.make_plan("pathway_cases"),
     lambda: control_plan(replicates=1, cases=("op_recsys",), horizon=2, node_count=8, follow_count=2),
     lambda: study.make_plan("staged"),
-    lambda: study.make_plan("staged_timing"),
+    lambda: timing_study.make_plan("staged_timing"),
     variant_plan,
 ))
 def test_current_contract_changes_plan_identity_without_relabeling_old_wire(tmp_path, factory):
@@ -49,7 +51,7 @@ def test_timing_rejects_unknown_or_different_tie_evidence_before_gate(tmp_path, 
     monkeypatch.setattr(analysis, "stage_gate", lambda *args: pytest.fail("unmatched evidence reached gate"))
     monkeypatch.setattr(runtime, "run_dataset", lambda *args, **kwargs: pytest.fail("unmatched evidence started execution"))
     with pytest.raises(ValueError, match="different or unrecorded ranked tie rule"):
-        study.run_study("staged_timing", tmp_path / "timing", tmp_path / "smp", 1,
+        timing_study.run_study("staged_timing", tmp_path / "timing", tmp_path / "smp", 1,
                         stage_evidence=tmp_path / "staged")
 
 
@@ -69,7 +71,7 @@ def test_timing_records_current_rule_gate_provenance_without_running(tmp_path, m
         return "not-executed"
 
     monkeypatch.setattr(runtime, "run_dataset", inspect_binding)
-    assert study.run_study("staged_timing", tmp_path / "timing", tmp_path / "smp", 1) == "not-executed"
+    assert timing_study.run_study("staged_timing", tmp_path / "timing", tmp_path / "smp", 1) == "not-executed"
 
 
 def test_invalid_arm_binding_requests_a_new_dataset_without_rewriting_it(tmp_path):

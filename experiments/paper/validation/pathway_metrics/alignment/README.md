@@ -1,5 +1,28 @@
 # Canonical indices on matched intervention trajectories
 
+## Native end-to-end verification
+
+The `smoke` entry creates three bounded 500-node initial-state groups for each
+of staged and recommendation-variant inputs. Staged inputs include a reference
+through step 64 and hold/switch branches from checkpoint 16 through step 48;
+variant inputs retain all nine arms through step 64. These are validation
+fixtures, independent of the formal staged/timing evidence gate.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$env:OMP_NUM_THREADS='1'
+python -m experiments.paper.validation.pathway_metrics.alignment.smoke `
+  --directory E:/ResearchData/ehk/validation/20261201/alignment `
+  --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --workers 3
+```
+
+Verified on 2026-12-01: 36/36 native paths, 168 prepared observations, complete
+canonical measurement/alignment/report, and no missing or failed paths.
+`native-inputs`, authenticated `bundles`, `preparation`, `baseline` and
+`verification.json` remain under that output root. A repeat command reuses the
+original bundle generation and committed metric receipts, preserving report
+hashes; it does not reexport an unchanged bundle with a new timestamp.
+
 This offline workflow evaluates the paper's single `I_p/I_s/I_h/I_w` protocol on saved trajectories and compares it with the independent P/E observations from the intervention studies. It never launches a simulation. All analysis inputs, tables and per-path receipts use SQLite; CSV files are exports for inspection.
 
 | Responsibility | Entry and output |
@@ -56,6 +79,6 @@ python -m experiments.paper.validation.pathway_metrics.alignment.run \
   --preparation /path/to/preparation --output /path/to/pipeline --workers 4
 ```
 
-Use `--collection /path/to/existing-collection` to resume authenticated receipts. Repeating the same pipeline command resumes authenticated preparation checkpoints, collection receipts and completed alignment/report artifacts. Unrelated existing destinations and changed frozen inputs are rejected. For CPU reproducibility, limit BLAS/OpenMP threads to one while parallelizing paths. The independent `kde_approximation` study computes explicit exact references with the same kernel; it does not change this formal 4081-bin route.
+Use `--collection /path/to/existing-collection` to resume authenticated receipts. Repeating the same pipeline command resumes authenticated preparation checkpoints, collection receipts and completed alignment/report artifacts. Unrelated existing destinations and changed frozen inputs are rejected. For CPU reproducibility, limit BLAS/OpenMP threads to one while parallelizing paths. The independent [numerical_measurement](../../numerical_measurement/README.md) study computes explicit exact references with the same kernel; it does not change this formal 4081-bin route.
 
 Preparation, collection jobs, results, receipts and manifests use declared dataclasses internally. JSON and SQLite decoding create those objects at the boundary; scientific tables remain DataFrames. Preparation commits each task extraction to SQLite. Per-path progress and worker heartbeats report long calculations. Cache hits update progress while preserving the hashes of an already committed scientific generation.

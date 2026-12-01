@@ -101,7 +101,6 @@ class RecommendationProtocol(WireRecord):
     sensitivities: tuple[Sensitivity, ...]
     cadence: int
     recording: RecordingProtocol
-    campaign: CampaignProtocol
     exposure: str
     separation_threshold: float
     excess_threshold: float
@@ -121,6 +120,8 @@ class RecommendationProtocol(WireRecord):
     variants: dict[str, tuple[str, ...]] | None = None
     variant_arms: dict[str, ArmConfiguration] | None = None
     ranked_tie_rule: str | None = None
+    # Historical frozen manuscript plans recorded a combined scheduling campaign.
+    campaign: CampaignProtocol | None = None
 
 
 @dataclass(kw_only=True, slots=True)

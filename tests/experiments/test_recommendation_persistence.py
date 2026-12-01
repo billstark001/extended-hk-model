@@ -1,4 +1,6 @@
 """Small persistent runs verify paired histories and campaign lifecycle gates."""
+from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+
 
 import gzip
 import json
@@ -38,10 +40,10 @@ def small_design(monkeypatch):
         "REFERENCE_HORIZON": 32,
         "FOLLOWUP": 16,
         "STAGE_CHECKPOINTS": (0, 16, 32),
-        "FIXED_TRIGGER": 8,
-        "LATEST_TRIGGER": 16,
     }.items():
         monkeypatch.setattr(design, name, value)
+    for name, value in {"REFERENCE_HORIZON": 32, "FOLLOWUP": 16, "FIXED_TRIGGER": 8, "LATEST_TRIGGER": 16}.items():
+        monkeypatch.setattr(timing_design, name, value)
     monkeypatch.setattr(variants_design, "REFERENCE_HORIZON", 32)
     metadata = create_scenario_metadata(
         "small-paired", influence=0.1, rewiring=0.1, repost_rate=0.1,
@@ -164,6 +166,7 @@ def test_campaign_releases_timing_only_after_stage_gate(tmp_path, monkeypatch, p
         return RunStatus(planned=0,completed=0,missing=(),state="complete",records=())
 
     monkeypatch.setattr(study, "run_study", run_one)
+    monkeypatch.setattr(timing_study, "run_study", run_one)
     monkeypatch.setattr(analysis, "read_study", lambda directory,profile:(replace(study.make_plan("staged"),tasks=()),{}))
     monkeypatch.setattr(analysis, "stage_gate", lambda tasks,records:StageGate(n=2,mean=.1,lo=.05,hi=.15,planned_core=2,completed_core=2,complete=True,passed=passed,minimum_effect=.05))
     result = study.run_campaign(tmp_path / "campaign", binary, 6)
@@ -255,7 +258,7 @@ def test_plan_only_lists_all_designs_without_starting_processes(small_design, mo
     monkeypatch.setattr(study, "run_campaign", unexpected_run)
     main(["recommendation", "--plan-only", "--concurrency", "6"])
     plans = json.loads(capsys.readouterr().out)
-    assert [plan["profile"] for plan in plans] == list(design.STUDIES)
+    assert [plan["profile"] for plan in plans] == [design.STUDY, timing_design.STUDY]
     assert all(plan["protocol"]["recording"]["backend"] == "persistent_smp" for plan in plans)
 
 
@@ -326,9 +329,8 @@ def test_staged_partial_arms_commit_for_resume_without_entering_analysis(
 
 
 def test_timing_pending_arms_resume_without_false_completion(smp_binary, tmp_path, small_design, monkeypatch):
-    from ehk.analysis.arms import read_study as read_observations
 
-    monkeypatch.setattr(design, "generate_tasks", lambda profile: [small_design])
+    monkeypatch.setattr(timing_design, "generate_tasks", lambda profile=None: [small_design])
     monkeypatch.setattr(analysis, "read_study", lambda *args:(replace(study.make_plan("staged"),tasks=(),plan_fingerprint="gate-fixture"),{}))
     monkeypatch.setattr(analysis, "stage_gate", lambda *args:StageGate(n=2,mean=.1,lo=.05,hi=.15,planned_core=2,completed_core=2,complete=True,passed=True,minimum_effect=.05))
     original = runtime.observe
@@ -340,8 +342,8 @@ def test_timing_pending_arms_resume_without_false_completion(smp_binary, tmp_pat
 
     monkeypatch.setattr(runtime, "observe", interrupted)
     with pytest.raises(KeyboardInterrupt, match="timing partial fixture"):
-        study.run_study("staged_timing", tmp_path, smp_binary, 1)
-    plan, records = read_observations(tmp_path, "staged_timing")
+        timing_study.run_study("staged_timing", tmp_path, smp_binary, 1)
+    plan, records = timing_analysis.read_study(tmp_path, "staged_timing")
     assert records == {}
     with StudyStore(tmp_path, readonly=True) as store:
         assert set(store.get_task(small_design,plan,pending=True).result.arms) == {"hold"}
@@ -352,6 +354,6 @@ def test_timing_pending_arms_resume_without_false_completion(smp_binary, tmp_pat
         return original(binary, directory, task, phase, arm, *args, **kwargs)
 
     monkeypatch.setattr(runtime, "observe", resumed)
-    assert study.run_study("staged_timing",tmp_path,smp_binary,1).completed == 1
+    assert timing_study.run_study("staged_timing",tmp_path,smp_binary,1).completed == 1
     assert calls == ["always_structure", "fixed", "state"]
-    assert set(read_observations(tmp_path, "staged_timing")[1][small_design.id].arms) == {"hold", "always_structure", "fixed", "state"}
+    assert set(timing_analysis.read_study(tmp_path, "staged_timing")[1][small_design.id].arms) == {"hold", "always_structure", "fixed", "state"}

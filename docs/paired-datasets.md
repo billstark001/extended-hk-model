@@ -1,43 +1,57 @@
-# Shared recommendation runtime and analysis
+# Shared EHK paired datasets
 
-This package supplies services used by staged interventions and full-trajectory implementation comparisons. Scientific design and scheduling belong to [`recommendation`](../experiments/paper/interventions/staged_switching/README.md) and [`recommender_variants`](../experiments/paper/sensitivity/recommender_variants/README.md).
+The reusable paired-data services support [staged interventions](../experiments/paper/interventions/staged_switching/README.md), [timing](../experiments/paper/interventions/timing/README.md), [implementation sensitivity](../experiments/paper/sensitivity/recommender_variants/README.md) and subsequent studies. They own model-specific execution and record integrity; each scientific study owns its designs, treatment arms, comparisons and scheduling policy.
 
-- `runtime`: persistent observations, checkpoint and RNG pairing, per-arm reuse, plan/binding validation, scheduling and storage checks.
-- `storage`: the canonical `analysis.sqlite` DocumentStore, atomic arm/task commits and analysis tables.
-- `analysis`: frozen-plan and record readers, metric tables, paired statistics, exposure counters and coverage helpers.
-- `plot`: shared styles, coverage displays and effect plots.
-- `bundle`: verified SQLite snapshots, dispatch to the owning study's analysis, provenance and portable tables.
-- `import_json`: authenticated one-time import of historical observations into SQLite.
-- `migrate_jobs`: explicit frozen native job protocol conversion, retaining scientific state.
+| Service | Owner |
+|---|---|
+| Task lifecycle, scheduling, lock, progress, hash and transactional storage primitives | `common.experiments`, `common.runtime`, `common.io`, `common.storage` |
+| Native jobs, physical checkpoint/RNG pairing and arm reuse | `ehk.micro.persistent`, `ehk.micro.paired` |
+| Authenticated arm/task indexes and actual raw-root mapping | `ehk.analysis.storage` |
+| Arm summaries, exposure columns, paired-table helpers | `ehk.analysis.arms`, `ehk.analysis.arm_types` |
+| Portable SQLite snapshots and bundle validation with explicit study callbacks | `ehk.analysis.bundle` |
+| Generic EHK effect plots | `ehk.plotting.effects` |
+| Import, old job conversion and bundle-export CLI | `tools.paper_records`, using owner callbacks from `experiments.paper.study_registry` |
 
-Policies, parameter grids, intervention rules and comparison logic belong to their study package. Shared services accept study protocols and callbacks. Bundle export chooses the analyzer from the frozen plan's `profile`.
+The former `experiments.paper.recommendation_shared` package is removed. Reusable `ehk` services do not import scientific experiment modules. Readers receive a plan validator; bundle services receive a reader/analyzer. The maintenance command obtains explicit owner callbacks from `experiments.paper.study_registry` using the recorded profile. The common nine-cell comparison protocol is scientific design in `experiments.paper.comparison_protocol`, not runtime infrastructure. See the [migration table](paper-entrypoint-migration.md).
 
-Scientific raw histories, full recovery checkpoints, frozen designs, task IDs, seeds and generating executable identities are retained. Observation and analysis data use `analysis.sqlite`. One parent-process writer owns the SQLite connection; worker threads submit acknowledged transactions. Native jobs return one structured result on stdout and do not write `observations.json` or per-task JSON files. A finished native checkpoint can reproduce an uncommitted result without advancing the model. File-based cancellation also permits graceful checkpointing on Windows.
+## Native observations and arm completion
 
-Staged, timing and implementation studies commit completed arms immediately. Pending task indexes support execution recovery and stay outside normal scientific readers. Final completion atomically publishes the formal task index and retires its pending index, so incomplete stage sets cannot release the timing gate or count as complete analysis tasks.
+Scientific raw histories, full recovery checkpoints, frozen designs, task IDs, root seeds and per-arm generating executable identities are preserved. Observations and analysis use `analysis.sqlite`; one parent-process writer owns its connection. Workers submit acknowledged arm/task transactions. Native jobs return structured stdout, not new `observations.json` or task JSON sidecars.
 
-Normal readers only accept the database. Import historical JSON explicitly into a separate destination:
+Completed arms commit immediately. Pending task indexes support recovery but are excluded from formal scientific task readers. Final publication atomically commits the formal task index and retires the pending index; incomplete stages cannot count as a complete task or release a timing gate. A finished native checkpoint can reproduce an uncommitted response without advancing the simulation. File-based cancellation supports graceful checkpoints on Windows.
+
+Branches share a prescribed physical checkpoint and full RNG state, verified where the paired runner starts the branch. They need not receive identical future random draws after diverging dynamics. Seed equality or a common repeat label alone does not certify initial-state equality. Complete-cohort requirements and paired contrasts are provided by the scientific study; missing arms remain missing.
+
+## Historical JSON import and relocation
 
 ```sh
-python -m tools.paper_records.import_json --source /path/to/old-dataset-or-bundle --output /path/to/new-observations --raw-root /path/to/original-raw-dataset
+python -m tools.paper_records.import_json --source /path/to/old-dataset-or-bundle --output /path/to/new-observations --raw-root /path/to/actual-raw-dataset
 ```
 
-Import authenticates frozen identities, bindings and bundle hashes, checks observation grids and denominators, and records original file hashes. Missing raw files remain explicitly missing. The destination records its raw-root mapping, so a local database may refer to a read-only external volume. Import does not alter the source or attach new RNG or binary identities to it.
+Import authenticates frozen task/arm identities, bindings, observation grids, update denominators and bundle hashes. It cross-checks available raw summaries and records original hashes. Missing raw files remain explicitly missing. Normal readers use SQLite and do not fall back to JSON. The import records a raw-root mapping and does not alter the source, assign absent RNG seeds or relabel the generating rule.
 
-## Maintenance commands
+An archived F-drive path is historical evidence, not the current mounted volume. Supply the actual root explicitly. On a current local observation copy, raw data may remain on an unmounted archive; offline tasks requiring those files remain unavailable until relocation is authenticated.
+
+## Export portable observations and analysis
 
 ```sh
 python -m tools.paper_records.bundle export --dataset /path/to/dataset --output /path/to/bundle --require-complete
 ```
 
-`bundle export` validates observations and exports a consistent SQLite backup, then dispatches analysis by frozen `profile`. Analysis tables are SQLite documents; CSV is an optional export. `--require-complete` requires every task and arm in that protocol; omit it for a partial export. Export does not start simulations. Its manifest keeps the observation database and original raw dataset paths separate.
+The command validates observations, creates a consistent SQLite backup including committed WAL content, calls the owning study's analysis and exports portable tables/provenance. `--require-complete` requires every task and arm in the recorded protocol; omit it for an explicitly partial export. Export starts no simulation. The observation-database location and actual raw root remain separate identities. CSV is an export, not a fallback database.
 
-Frozen plans and executable bindings are immutable. Changed parameters, additional arms or a different executable require a new dataset directory. Historical frozen plans remain readable under their original protocol.
+Use [metric alignment](../experiments/paper/validation/pathway_metrics/alignment/README.md) to recompute canonical indices on raw branch histories and join them to saved P/E observations. Full I_w requires the complete shared prefix and each branch's adaptive trajectory; it cannot be replaced by the exported 16-step observation grid.
 
-New EHK plans record `ranked_tie_rule="uniform-per-query-without-replacement-v1"` as a fixed scientific contract. It is not a selectable simulator parameter. Build the corrected SMP before creating such a dataset; the existing executable SHA binding authenticates the producer. Keep the original task coordinates, seeds and initial states, but use a new output directory and binding. Do not continue from old Structure caches: they lack the noisy scores required by the corrected rule. Historical raw trajectories remain readable for analysis.
+## Corrected ties and immutable producer identity
 
-An older plan without this field has an unrecorded rule, not an implied uniform rule; reading and exporting it preserves its original fingerprint. Timing runs require staged evidence with the current recorded rule, so a gate from the old experiments cannot release a corrected timing campaign. Recompute that gate after rerunning staged.
+New EHK plans record `ranked_tie_rule="uniform-per-query-without-replacement-v1"`. This is the scientific identity of the supported rule, not a selectable tuning parameter. Bind the actual corrected `smp` executable before a new study. Keep the intended initialization identity, but create new reference trajectories and checkpoints. Do not continue corrected Structure dynamics from old caches, which lack the required noisy-score state.
 
-The validated SMP source is [`77c0352`](https://github.com/billstark001/social-media-models/commit/77c0352a872c89c63dc7c516cdfbd4014c17b511). Build `cmd/smp` and `cmd/smp-probe` from the corrected checkout before binding a new study; a stale executable is not updated by changing the Python plan.
+A historical plan missing the field has an unrecorded rule. Its recorded bytes, source-map keys, per-arm binary provenance and fingerprints remain unchanged. Moving a Python module does not authorize rewriting historical manifests or describing old runs as corrected. A timing gate from old/unrecorded ties cannot release a corrected timing campaign.
 
-Frozen native jobs using the retired file-output protocol must be migrated explicitly with `python -m tools.paper_records.migrate_jobs /path/to/dataset`. This archives their original bytes and changes output control metadata only. It does not change executable bindings or scientific checkpoints. A separate executable change must satisfy the study's provenance requirements; there is no automatic old-protocol fallback.
+Frozen native jobs using the retired file-output protocol require explicit conversion:
+
+```sh
+python -m tools.paper_records.migrate_jobs /path/to/dataset
+```
+
+Conversion archives original job bytes and changes output-control metadata only. It does not change the executable, scientific checkpoint, treatment rule or RNG identity. New parameters, arms or executables require a new dataset; there is no automatic old-protocol fallback.

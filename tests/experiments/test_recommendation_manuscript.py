@@ -21,6 +21,8 @@ from common.storage.documents import DocumentStore
 from experiments.paper.interventions.staged_switching import manuscript
 from experiments.paper.interventions.staged_switching.design import DESIGN_VERSION, generate_tasks
 from ehk.analysis import bundle as shared_bundle
+from tools.paper_records import bundle as bundle_tools
+from experiments.paper.comparison_protocol import EFFECTS
 from ehk.analysis.arms import (
     EXPOSURE_COUNTS,
     SLOT_MEASURES,
@@ -74,7 +76,7 @@ def test_export_then_compose_without_source_bundle_or_panel_images(tmp_path, mon
         record.stages[phase] = stage(start, {name: _arm(start) for name in ("hold", "switch", "bridge")})
     with StudyStore(source) as store:
         store.put_task(task, record, plan=plan)
-    manifest = shared_bundle.export_bundle(source, bundle)
+    manifest = bundle_tools.export_dataset(source, bundle)
     assert manifest.completed == manifest.planned == 1
     shutil.rmtree(source)
     monkeypatch.setattr(manuscript, "CASES", (IllustrativeCase("fixture", task.id, "late", "fixture"),))
@@ -154,15 +156,12 @@ def test_manifest_failure_keeps_previous_bundle_readable(tmp_path, monkeypatch):
     plan = freeze_plan(source / "plan.json", fixture_plan(tasks=generate_tasks("staged")[:1]))
     with DocumentStore(source / DATABASE):
         pass
-    monkeypatch.setattr(shared_bundle, "read_study", lambda *args: (
-        plan, {plan.tasks[0].id: staged()},
-    ))
+    reader = lambda *args: (plan, {plan.tasks[0].id: staged()})
 
     def analyze_fixture(source, output, **kwargs):
         output.mkdir()
         return fixture_report(plan.plan_fingerprint)
 
-    monkeypatch.setattr(shared_bundle, "analyze_study", analyze_fixture)
     write_json = shared_bundle.atomic_json
 
     def fail_manifest(path, content):
@@ -172,7 +171,7 @@ def test_manifest_failure_keeps_previous_bundle_readable(tmp_path, monkeypatch):
 
     monkeypatch.setattr(shared_bundle, "atomic_json", fail_manifest)
     with pytest.raises(OSError, match="injected"):
-        shared_bundle.export_bundle(source, output)
+        shared_bundle.export_bundle(source, output, read_study=reader, analyze_study=analyze_fixture)
     assert (output / "data/old.txt").read_text() == "previous observations"
     assert shared_bundle.read_bundle_manifest(output).schema == shared_bundle.SCHEMA
     assert not (output / ".previous-data").exists()
@@ -186,8 +185,8 @@ def test_shared_export_cli_accepts_study_data_without_a_manuscript_wrapper(tmp_p
         calls.append((source, destination, require_complete))
         return bundle_manifest(profile="recommender_variants", completed=1)
 
-    monkeypatch.setattr(shared_bundle, "export_bundle", export)
-    shared_bundle.main(["export", "--dataset", str(dataset), "--output", str(output), "--require-complete"])
+    monkeypatch.setattr(bundle_tools, "export_dataset", export)
+    bundle_tools.main(["export", "--dataset", str(dataset), "--output", str(output), "--require-complete"])
     assert calls == [(dataset, output, True)]
     assert json.loads(capsys.readouterr().out) == to_wire(bundle_manifest(profile="recommender_variants", completed=1))
 
@@ -210,17 +209,17 @@ def test_variant_export_counts_complete_arms_and_keeps_previous_generation(tmp_p
     record = FullResult(arms={arm: _arm(0) for arm in original})
     with StudyStore(source) as store:
         store.put_task(task, record, plan=plan)
-    manifest = shared_bundle.export_bundle(source, bundle)
+    manifest = bundle_tools.export_dataset(source, bundle)
     assert manifest.profile == "recommender_variants"
     assert manifest.available_records == 1 and manifest.completed == 0
     previous = sha(bundle / "data/manifest.json")
     with pytest.raises(ValueError, match="incomplete: 0/1"):
-        shared_bundle.export_bundle(source, bundle, require_complete=True)
+        bundle_tools.export_dataset(source, bundle, require_complete=True)
     assert sha(bundle / "data/manifest.json") == previous
     record.arms.update({arm: _arm(0) for arm in variant_arms(protocol)})
     with StudyStore(source) as store:
         store.put_task(task, record, plan=plan)
-    complete = shared_bundle.export_bundle(source, bundle, require_complete=True)
+    complete = bundle_tools.export_dataset(source, bundle, require_complete=True)
     assert complete.completed == complete.planned == 1
 
 
@@ -244,10 +243,10 @@ def test_export_counts_the_copied_generation_when_a_record_advances(tmp_path, mo
         return result
 
     monkeypatch.setattr(DocumentStore, "backup", backup_then_advance)
-    copied = shared_bundle.export_bundle(source, bundle)
+    copied = bundle_tools.export_dataset(source, bundle)
     assert copied.completed == 0 and copied.planned == 1
     monkeypatch.setattr(DocumentStore, "backup", backup)
-    manifest = shared_bundle.export_bundle(source, bundle, require_complete=True)
+    manifest = bundle_tools.export_dataset(source, bundle, require_complete=True)
     assert manifest.completed == manifest.planned == 1
 
 

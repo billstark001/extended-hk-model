@@ -1,4 +1,6 @@
 """One writer, authenticated import, and raw-independent observation reads."""
+from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
+
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -137,10 +139,10 @@ def test_bundle_export_and_manifest_validation_share_one_exclusive_session(tmp_p
 
     source, output = tmp_path / "source", tmp_path / "bundle"
     task, plan, _, result = fixture_study(source)
-    monkeypatch.setattr(bundle, "read_study", lambda directory: (plan, {task.id: result}))
+    reader = lambda directory: (plan, {task.id: result})
     with session_lock(output / "runtime"):
         with pytest.raises(RuntimeError, match="already active"):
-            bundle.export_bundle(source, output)
+            bundle.export_bundle(source, output, read_study=reader, analyze_study=lambda *args, **kwargs: None)
         with pytest.raises(RuntimeError, match="already active"):
             bundle.read_bundle_manifest(output)
     assert not (output / "data").exists()

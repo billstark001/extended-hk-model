@@ -8,7 +8,9 @@ from ehk.domain import Binding, FullResult
 from tests.experiments.recommendation_fixtures import arm as fixture_arm, point, plan as fixture_plan
 
 from ehk.analysis import arms as shared_analysis
+from experiments.paper import comparison_protocol
 from ehk.plotting import effects as plot
+from experiments.paper.sensitivity.recommender_variants.labels import label
 from experiments.paper.sensitivity.recommender_variants import analysis
 from experiments.paper.sensitivity.recommender_variants import design as cfg
 
@@ -34,7 +36,7 @@ def _rows(plan, *, omit=None):
                 "epsilon": 0.45, "history": 0, "repost": task.metadata.HKParams.RepostRate,
                 "stage": "full", "arm": arm, "recommender": "OpinionRandom",
                 "zeta": factors[0], "score_noise": factors[1],
-                **dict.fromkeys(shared_analysis.EFFECTS, observed[factors]),
+                **dict.fromkeys(comparison_protocol.EFFECTS, observed[factors]),
             })
     return pd.DataFrame(rows).sample(frac=1, random_state=3)
 
@@ -93,7 +95,7 @@ def test_factorial_plot_labels_score_noise_and_retains_paired_counts(tmp_path, m
     result = analysis.opinion_random_factorial(plan, _rows(plan))
     captured = []
     monkeypatch.setattr(plot, "plt_save_and_close", lambda fig, path: captured.append(fig))
-    plot.plot_effects(result.rename(columns={"contrast": "arm"}), tmp_path, analysis.FACTORIAL_CONTRASTS)
+    plot.plot_effects(result.rename(columns={"contrast": "arm"}), tmp_path, analysis.FACTORIAL_CONTRASTS, label=label)
     try:
         labels = [item.get_text() for item in captured[0].axes[0].get_yticklabels()]
         assert any("score σ" in item for item in labels)
