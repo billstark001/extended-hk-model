@@ -61,21 +61,42 @@ def strata(rows):
         yield "algorithm_p_D", f"{algorithm};p={p:g};{sign}", [r for r in rows if r["algorithm"] == algorithm and r["p"] == p and r["D_sign"] == sign]
 
 
+def design_cells(design):
+    """Return the prespecified parameter cells, including nonrectangular subsets."""
+    if 'cells' not in design:
+        return tuple(itertools.product(design['alpha_axis'], design['q_axis'], design['p_axis']))
+    cells = tuple((cell['alpha'], cell['q'], cell['p']) for cell in design['cells'])
+    require(bool(cells) and len(set(cells)) == len(cells), 'Explicit design cells must be nonempty and unique')
+    require(all(alpha in design['alpha_axis'] and q in design['q_axis'] and p in design['p_axis']
+                for alpha, q, p in cells), 'Explicit design cell lies outside declared axes')
+    return cells
+
+
 def coverage(rows, design, tasks):
     """Expose unfinished, sequential coverage rather than only observed levels."""
     total = len(tasks)
+    cells = design_cells(design)
     output = []
     dimensions = (("alpha", design["alpha_axis"]), ("q", design["q_axis"]),
                   ("p", design["p_axis"]), ("algorithm", design["algorithms"]),
                   ("origin", sorted({task[0] for task in tasks})))
     for dimension, levels in dimensions:
         for value in levels:
-            planned = sum(task[0] == value for task in tasks) if dimension == "origin" else total // len(levels)
+            if dimension == 'origin':
+                planned = sum(task[0] == value for task in tasks)
+            elif 'cells' in design:
+                if dimension == 'algorithm':
+                    planned = len(cells)
+                else:
+                    index = {'alpha': 0, 'q': 1, 'p': 2}[dimension]
+                    planned = sum(cell[index] == value for cell in cells) * len(design['algorithms'])
+            else:
+                planned = total // len(levels)
             complete = sum(row[dimension] == value for row in rows)
             require(complete <= planned, "Completed marginal coverage exceeds selected design")
             output.append(dict(dimension=dimension, level=value, selected_n=planned,
                                completed_n=complete, missing_or_failed_n=planned-complete,
-                               completion_fraction=complete/planned))
+                               completion_fraction=complete/planned if planned else None))
     return output
 
 
@@ -290,7 +311,7 @@ def analyze(study_directory, output, *, preliminary=False, make_figure=True):
     tasks = {identity(task) for task in selection["tasks"]}
     design = selection["design"]
     if not preliminary:
-        expected = set(itertools.product(design["algorithms"], design["alpha_axis"], design["q_axis"], design["p_axis"]))
+        expected = [(algorithm, *cell) for algorithm in design['algorithms'] for cell in design_cells(design)]
         require(Counter((r["algorithm"], r["alpha"], r["q"], r["p"]) for r in rows) == Counter(expected), "Expected one run per selected design cell and algorithm")
     tables = summaries(rows)
     tables["coverage"] = coverage(rows, design, tasks)

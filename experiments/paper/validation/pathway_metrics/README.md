@@ -39,12 +39,45 @@ data3, with both algorithms in a cell using the same source. The source batches
 contribute 256 runs each. Equal repeat IDs do not establish shared seeds or
 paired initialization.
 
-Collection is stopped at **120 complete, 392 missing, zero failed/invalid**,
-with 81,416 P/E observations. The first 100 were a sequential parameter prefix;
-the additional authorized batch contains ten `q<alpha` and ten `q=alpha` runs.
-The original 100 receipt bodies were retained byte-for-byte. These partial
-counts are not full-design pathway frequencies; use the report's coverage table.
-The historical 32-run pilot remains separate.
+The historical design subsequently reached **512 complete, zero missing or
+failed**, with 154,115 P/E observations and 4,945 saved-graph replay checks.
+Its completed report is
+`E:/ResearchData/ehk/original/20261128/pathway_metrics/report-complete/analysis.sqlite`,
+report ID `060e392dd4928e94f3e43128b31a56f122ccdd7b9bf4059a195af6b29d219cef`.
+The earlier 100/120-run reports remain dated partial snapshots; the 120-run
+snapshot contained 81,416 observations. The historical 32-run pilot remains
+separate. None of these historical runs gains corrected-rule or paired-seed
+provenance from the later source migration.
+
+## Verification on 2026-12-01
+
+`smoke` selects three nonrectangular parameter cells, p=.1 and both M9 policies
+at history 0 from the completed new main-scan smoke. It authenticates six saved
+raw records, measures native P/E, verifies every saved graph, and produces a
+complete selected-cohort SQLite report and PDF/PNG. Its selection explicitly
+records `design.cells`; it is not interpreted as an alpha-by-q Cartesian scan.
+
+```powershell
+python -m experiments.paper.validation.pathway_metrics.smoke `
+  --main-scan E:/ResearchData/ehk/original/20261201/main-scan-smoke `
+  --output E:/ResearchData/ehk/validation/20261201/pathway-metrics/native-comparison-v2 `
+  --probe E:/ResearchData/ehk/validation/20261201/runtime/smp-probe-864f6bb.exe --workers 3 `
+  --observations E:/ResearchData/ehk/validation/20261201/pathway-metrics/native-comparison/observations.sqlite
+```
+
+The run completed 6/6 comparisons and 470 observations. The explicit
+`--observations` reuses the authenticated measurements from the initial attempt;
+omit it for a fresh standalone measurement. The first attempt's frozen
+selection lacked the report's required analysis ID and is retained for audit.
+
+The read-only threshold audit, recovered 32-run pilot, legacy-statistics audit,
+Figure 5 cutoff audit and complete-512 reexport also ran under
+`E:/ResearchData/ehk/validation/20261201/pathway-metrics/`. Sixteen scientific CSVs
+matched the frozen exhibits numerically (15 byte-identical). One actual F-drive
+trajectory was remeasured independently: all ten checked scalar/trajectory
+fields matched the adopted primary result. Audit receipts retain historical
+producer hashes while strictly checking the scalar integration sources that
+are actually executed. No source arrays or historical receipts are rewritten.
 
 Data remain outside Git:
 

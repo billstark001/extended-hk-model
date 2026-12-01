@@ -22,6 +22,8 @@ import numpy as np
 from scipy.signal import find_peaks
 from scipy.stats import gaussian_kde
 
+from experiments.paper.validation.pathway_metrics.saved_array_binding import verify_saved_array_sources
+
 PRIMARY = "e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e"
 NAMESPACE = "ehk-paper-statistics-v3"
 CUTOFFS = (.4, .425, .5, .55, .6, .65, .7)
@@ -65,16 +67,7 @@ def main():
     assert protocol["metrics"]["distance_kde"]["bins"] == 4081
     assert set(d["origin"] for d in rows) == {"original-data2", "original-data3"}
     assert len({(d["origin"], d["name"]) for d in rows}) == len(rows)
-    source_checks = {}
-    for relative, expected in protocol["analysis_sources"].items():
-        actual = hashlib.sha256((args.model_root / relative).read_bytes()).hexdigest()
-        source_checks[relative] = dict(expected=expected, actual=actual, matches=actual == expected)
-        # This audit uses recorded state arrays and the frozen scalar integration
-        # core. It neither imports domain declarations nor regenerates a state.
-        # Record that historical binding separately; every executed analysis and
-        # metric source must still match. Do not claim whole-checkout equality.
-        if relative != "src/ehk/domain.py":
-            assert actual == expected, relative
+    source_checks = verify_saved_array_sources(args.model_root, protocol['analysis_sources'])
 
     coverage = []
     for (origin, algorithm, kh), count in sorted(Counter(
@@ -231,7 +224,8 @@ def main():
         dict(item="primary_reader_source_sha256", value=json.dumps({
             name: hashlib.sha256((args.model_root / name).read_bytes()).hexdigest()
             for name in PRIMARY_READER_SOURCES}, sort_keys=True)),
-        dict(item="nonexecuted_source_binding", value="src/ehk/domain.py is recorded but is not imported or used to regenerate states by this saved-array audit"),
+        dict(item="source_binding_scope", value="Recorded trajectory/array scalar cores match exactly; historical state-production sources are recorded without rerunning them"),
+        dict(item="current_auc_source_sha256", value=hashlib.sha256(Path(sys.modules[piecewise_linear_integral_trapz.__module__].__file__).read_bytes()).hexdigest()),
         dict(item="audit_script_sha256", value=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()),
         dict(item="python",value=sys.version.split()[0]),
         dict(item="numpy",value=np.__version__),

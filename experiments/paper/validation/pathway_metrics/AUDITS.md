@@ -55,8 +55,8 @@ so it must be supplied explicitly.
 
 `figure5` draws both `.6` and `.7` variants from the formal primary cohort.
 The command above explicitly reproduces the auxiliary zero-history exhibits.
-Its metric core is `pathway_index.grouped_summary.summarize`; its renderer is
-shared with the formal `pathway_index.plot` entry. The audit adds authenticated
+Its metric core is `mechanisms.network_structure.grouped_summary.summarize`; its renderer is
+shared with the formal `mechanisms.network_structure.plot` entry. The audit adds authenticated
 combined-batch selection, shared display ranges across cutoffs, history weights
 and an explicit direction-change report.
 
@@ -118,7 +118,7 @@ Set-Location D:/Research/extended-hk-model
 
 The entry reads only the formal `e499b1ab…` data2/data3 cohort: 24,566 runs in
 the original design, or 12,285 under `--history-scope zero`. Both use the single
-`pathway_index.grouped_summary.summarize` metric core. Run-weighted means and
+`mechanisms.network_structure.grouped_summary.summarize` metric core. Run-weighted means and
 population SD retain the original timing and `I_s` AUC definitions. The new
 `history_groups.csv` gives each policy/history/pathway group's four metrics,
 effective counts and weights; `group_composition.csv` also includes history.
