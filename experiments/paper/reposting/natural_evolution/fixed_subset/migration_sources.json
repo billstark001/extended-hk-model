@@ -1,0 +1,67 @@
+{
+  "source_repository": "extended-hk-model-paper",
+  "source_revision": "3358e9f710718d44177627e8cb7c32c1ae6d1cbc",
+  "files": [
+    {
+      "original_path": "paper_api/bridge_plots.py",
+      "original_blob": "e72e3b5e6fed9000e81fd17623205294f47229e6",
+      "original_sha256": "c3dc67170b7cc4dcc61029440b7abb86799f6b6df535fd48aba0b2cd632000ec",
+      "model_path": "experiments/paper/reposting/natural_evolution/fixed_subset/plots.py"
+    },
+    {
+      "original_path": "paper_api/test_bridge_plots.py",
+      "original_blob": "cd611c93e8df1e5f496097d94d8200143f853f89",
+      "original_sha256": "696437a0f2cd79a7bab67396e2accb610782096d646f6d4bfe2fa1fa418e94e9",
+      "model_path": "tests/experiments/test_fixed_subset_plots.py"
+    },
+    {
+      "original_path": "paper_api/bridge_controlled.py",
+      "original_blob": "1195bc98b83feea0fd7af670225d9ceb97d4960a",
+      "original_sha256": "3ef757b67ac88758cefee4d78cd01b8c096c59783dc760fb1b582bbe6d0ba2ab",
+      "model_path": "experiments/paper/reposting/natural_evolution/fixed_subset/controlled.py"
+    },
+    {
+      "original_path": "paper_api/test_bridge_controlled.py",
+      "original_blob": "34a7112e889d4a2d870bbe7e7e0ed2a3a0da6dec",
+      "original_sha256": "4831c192d9a72b2c74ad9f7fc57e41e9a57fafbc3776c803e027f36756b3c181",
+      "model_path": "tests/experiments/test_fixed_subset_controlled.py"
+    },
+    {
+      "original_path": "paper_api/bridge_episodes.py",
+      "original_blob": "8c9c4bbbed2c11e47ee3c5611ce791fb4120f537",
+      "original_sha256": "bb56fd4d9decac9dbcee1b9df6424d55635b92d54e79832ae77cb8c6bfdeaa94",
+      "model_path": "experiments/paper/reposting/natural_evolution/fixed_subset/episodes.py"
+    },
+    {
+      "original_path": "paper_api/test_bridge_episodes.py",
+      "original_blob": "37cf1002defddaafa676a63947bdee78bbd2cbe7",
+      "original_sha256": "c62d09726f3937c4aa55ffaca9dbdfc9ebb873c3c28d51000478951c212dc46e",
+      "model_path": "tests/experiments/test_fixed_subset_episodes.py"
+    },
+    {
+      "original_path": "paper_api/pathway_evidence.py",
+      "original_blob": "81276bff90bbfb3b25b01673b0ea6bb2404c38d3",
+      "original_sha256": "ebb470a31c2729509ceceeb4891b5919fc7fb2c1640425182f05c826a392a2e5",
+      "model_path": "experiments/paper/reposting/natural_evolution/fixed_subset/pathway_evidence.py"
+    },
+    {
+      "original_path": "paper_api/test_pathway_evidence.py",
+      "original_blob": "d3721fc9f6bfb30d5f921dd69f82803f5f40bea4",
+      "original_sha256": "a75dcc9c656250a1ba2514c7f816df0adba0f7c4961e962cc5a4436f8443de3c",
+      "model_path": "tests/experiments/test_fixed_subset_pathway_evidence.py"
+    },
+    {
+      "original_path": "paper_api/collection_test_support.py",
+      "original_blob": "6861d9c886ec4a91e8a2c5c9ff283b2a6e914a42",
+      "original_sha256": "5250e1528d38442099e9b218c71a1e87f49b20a33f10397ddcf350a66ae8a721",
+      "model_path": "tests/experiments/fixed_subset_fixtures.py",
+      "scope": "Only write_store_fixture and complete_profile; catalog fixture was not required"
+    }
+  ],
+  "adaptations": [
+    "Model package imports and common services",
+    "All certificate paths explicit; no paper checkout defaults",
+    "Frozen-certificate paths forwarded through controlled and episode APIs",
+    "Independent CLI; calculations unchanged"
+  ]
+}

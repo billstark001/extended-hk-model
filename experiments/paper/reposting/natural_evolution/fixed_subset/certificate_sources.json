@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "kind": "frozen-historical-pathway-certificates",
+  "source_repository": "https://github.com/billstark001/extended-hk-model-paper",
+  "source_commit": "52043199d537dd3503a85592436ba0ed0a84d7ba",
+  "files": [
+    {
+      "path": "uniform192/sample_plan.json",
+      "bytes": 463655,
+      "sha256": "8b5e51e0ed6e61f6c6e0375131f571dbfd615ac3bcfc779aac76a416908c9bbd",
+      "original_path": "artifacts/ehk_bridge_census_20261128/uniform_pilot_20261128/sample_plan.json",
+      "original_blob": "c87beb9ba2e66cb933e888f129922e44bf76a544"
+    },
+    {
+      "path": "uniform192/pathway_groups.csv",
+      "bytes": 128362,
+      "sha256": "d25b11a3c9e1fcd2b7c2831556395b5d75ded966e8c1ec6d2baff8c92230991d",
+      "original_path": "artifacts/ehk_bridge_census_20261128/uniform_pilot_20261128/analysis/pathway_groups.csv",
+      "original_blob": "1c9c9f09d3f024c8b7453e76ff37310d77f7cc87"
+    },
+    {
+      "path": "uniform192/pathway_groups_receipt.json",
+      "bytes": 151419,
+      "sha256": "db263c9527f44494229c5e133ed27f412a24c25b7f49c65465c53f962f1ee5a7",
+      "original_path": "artifacts/ehk_bridge_census_20261128/uniform_pilot_20261128/analysis/pathway_groups_receipt.json",
+      "original_blob": "f74ddfb804fb6c5e32010480779407ad27d81bd3"
+    },
+    {
+      "path": "matched24/matched_sample_plan.json",
+      "bytes": 452990,
+      "sha256": "a5e99c69915f9999c6a8b4c3a3a5d2ad2cf68d8d0f539a917c3b1e8796a23aaa",
+      "original_path": "artifacts/group_bridge_api_20261128/channel_ledgers/controlled_p_reanalysis/matched_sample_plan.json",
+      "original_blob": "0fca55a0700a2a24945fa186297fa742282f211c"
+    },
+    {
+      "path": "matched24/identity_receipt.json",
+      "bytes": 6557,
+      "sha256": "f055896805c387a3944c005718cda304b6d2f8c60cfdc4d5adda4304c913c892",
+      "original_path": "artifacts/group_bridge_api_20261128/channel_ledgers/controlled_p_reanalysis/identity_receipt.json",
+      "original_blob": "f589f0d7d9b0a2fca0d2131aaf09dfd7a39e67d1"
+    }
+  ],
+  "policy": "Provenance only. Scientific plans and certificate payloads live in an external data bundle; export preserves exact source bytes."
+}
