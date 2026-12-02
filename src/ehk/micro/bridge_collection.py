@@ -14,6 +14,7 @@ from common.io.json import fingerprint, sha
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
 from common.runtime.locks import file_lock
+from common.runtime.native import build_executable
 
 
 def probe_inputs(micro_root: Path, *, external=False) -> dict[str, Any]:
@@ -61,8 +62,9 @@ def _locked_probe_binding(directory, micro_root, binary):
         temporary.mkdir(exist_ok=True)
         environment.update(GOTMPDIR=str(temporary), TMPDIR=str(temporary))
         with atomic_path(target) as staged:
-            subprocess.run(['go', 'build', *identity['build_flags'], '-o', str(staged), './cmd/smp-probe'],
-                           cwd=micro_root, env=environment, check=True, capture_output=True)
+            with build_executable(staged, environment) as (compiled, build_environment):
+                subprocess.run(['go', 'build', *identity['build_flags'], '-o', str(compiled), './cmd/smp-probe'],
+                               cwd=micro_root, env=build_environment, check=True, capture_output=True)
             if source_manifest(micro_root) != identity['sources']:
                 raise ValueError('Probe source changed during build')
     if source_manifest(micro_root) != identity['sources']:

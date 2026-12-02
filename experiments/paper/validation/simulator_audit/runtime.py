@@ -13,6 +13,7 @@ from common.io.atomic import atomic_path
 from common.io.json import fingerprint, read_json, sha
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
+from common.runtime.native import build_executable, executable_path
 
 
 def build(source, destination, *, march=False):
@@ -35,15 +36,16 @@ def build(source, destination, *, march=False):
         return saved
     env = runtime_environment()
     started = time.perf_counter()
-    if march:
-        subprocess.run(['go', 'build', '-trimpath', '-o', str(target), './cmd/repro-audit'],
-                       cwd=source, env=env, check=True, capture_output=True)
-    else:
-        modfile = destination/'go.mod'
-        modfile.write_text((native/'go.mod').read_text()+'\nreplace smp => '+json.dumps(str(source))+'\n')
-        subprocess.run(['go', 'mod', 'tidy', '-modfile', str(modfile)], cwd=native, env=env, check=True, capture_output=True)
-        subprocess.run(['go', 'build', '-trimpath', '-modfile', str(modfile), '-o', str(target), './modern'],
-                       cwd=native, env=env, check=True, capture_output=True)
+    with build_executable(target, env) as (compiled, environment):
+        if march:
+            subprocess.run(['go', 'build', '-trimpath', '-o', str(compiled), './cmd/repro-audit'],
+                           cwd=source, env=environment, check=True, capture_output=True)
+        else:
+            modfile = destination/'go.mod'
+            modfile.write_text((native/'go.mod').read_text()+'\nreplace smp => '+json.dumps(str(source))+'\n')
+            subprocess.run(['go', 'mod', 'tidy', '-modfile', str(modfile)], cwd=native, env=environment, check=True, capture_output=True)
+            subprocess.run(['go', 'build', '-trimpath', '-modfile', str(modfile), '-o', str(compiled), './modern'],
+                           cwd=native, env=environment, check=True, capture_output=True)
     seconds = time.perf_counter()-started
     if source_manifest(source) != inputs['source_files'] or (not march and inputs['adapter'] != {
             p.name:sha(p) for p in (native/'modern').glob('*.go') if not p.name.endswith('_test.go')}):
@@ -59,6 +61,7 @@ def execute(binary, request, output):
     output = Path(output)
     env = runtime_environment()
     env.update(GOMAXPROCS='1', OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
+    binary = executable_path(binary)
     started = time.perf_counter()
     with atomic_path(output) as temporary:
         with temporary.open('wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0) as compressed:
@@ -83,6 +86,6 @@ def execute(binary, request, output):
 
 def endpoint_pathway(binary, nodes, edges, opinions, epsilon):
     request = dict(fixture=dict(nodes=nodes, edges=edges, opinions=opinions), epsilon=epsilon)
-    result = subprocess.run([str(binary), 'measure'], input=json.dumps(request),
+    result = subprocess.run([str(executable_path(binary)), 'measure'], input=json.dumps(request),
                             text=True, check=True, capture_output=True, env=runtime_environment())
     return json.loads(result.stdout)

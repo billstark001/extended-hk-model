@@ -2,6 +2,8 @@
 
 The [experiment catalog](../experiments/paper/README.md) groups implemented work into six scientific themes. This guide distinguishes generating new simulations, measuring saved runs, and rendering authenticated results. Proposed receiver-continuity and production/display experiments remain [planned](paper-planned-experiments.md).
 
+The [macOS execution handoff](paper-macos-execution.md) separates safe setup/checks from the formal supplementary experiments, three-version comparison and numerical audit.
+
 ## Install and bind the runtime
 
 Use the [runtime/dependency guide](runtime-dependencies.md) to install this repository and the sibling SMP bindings. Figure 1 requires NetworkX >=3.5 and Python >=3.11 for its explicit `spring_layout(method="force")` protocol; the verified project environment uses NetworkX 3.5. There is no older-version layout fallback. The simulator, recommendation algorithms, RNG, posts and updates belong to `social-media-models`. Build the corrected `smp` and, where required, `smp-probe`; select actual executable paths with `--smp-binary` / `SMP_BINARY_PATH` and `SMP_PROBE_BINARY`. Changing a Python plan does not update a stale executable.
