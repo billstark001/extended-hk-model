@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import subprocess
+import sys
 import tempfile
 
 import pytest
@@ -89,6 +90,10 @@ def test_audit_build_keeps_original_receipt_and_reuses_it(tmp_path, darwin, monk
     (source / 'go.mod').write_text('module smp\n')
     (source / 'go.sum').write_text('')
     (source / 'main.go').write_text('package main\n')
+    if march:
+        command_source = source / 'cmd/repro-audit'
+        command_source.mkdir(parents=True)
+        (command_source / 'main.go').write_text('package main\n')
     output = tmp_path / 'external' / 'runtime'
     commands = []
 
@@ -101,6 +106,7 @@ def test_audit_build_keeps_original_receipt_and_reuses_it(tmp_path, darwin, monk
             assert not target.is_relative_to(output)
             target.write_bytes(b'authenticated executable')
             target.chmod(0o755)
+        return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(audit.subprocess, 'run', compile)
     monkeypatch.setattr(audit.subprocess, 'check_output', lambda *args, **kwargs: 'test-version')
@@ -113,3 +119,24 @@ def test_audit_build_keeps_original_receipt_and_reuses_it(tmp_path, darwin, monk
     assert audit.build(source, output, march=march) == binding
     assert len(commands) == count
     assert (output / 'build.json').read_bytes() == receipt
+
+
+def test_audit_compiler_failure_retains_diagnostics(tmp_path):
+    log = tmp_path / 'build.log'
+    command = [sys.executable, '-c',
+               'import sys; print("compiler stdout"); print("compiler stderr", file=sys.stderr); sys.exit(2)']
+    with pytest.raises(RuntimeError, match='failed with 2; inspect'):
+        audit._compile(command, cwd=tmp_path, env=os.environ.copy(), log=log)
+    diagnostics = log.read_text()
+    assert 'compiler stdout' in diagnostics
+    assert 'compiler stderr' in diagnostics
+    assert str(sys.executable) in diagnostics
+
+
+def test_missing_march_command_rejected_before_build(tmp_path):
+    source = tmp_path / 'source'
+    source.mkdir()
+    output = tmp_path / 'runtime'
+    with pytest.raises(ValueError, match='lacks cmd/repro-audit'):
+        audit.build(source, output, march=True)
+    assert not output.exists()

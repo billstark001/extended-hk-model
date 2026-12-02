@@ -178,10 +178,12 @@ def _summaries(data, scope, layout, destination):
     selected_contrasts = [name for name in FACTORIAL_CONTRASTS if name in effects.index]
     for index, contrast in enumerate(selected_contrasts):
         row = effects.loc[contrast]
-        ax.plot(row["mean"], index, "o", color="#2171b5")
+        local = any(arm in cfg.local_arms() for arm, weight in FACTORIAL_CONTRASTS[contrast])
+        color = "#d95f02" if local else "#2171b5"
+        ax.plot(row["mean"], index, "o", color=color)
         if pd.notna(row["lo"]):
-            ax.hlines(index, row["lo"], row["hi"], color="#2171b5")
-    ax.set(yticks=range(len(selected_contrasts)), yticklabels=[label(name) for name in selected_contrasts], ylim=(len(selected_contrasts)-.5, -.5),
+            ax.hlines(index, row["lo"], row["hi"], color=color)
+    ax.set(yticks=range(len(selected_contrasts)), yticklabels=[f"{label(name)} (n={int(effects.loc[name, 'n'])})" for name in selected_contrasts], ylim=(len(selected_contrasts)-.5, -.5),
            xlabel="Paired ΔP and 95% t interval", title="(c) Factor effects on endpoint P")
     ax = axes[1, 1]
     balanced = rows[np.isclose(rows["influence"], rows["rewiring"])]
@@ -222,6 +224,7 @@ def _cells(scope, layout, destination):
     if not selected_contrasts:
         return
     for contrast in selected_contrasts:
+        local = any(arm in cfg.local_arms() for arm, weight in FACTORIAL_CONTRASTS[contrast])
         matrix = np.full((len(settings), len(reposts)), np.nan)
         count = np.zeros_like(matrix, dtype=int)
         for i, (influence, rewiring) in enumerate(settings):
@@ -232,6 +235,8 @@ def _cells(scope, layout, destination):
                 sample = effects[(effects["contrast"] == contrast) & (effects["repost"] == repost)
                                  & (effects["setting"] == setting)]
                 if len(ids):
+                    if sample.empty and local:
+                        continue
                     if len(sample) != 1 or int(sample.iloc[0]["n"]) != len(ids):
                         raise ValueError("cell contrast does not use its matched factorial cohort")
                     matrix[i, j], count[i, j] = sample.iloc[0]["mean"], len(ids)
@@ -243,7 +248,7 @@ def _cells(scope, layout, destination):
     available_counts = np.unique(np.concatenate([count[count > 0] for count in counts]))
     common_count = int(available_counts[0]) if len(available_counts) == 1 else None
     note = f"n={common_count} paired repeats per cell" if common_count else "cell labels show mean and n"
-    fig.suptitle(scope.title + " | " + note)
+    fig.suptitle(scope.title + " | " + note + " | dash: contrast not planned in that cell")
     for index, (ax, matrix, count, title) in enumerate(zip(axes.flat, matrices, counts, [label(name) for name in selected_contrasts])):
         shown = ax.imshow(matrix, vmin=-limit, vmax=limit, cmap=layout.cmap, aspect="auto")
         ax.set(xticks=range(len(reposts)), xticklabels=[f"p={p:g}" for p in reposts],
@@ -254,6 +259,8 @@ def _cells(scope, layout, destination):
                 text = f"{matrix[i,j]:+.3f}" + (f"\nn={count[i,j]}" if common_count is None else "")
                 ax.text(j, i, text, ha="center", va="center", fontsize=(layout.cell_annotation_size if layout.cell_annotation_size is not None else 6),
                         color="white" if abs(matrix[i,j]) > .65 * limit else "black")
+            else:
+                ax.text(j, i, "—", ha="center", va="center", fontsize=6, color=".6")
     for ax in list(axes.flat)[len(matrices):]:
         ax.set_axis_off()
     fig.colorbar(shown, ax=list(axes.flat)[:len(matrices)], label="Mean paired ΔP", shrink=.6)

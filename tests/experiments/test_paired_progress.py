@@ -32,6 +32,8 @@ def test_paired_entry_owns_ordered_parallel_progress_and_closes_it(tmp_path, mon
         assert concurrency == progress.concurrency == 12
         assert progress.order == [task.id for task in plan.tasks]
         assert progress.snapshot()["cached"] == 1
+        assert progress.snapshot()["done"] == progress.snapshot()["reused"] == 1
+        assert progress.snapshot()["total"] == 4 and progress.snapshot()["remaining"] == 3
         assert progress.thread.is_alive()
         if fail:
             raise RuntimeError("fixture interruption")

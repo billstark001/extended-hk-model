@@ -110,8 +110,8 @@ def test_fancy_progress_tracks_duration_and_does_not_estimate_from_cache():
     tick[0] = 2.5
     progress.event("run", "complete")
     output = stream.getvalue()
-    assert "[1/3]" in output and "ETA pending" in output
-    assert "[2/3]" in output and "2.5s" in output and "ETA 2.5s" in output
+    assert "[1/3]" in output and "reused 1" in output and "ETA pending" in output
+    assert "[2/3]" in output and "remaining 1" in output and "2.5s" in output and "ETA 2.5s" in output
 
 
 def test_common_package_does_not_recognize_model_bindings():

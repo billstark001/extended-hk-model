@@ -234,6 +234,82 @@ def test_cache_failed_deferred_and_duplicate_completions_do_not_train_costs():
     assert value["estimated_remaining_seconds"] == pytest.approx(2.)
 
 
+@pytest.mark.parametrize("state", ["cached", "complete"])
+def test_resumed_progress_separates_reused_results_from_this_run(state):
+    identifiers = [str(index) for index in range(496)]
+    progress, clock = meter(496, identifiers=identifiers, concurrency=12, min_interval=1)
+    clock.advance(70.)  # Time spent validating results from an earlier run.
+    for identifier in identifiers[:220]:
+        progress.event(identifier, state)
+    assert progress.snapshot()["successful_samples"] == 0
+    assert progress.snapshot()["estimated_remaining_seconds"] is None
+    for identifier in identifiers[220:224]:
+        finish(progress, clock, identifier, 180.)
+    snapshot = progress.snapshot()
+    assert (snapshot["done"], snapshot["total"]) == (224, 496)
+    assert snapshot["reused"] == 220
+    assert snapshot["remaining"] == 272 and snapshot["successful_samples"] == 4
+    assert snapshot["estimated_remaining_seconds"] == pytest.approx(23 * 180.)
+    progress.emit()
+    line = progress.stream.getvalue().splitlines()[-1]
+    assert "[224/496]" in line and "reused 220" in line and "remaining 272" in line
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_all_reused_results_have_no_run_work_or_eta(batch):
+    progress, _ = meter(2, identifiers=["cached", "earlier-completion"], batch=batch)
+    progress.event("cached", "cached")
+    progress.event("earlier-completion", "complete")
+    progress.event("cached", "running")  # Late or duplicate events cannot reintroduce work.
+    snapshot = progress.snapshot()
+    assert snapshot["done"] == snapshot["total"] == snapshot["reused"] == 2
+    assert snapshot["remaining"] == 0
+    assert snapshot["active"] == snapshot["successful_samples"] == snapshot["estimated_remaining_seconds"] == 0
+    assert "[2/2]" in progress.stream.getvalue().splitlines()[-1]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_thread_service_cost_excludes_cache_validation_and_reused_tasks(monkeypatch, stream):
+    import common.experiments.execution as execution
+
+    progress, clock = meter(3, identifiers=["cached", "a", "b"])
+    snapshots = []
+    states = []
+
+    def schedule(function, tasks, concurrency, *, event, **kwargs):
+        for task in tasks:
+            event(task, "running", attempt=1)
+            function(task)
+            event(task, "complete", attempt=1)
+            snapshots.append(progress.snapshot())
+
+    def cached(task):
+        assert progress.snapshot()["active"] == 0
+        clock.advance(100.)
+        return task == "cached"
+
+    def compute(task):
+        assert progress.snapshot()["active"] == 1
+        clock.advance(2.)
+        return task
+
+    def save(task, result):
+        clock.advance(1.)  # Successful persistence remains part of service time.
+
+    monkeypatch.setattr(execution, "run_tasks", schedule)
+    journal = Mock()
+    journal.event.side_effect = lambda identifier, state, **details: states.append((identifier, state))
+    execute_tasks(iter(["cached", "a", "b"]), TaskAdapter(str, cached, compute, save),
+                  progress=progress, journal=journal, stream=stream)
+    assert snapshots[0]["successful_samples"] == 0
+    assert snapshots[1]["estimated_remaining_seconds"] == pytest.approx(3.)
+    assert snapshots[1]["successful_samples"] == 1
+    assert snapshots[2]["estimated_remaining_seconds"] == 0
+    assert [sample[3] for sample in progress.costs.samples] == [3., 3.]
+    assert states == [("cached", "running"), ("cached", "cached"),
+                      ("a", "running"), ("a", "complete"), ("b", "running"), ("b", "complete")]
+
+
 def test_transport_retry_keeps_the_original_start_including_backoff():
     progress, clock = meter(2)
     progress.event("a", "running")
@@ -244,6 +320,41 @@ def test_transport_retry_keeps_the_original_start_including_backoff():
     clock.advance(2)
     progress.event("a", "complete")
     assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(7.)
+
+
+def test_thread_transport_retry_keeps_service_age_after_initial_cache_validation(monkeypatch):
+    import common.experiments.execution as execution
+
+    progress, clock = meter(2, identifiers=["a", "next"])
+
+    def schedule(function, tasks, concurrency, *, event, **kwargs):
+        event("a", "running", attempt=1)
+        with pytest.raises(TimeoutError):
+            function("a")
+        event("a", "retrying", attempt=1)
+        clock.advance(4.)
+        event("a", "running", attempt=2)
+        function("a")
+
+    calls = []
+
+    def cached(task):
+        clock.advance(100. if not calls else 1.)
+        return False
+
+    def compute(task):
+        calls.append(task)
+        clock.advance(2.)
+        if len(calls) == 1:
+            raise TimeoutError("transport fixture")
+        return task
+
+    monkeypatch.setattr(execution, "run_tasks", schedule)
+    execute_tasks(["a"], TaskAdapter(str, cached, compute, lambda task, result: None), progress=progress)
+    # Initial validation is excluded; retries retain elapsed service, backoff,
+    # revalidation and the successful retry rather than resetting the start.
+    assert progress.snapshot()["estimated_remaining_seconds"] == pytest.approx(9.)
+    assert progress.snapshot()["successful_samples"] == 1
 
 
 def test_batch_queued_spans_are_not_service_samples_and_stall_is_pending():
@@ -396,6 +507,9 @@ def test_custom_progress_uses_actual_parallel_capacity_before_forecasting(monkey
         assert concurrency == 12 and progress.concurrency == 12
         for task in tasks[:12]:
             event(task, "running")
+            # Simulate workers that have passed cache validation and entered
+            # service; scheduler admission alone no longer starts the meter.
+            progress.event(str(task), "running")
         for task in tasks[:4]:
             clock.advance(1)
             function(task)

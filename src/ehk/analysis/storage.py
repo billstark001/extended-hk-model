@@ -5,6 +5,7 @@ from pathlib import Path
 
 from common.io.json import fingerprint
 from common.storage.documents import DocumentStore, DocumentWriter, DocumentWrite
+from common.storage.tables import document_table_fingerprint, read_document_table, write_document_table
 from ehk.domain import (ArmObservation, Binding, Endpoint, FullResult, ImportProvenance, Plan, RawAvailability,
                         StageResult, StagedResult, StoredTask, StudyResult, Task, WireRecord, parse_dataclass)
 
@@ -216,20 +217,20 @@ def dataset_raw_root(directory, plan: Plan):
 
 def read_table(directory, name):
     """Read a named analysis table from its canonical document database."""
-    import pandas as pd
-
     with DocumentStore(Path(directory) / DATABASE, readonly=True) as store:
-        document = store.get("tables", name)
-    if document is None:
-        raise ValueError(f"missing analysis table: {name}")
-    return pd.DataFrame(document["rows"], columns=document["columns"])
+        return read_document_table(store, name)
+
+
+def table_fingerprint(directory, name):
+    """Authenticate the committed table representation, including every chunk."""
+    with DocumentStore(Path(directory) / DATABASE, readonly=True) as store:
+        return document_table_fingerprint(store, name)
 
 
 def write_table(directory, name, frame, *, writer=None):
     """Commit one table; CSV creation is an explicit downstream export."""
-    document = {"columns": list(frame.columns), "rows": frame.to_dict("records")}
     if writer is not None:
-        writer.put("tables", name, document)
+        write_document_table(writer, name, frame)
     else:
         with DocumentWriter(Path(directory) / DATABASE) as store:
-            store.put("tables", name, document)
+            write_document_table(store, name, frame)
