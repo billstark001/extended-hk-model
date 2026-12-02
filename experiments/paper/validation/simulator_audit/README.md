@@ -69,3 +69,19 @@ The exact-tie ID-permutation diagnostic is separately available via `python -m e
 ## Plot completed experiments
 
 `python -m experiments.paper.validation.simulator_audit.figures --dataset DATASET --output FIGURES` authenticates the completed full-study SQLite database and renders PDF/PNG figures without rebuilding or rerunning any solver. It exports paired canonical-index and network comparisons, cell maps, physical divergence, operational timing/stopping, in-degree distributions and prespecified first-seed trajectory examples, with derived tables in `summary.sqlite` and CSV. Across-cell intervals average within each of the eight independent seed blocks first; neither treatment cells nor individual nodes become additional independent repeats. The renderer lives below `figures/`, outside the frozen simulation-source inventory.
+
+## Review the Op6 endpoint outlier
+
+`figures.anomaly` examines the selected `alpha=.01, q=.1, p=.5, Op6` cell using all eight seed blocks and all three builds. It authenticates each saved request, compressed history, measurement and initial certificate; validates every saved update and replays successful rewires; recomputes each endpoint I_p using the recorded measurement seed, exact KDE and B8161; and repeats measurement subsampling with 20 seeds on the same terminal opinions. This last calculation varies measurement randomness, not simulation randomness. It exports confidence components, KDE modes and basin masses, late opinion drift, signed pathway-area/completion decomposition, unadjusted paired intervals, nearby parameter summaries and PDF/PNG figures. The snapshot mode count uses a 500-step grid; its first occurrence is not an exact event time. History figures use every 32nd saved update with the same agent ordering across builds within each seed block; endpoints are never padded.
+
+```powershell
+python -m experiments.paper.validation.simulator_audit.figures.anomaly `
+  --dataset E:/ResearchData/ehk/validation/20261201/three-version-full-concurrency `
+  --output E:/ResearchData/ehk/validation/20261201/three-version-full-concurrency-op6-review `
+  --archived-statistics E:/ResearchData/ehk/original/20261127/primary/stats-v3.sqlite `
+  --archived-statistics E:/ResearchData/ehk/original/20261127/data1/stats-v3.sqlite
+```
+
+Archived statistics are optional read-only contextual evidence from separate original runs, not paired controls. Repeated inputs select the current complete, non-stale records and reject duplicate origin/run identities. The review does not launch extra simulations, extend cap-reaching runs or infer fully converged states from current opinion gaps. Authenticate the collected tables and figures with `verification.json`; `--render-only` verifies the saved review outputs before redrawing its figures. `RESULTS.md` explains the selected cell, RNG coupling and actual main-scan plotting scope; `index.html` links all six PDF/PNG figure groups.
+
+RNG organization differs between the March reconstruction (a global PCG stream plus traversal and original private generators) and the modern named-stream pool. Their root seed labels do not establish common random draws. The modern pre-fix/current initial RNG certificates are equal, but new recommendation choices and draw consumption can desynchronize later streams. A single paired trajectory difference therefore does not isolate a change in the ensemble distribution. This post hoc cell review is exploratory; it must retain all blocks, finite-horizon outcomes and the multi-polar limitation of I_p rather than treating low I_p as consensus or I_w stability as endpoint equivalence.
