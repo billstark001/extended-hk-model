@@ -16,13 +16,13 @@ from common.experiments.lifecycle import session_lock
 from common.experiments.plans import freeze_manifest
 from common.experiments.progress import Progress
 from common.io.json import atomic_json, canonical, fingerprint, sha
-from common.storage.documents import DocumentWriter, encode_document
+from common.storage.documents import DocumentWriter
 from ehk.domain import (
     ArmObservation, Binding, BundleManifest, FullResult, Plan, RecommendationProtocol,
     RecommenderParams, StagedResult, Task, parse_binding, parse_dataclass, read_plan, rows_frame,
 )
 from ehk.analysis.bundle import read_bundle_manifest
-from ehk.analysis.storage import StudyStore, read_table, write_table
+from ehk.analysis.storage import StudyStore, read_table, table_fingerprint, write_table
 
 from experiments.paper.validation.pathway_metrics.alignment.contracts import (
     ArtifactManifest, ComparisonManifest, Coverage, PathProvenance, PreparedPath, PreparedPoint,
@@ -82,9 +82,7 @@ def _authenticate_files(root: Path, manifest: ArtifactManifest | BundleManifest)
         raise ValueError("unsupported or empty evidence manifest")
     if isinstance(manifest, ArtifactManifest):
         for name, expected in manifest.sqlite_tables.items():
-            frame = read_table(root, name)
-            # Hashing is a serialization boundary; tables themselves stay columnar.
-            actual = fingerprint(encode_document({"columns": list(frame.columns), "rows": frame.to_dict("records")}))
+            actual = table_fingerprint(root, name)
             if actual != expected:
                 raise ValueError(f"SQLite analysis table/hash mismatch: {name}")
     for relative, expected in manifest.files.items():

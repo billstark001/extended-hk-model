@@ -65,6 +65,8 @@ python -m experiments.paper.validation.pathway_metrics.alignment.run --preparati
 
 Tables include runs, actual stops, trajectories, arm/task coverage, comparisons to Random and within-family M9, noise controls and `factor_effects`. The latter reports OpinionRandom concentration at both main noise levels, its noise effect at each zeta and interactions; StructureRandom concentration; and local sigma=2 diagnostics. Every contrast uses its own matched tasks and reports n. Local diagnostics are never pooled as if planned across the full grid. Pairing occurs at initialization; endpoints can occur at different natural stopping times. Exposure rates use actual updates and actual shown contents.
 
+Long-trajectory tables can exceed SQLite's per-value size limit if serialized as a single JSON document. The shared table service writes large tables in content-addressed chunks of 4,096 rows and publishes their column/order/count index only after all chunks commit. Readers and metric manifests authenticate every referenced chunk. CSV files remain exports, and original simulation observations are unchanged.
+
 The report keeps P/E, first-passage labels, terminal components and KDE peak counts distinct from the I_h/I_p/I_s/I_w measurement family. In particular, sigma=0 can remove candidates outside the recommendation window; fill and compatible/cross-group exposure help explain the resulting dynamics.
 
 For portable review figures, export a current schema-5 bundle, then run:

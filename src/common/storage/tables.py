@@ -11,6 +11,68 @@ import sqlite3
 from typing import Any
 
 from common.io.atomic import atomic_path
+from common.io.json import fingerprint
+from common.storage.documents import encode_document
+
+TABLE_CHUNK_ROWS = 4096
+
+
+def write_document_table(writer, name, frame):
+    """Publish a table index only after its bounded, content-addressed chunks commit."""
+    columns = list(frame.columns)
+    if len(frame) <= TABLE_CHUNK_ROWS:
+        writer.put('tables', name, dict(columns=columns, rows=frame.to_dict('records')))
+        return
+    chunks = []
+    for start in range(0, len(frame), TABLE_CHUNK_ROWS):
+        # Explicit object conversion preserves large integer identities in mixed frames.
+        chunk = dict(rows=frame.iloc[start:start+TABLE_CHUNK_ROWS].to_numpy(dtype=object).tolist())
+        digest = fingerprint(encode_document(chunk))
+        writer.put('table_chunks', digest, chunk)
+        chunks.append(digest)
+    writer.put('tables', name, dict(format='row-chunks-v1', columns=columns,
+                                   row_count=len(frame), chunks=chunks))
+
+
+def _table_chunks(store, name, document):
+    if document['format'] != 'row-chunks-v1':
+        raise ValueError(f'unsupported analysis table format: {name}')
+    count = 0
+    for digest in document['chunks']:
+        chunk = store.get('table_chunks', digest)
+        if chunk is None or fingerprint(encode_document(chunk)) != digest:
+            raise ValueError(f'missing or changed analysis table chunk: {name}')
+        rows = chunk['rows']
+        if any(len(row) != len(document['columns']) for row in rows):
+            raise ValueError(f'analysis table row width differs: {name}')
+        count += len(rows)
+        yield rows
+    if count != document['row_count']:
+        raise ValueError(f'analysis table row count differs: {name}')
+
+
+def read_document_table(store, name):
+    """Read and authenticate an indexed table; never substitute a CSV export."""
+    import pandas as pd
+
+    document = store.get('tables', name)
+    if document is None:
+        raise ValueError(f'missing analysis table: {name}')
+    if 'format' not in document:
+        return pd.DataFrame(document['rows'], columns=document['columns'])
+    rows = (row for chunk in _table_chunks(store, name, document) for row in chunk)
+    return pd.DataFrame.from_records(rows, columns=document['columns'])
+
+
+def document_table_fingerprint(store, name):
+    """Authenticate chunks with bounded memory and hash the published table index."""
+    document = store.get('tables', name)
+    if document is None:
+        raise ValueError(f'missing analysis table: {name}')
+    if 'format' in document:
+        for _ in _table_chunks(store, name, document):
+            pass
+    return fingerprint(encode_document(document))
 
 
 def _identifier(value: str) -> str:
