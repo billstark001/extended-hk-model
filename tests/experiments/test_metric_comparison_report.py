@@ -191,6 +191,25 @@ def test_start_roundoff_validation_retains_saved_values_and_rejects_real_differe
         paired_table(endpoint_table(points, paths))
 
 
+def test_near_one_js_start_validation_keeps_observed_edge_order_roundoff():
+    points, paths = _tables()
+    starts = {"switch": .9997920872413348, "hold": .999792087242111}
+    for arm, value in starts.items():
+        mask = ((points.task_id == "a") & (points.stage == "middle")
+                & (points.arm == arm) & (points.step == 16))
+        points.loc[mask, "I_s"] = value
+    endpoints = endpoint_table(points, paths)
+    paired = paired_table(endpoints)
+    row = paired[(paired.task_id == "a") & (paired.stage == "middle")].iloc[0]
+    assert row.start_difference_I_s == starts["switch"] - starts["hold"]
+    assert row.start_difference_I_s < -7e-13
+    mask = ((points.task_id == "a") & (points.stage == "middle")
+            & (points.arm == "switch") & (points.step == 16))
+    points.loc[mask, "I_s"] -= 1e-5
+    with pytest.raises(ValueError, match="I_s"):
+        paired_table(endpoint_table(points, paths))
+
+
 def test_checkpoint_table_keeps_one_hold_start_per_task_and_stage():
     points, paths = _tables()
     checkpoints = checkpoint_table(endpoint_table(points, paths))

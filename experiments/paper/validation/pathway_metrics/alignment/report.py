@@ -276,8 +276,17 @@ def paired_table(endpoints):
                 raise ValueError(f"paired interventions differ in {name}")
         for metric in ("separation", "excess_concordance", "I_p", "I_h", "I_s"):
             a, b = paired[f"start_{metric}_treatment"], paired[f"start_{metric}_control"]
-            tolerance = START_VALIDATION_EPS * np.maximum(1, np.maximum(a.abs(), b.abs())) if metric.startswith("I_") else 0.
-            if (np.isfinite(a) & np.isfinite(b) & ((a - b).abs() > tolerance)).any():
+            left, right = a, b
+            if metric in ("I_p", "I_s"):
+                # These indices are 1 - sqrt(JS divergence)/reference distance.
+                # Compare normalized divergence: the square root amplifies
+                # last-bit summation differences near I=1. Keep saved values
+                # and raw index differences unchanged in the output tables.
+                if ((a > 1 + START_VALIDATION_EPS) | (b > 1 + START_VALIDATION_EPS)).any():
+                    raise ValueError(f"paired interventions have invalid {metric} starts")
+                left, right = (1 - a) ** 2, (1 - b) ** 2
+            tolerance = START_VALIDATION_EPS * np.maximum(1, np.maximum(left.abs(), right.abs())) if metric.startswith("I_") else 0.
+            if (np.isfinite(a) & np.isfinite(b) & ((left - right).abs() > tolerance)).any():
                 raise ValueError(f"paired interventions start at different {metric} states")
         frame = paired[[name + "_control" for name in design]].rename(
             columns={name + "_control": name for name in design}).reset_index()
@@ -435,7 +444,7 @@ def markdown_report(endpoints, pathways, effects, provenance, peak_audit=None):
             "", "主指标采用本次采集记录的单一L协议及B=4081数值实现；旧档案需从原始状态重算，不能改标签后混入。主图只使用核心条件；敏感性条件在CSV中单列，未与核心合并。",
             "", "I_p=1−JS-distance(实际距离分布,聚集参考)/JS-distance(聚集参考,随机参考)，度量聚集参考相似度，至多为1并可为负；共识时未必归零。因此ΔI_p不能直接替代ΔP或已记录的共识恢复，正负号不自动表示干预优劣。图和表保留原计算值，不裁剪到[0,1]。",
             "", "端点主图按正文已有的KDE意见峰数着色：I_h保留同信性职责，峰数补充意见分布形态；两者的组合不需由I_h独自承担共识/多群区分。KDE峰数与置信分量终态在交叉表中并列，前者使用现有opinion_peak_count，受既有带宽与峰检测规则影响；后者沿用原记录，取决于置信间距、直径与群体质量条件。两者互不充当真值。逐峰数的Ip/Ih/P/E概览使用同一批两套状态量均齐备的端点。",
-            "", "检查点状态另用每个task/stage的hold分支起点表示一次，避免把多个分支的共同起点当作多个样本。中/晚期起点图不按未来终态着色；其中P=.4和E=.1仅沿用既有状态阈值。晚期仍由原活动判据确定，阈值线仅供状态参照。配对起点的主指标允许64倍float64机器epsilon的舍入差（按数值尺度缩放），P/E仍要求精确一致；这只用于验证，不改动保存值。逐对起点差保留在配对CSV。",
+            "", "检查点状态另用每个task/stage的hold分支起点表示一次，避免把多个分支的共同起点当作多个样本。中/晚期起点图不按未来终态着色；其中P=.4和E=.1仅沿用既有状态阈值。晚期仍由原活动判据确定，阈值线仅供状态参照。配对起点的I_p/I_s在归一化JS散度(1−I)^2空间验证64倍float64机器epsilon的舍入差，以处理平方根在指数接近1时的误差放大；I_h仍在原值空间验证，均按数值尺度缩放。P/E仍要求精确一致；这只用于验证，不改动保存值。逐对原始起点差保留在配对CSV。",
             "", f"I_w 保留已有自适应采样与完整0至终点的积分；endpoint_complement={endpoint_mode(provenance.comparison)}，表示{'包含' if endpoint_mode(provenance.comparison) else '不含'}终点补项(1−I_p(T))I_h(T)。路径标签使用16步观测及真实终点、P=.4与E=.1的首次越阈顺序，未调阈值、未按I_w=.6另造分类。simultaneous表示同一次观测越阈。staged分支保留共享前缀，标签与该分支的实际终点对应。",
             "", "每条路径按表中的实际起止时刻评价，自然停止后不补轨迹。staged分支在各自检查点后的实际随访终点评价；timing的state−fixed使用相同完整终点。实现敏感性从共同初态比较至各臂实际终点。不同stage的I_w或终点效应不混作同一时机实验。敏感性条件与核心设计分开；用于比较主指标与P/E终点效应的任务集合完全相同。", "",
             "## 预设干预子集", "", "| 子集 | 比较 | 配对数 | ΔP [95%区间] | ΔI_p [95%区间] | ΔE [95%区间] | ΔI_h [95%区间] |", "|---|---|---:|---|---|---|---|---|"]
