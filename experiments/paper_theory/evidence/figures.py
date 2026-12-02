@@ -39,27 +39,38 @@ class Analysis:
             raise ProtocolError("analysis report changed")
         if report["missing"] or report["completed"] != report["planned"]:
             raise ValueError("publication plots require complete selected-task coverage")
+        self._tables: dict[str, str] = {}
+        for name, digest in self.manifest["tables"].items():
+            portable = name.replace("\\", "/")
+            parts = portable.split("/")
+            if len(parts) < 2 or parts[0] != "tables" or any(part in ("", ".", "..") for part in parts):
+                raise ProtocolError("analysis table escapes CSV bundle")
+            if portable in self._tables:
+                raise ProtocolError("duplicate analysis table path aliases")
+            self._tables[portable] = digest
         self.cache, self.used = {}, {}
 
     def rows(self, name, epsilon):
         key = (name, epsilon)
         if key not in self.cache:
             relative = "tables/" + name
-            if relative not in self.manifest["tables"]:
+            if relative not in self._tables:
                 raise FileNotFoundError(
                     f"missing analysis table {name}; rerun analyze to compute the required artifact"
                 )
             path = self.root / relative
+            if not path.resolve().is_relative_to(self.root):
+                raise ProtocolError("analysis table escapes CSV bundle")
             if relative not in self.used:
                 digest = sha(path)
-                if digest != self.manifest["tables"][relative]:
+                if digest != self._tables[relative]:
                     raise ProtocolError(f"analysis table changed: {relative}")
                 self.used[relative] = digest
             self.cache[key] = read_table(path, epsilon)
         return self.cache[key]
 
     def has(self, name):
-        return "tables/" + name in self.manifest["tables"]
+        return "tables/" + name in self._tables
 
 
 def read_table(path, epsilon=None):
@@ -151,7 +162,7 @@ def light_strokes(fig, *, preserve_event=False):
 def finish(fig, directory, name, caption, captions):
     light_strokes(fig, preserve_event=name == "figure_1_intuition")
     save(fig, directory / name)
-    (directory / (name + ".txt")).write_text(caption + "\n")
+    (directory / (name + ".txt")).write_text(caption + "\n", encoding="utf-8")
     captions[str(directory / name)] = caption
 
 
@@ -168,9 +179,12 @@ def exposure_event(ax):
     ax.set(xlim=(-0.02, 1.43), ylim=(0, 1), title="One exposure event")
     positions = {"i": (0.12, 0.56), "f": (0.69, 0.84), "k": (0.69, 0.54), "j": (0.69, 0.25)}
     for target, color, style in (("f", COLORS[2], "-"), ("k", COLORS[2], ":"), ("j", COLORS[4], "--")):
-        ax.annotate("", xy=positions[target], xytext=positions["i"],
-                    arrowprops={"arrowstyle": "->", "color": color, "linestyle": style, "lw": 0.9,
-                                "shrinkA": 7, "shrinkB": 7})
+        ax.annotate(
+            "",
+            xy=positions[target],
+            xytext=positions["i"],
+            arrowprops={"arrowstyle": "->", "color": color, "linestyle": style, "lw": 0.9, "shrinkA": 7, "shrinkB": 7},
+        )
     for node, point in positions.items():
         ax.plot(*point, "o", color=COLORS[2] if node != "j" else COLORS[4], ms=5)
     ax.text(-0.01, 0.37, r"Receiver $x$", fontsize=6.5)
@@ -218,8 +232,11 @@ def edge_gap_distribution(rows):
         density = mass / width
         curves[source] = (centres, borders, mass, density)
         checks[source] = {
-            "mass": float(mass.sum()), "density_integral": float(density.sum() * width),
-            "gap_bin_width": width, "gap_bins": len(mass), "endpoint_bins": bins,
+            "mass": float(mass.sum()),
+            "density_integral": float(density.sum() * width),
+            "gap_bin_width": width,
+            "gap_bins": len(mass),
+            "endpoint_bins": bins,
             "source_minus_target_maximum_error": maximum_coordinate_error,
             "binned_truncated_energy_projection_error": abs(energy_joint - energy_gap),
             "concordant_mass": float(mass[np.abs(centres) <= epsilon].sum()),
@@ -238,8 +255,14 @@ def draw_edge_gap(ax, curves, epsilon):
     for boundary in (-epsilon, epsilon):
         ax.axvline(boundary, color=COLORS[4], ls=":", lw=0.65, zorder=0)
     maximum = max(float(curve[3].max()) for curve in curves.values()) * 1.10
-    ax.set(title="Edge-gap snapshot", xlabel=r"Gap $s=x-y$", ylabel=r"Binned $\gamma(s)$",
-           xlim=(-2, 2), ylim=(0, maximum), xticks=(-2, 0, 2))
+    ax.set(
+        title="Edge-gap snapshot",
+        xlabel=r"Gap $s=x-y$",
+        ylabel=r"Binned $\gamma(s)$",
+        xlim=(-2, 2),
+        ylim=(0, maximum),
+        xticks=(-2, 0, 2),
+    )
     ax.yaxis.set_major_locator(MaxNLocator(4))
     ax.text(-epsilon - 0.04, maximum * 0.13, r"$-\epsilon$", color=COLORS[4], ha="right", fontsize=6)
     ax.text(epsilon + 0.04, maximum * 0.13, r"$\epsilon$", color=COLORS[4], ha="left", fontsize=6)
@@ -266,23 +289,26 @@ def intuition(data, epsilon, output, captions):
     processes = int(info["processes"])
     microscopic = "one microscopic process" if processes == 1 else f"{processes} microscopic processes"
     horizon = max(r["tau"] for r in response)
-    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.35),
-                             gridspec_kw={"width_ratios": (1.4, 1.0, 1.15, 1.15)}, layout="constrained")
+    fig, axes = plt.subplots(
+        1, 4, figsize=(7.1, 2.35), gridspec_kw={"width_ratios": (1.4, 1.0, 1.15, 1.15)}, layout="constrained"
+    )
     exposure_event(axes[0])
     for source, color, ls in (("micro", ".25", "-"), ("pair", COLORS[2], "--")):
         rs = sorted([r for r in nodes if r["source"] == source], key=lambda r: r["bin"])
         width = 2 / int(rs[0]["bins"])
         borders = np.r_[[r["x"] - width / 2 for r in rs], rs[-1]["x"] + width / 2]
         axes[1].stairs([r["density"] for r in rs], borders, color=color, ls=ls)
-    axes[1].set(xlabel=r"Opinion $x$", ylabel=r"Binned $\rho(x)$", title="Node snapshot",
-                xlim=(-1, 1), xticks=(-1, 0, 1))
+    axes[1].set(
+        xlabel=r"Opinion $x$", ylabel=r"Binned $\rho(x)$", title="Node snapshot", xlim=(-1, 1), xticks=(-1, 0, 1)
+    )
     axes[1].yaxis.set_major_locator(MaxNLocator(4))
     gap_curves, _ = edge_gap_distribution(edges)
     draw_edge_gap(axes[2], gap_curves, epsilon)
     for channel, color in (("node", COLORS[2]), ("edge", COLORS[4])):
         for source, ls in (("micro", "-"), ("pair", "--")):
-            rs = sorted([r for r in response if r["source"] == source and r["channel"] == channel],
-                        key=lambda r: r["tau"])
+            rs = sorted(
+                [r for r in response if r["source"] == source and r["channel"] == channel], key=lambda r: r["tau"]
+            )
             axes[3].plot([r["tau"] for r in rs], [r["remaining"] for r in rs], color=color, ls=ls, lw=1.05)
     time_axis(axes[3], horizon)
     axes[3].set(ylim=(-0.05, 1.05), ylabel=r"$S_X(\tau/\alpha;c_X^{\rm ref})$", title="Energy response")
@@ -1086,12 +1112,7 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
         destination = output if epsilon == baseline else output / "supplementary" / f"epsilon_{epsilon:g}"
         destination.mkdir(parents=True, exist_ok=True)
         if "population" in selected or "network_snapshot" in selected:
-            intuition(
-                intuition_data if epsilon == baseline else data,
-                epsilon,
-                destination,
-                captions,
-            )
+            intuition(intuition_data if epsilon == baseline else data, epsilon, destination, captions)
         if "matched" in selected:
             for variant in ("v1", "v2"):
                 matched(data, epsilon, destination, captions, variant=variant)
@@ -1113,17 +1134,26 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
     selected_layouts = {}
     # These layouts document the frozen manuscript cohort; other profiles retain their own panels.
     if data.plan["plan_fingerprint"] == "7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef":
-        selected_names = ("conditional_means.csv", "matched_curves.csv", "population_structure.csv",
-                          "population_variation.csv", "population_outcomes.csv", "micro_branches.csv")
+        selected_names = (
+            "conditional_means.csv",
+            "matched_curves.csv",
+            "population_structure.csv",
+            "population_variation.csv",
+            "population_outcomes.csv",
+            "micro_branches.csv",
+        )
         selected_tables = {name: data.rows(name, None) for name in selected_names}
         selected_layouts.update(render_selected(selected_tables, output, include={"figure_2_matched_v1"}))
         supplement = output / "supplementary"
-        selected_layouts.update(render_selected(selected_tables, supplement,
-                                                include={"supp_response_factors", "supp_structure", "supp_variability"}))
+        selected_layouts.update(
+            render_selected(
+                selected_tables, supplement, include={"supp_response_factors", "supp_structure", "supp_variability"}
+            )
+        )
         for name, metadata in selected_layouts.items():
             destination = output if name == "figure_2_matched_v1" else supplement
             caption = metadata["caption"]
-            (destination / (name + ".txt")).write_text(caption + "\n")
+            (destination / (name + ".txt")).write_text(caption + "\n", encoding="utf-8")
             captions[str(destination / name)] = caption
     manifest = {
         "schema": 1,

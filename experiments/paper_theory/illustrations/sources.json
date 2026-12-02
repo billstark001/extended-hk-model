@@ -1,0 +1,13 @@
+{
+  "paper_revision": "52043199d537dd3503a85592436ba0ed0a84d7ba",
+  "sources": {
+    "artifacts/plot_theory_k_j_illustration.py": "4412378f84958be9ca74b71aba859f4dd79c6334dc4709c803169e60aa4fab7e",
+    "artifacts/eq-parameter-time-rescaling-analytical-followup/degree/plot_rewiring_eligibility.py": "379c654c626672586b332ee90d75095f26d9ea202140310ab9e689f4e0a42158",
+    "artifacts/theory_paper.mplstyle": "41b385fdf7a3392c9ec6c2f4e6caad40e470f65305720f2f6c4bfcf327a9e348"
+  },
+  "changes": [
+    "Explicit output directory; no manuscript checkout discovery.",
+    "PDF and PNG from shared figure publisher.",
+    "Rewiring eligibility imports canonical theory.exposure.at_least_one."
+  ]
+}

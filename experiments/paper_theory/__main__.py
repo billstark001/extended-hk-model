@@ -1,20 +1,22 @@
 """Manuscript tasks, frozen-data figures and offline energy-slot fits."""
 
-from common.runtime.concurrency import parse_concurrency
-
 import argparse
 import json
 from pathlib import Path
 
 from common.experiments.lifecycle import Workflow
 from common.experiments.plans import coverage, dataset_directory, read_plan
+from common.runtime.concurrency import parse_concurrency
 
 from .evidence.design import PROFILES
 
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("plan", "run", "resume", "analyze", "plot", "status", "fit-slot", "plot-slot"))
+    p.add_argument(
+        "action", choices=("plan", "run", "resume", "analyze", "plot", "status", "fit-slot", "plot-slot", "illustrate")
+    )
+    p.add_argument("--illustration", choices=("all", "finite-exposure", "rewiring-eligibility"), default="all")
     p.add_argument("--profile", choices=PROFILES, help="named research task; main/main_smoke select all five topics")
     p.add_argument(
         "--run-dir", type=Path, help="frozen dataset/bulk run; slot actions accept an energy archive or shard directory"
@@ -63,6 +65,18 @@ def parser():
 def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
+    if a.action == "illustrate":
+        if a.output_dir is None:
+            p.error("illustrate requires --output-dir")
+        if a.illustration in ("all", "finite-exposure"):
+            from .illustrations.finite_exposure import render
+
+            render(a.output_dir)
+        if a.illustration in ("all", "rewiring-eligibility"):
+            from .illustrations.rewiring_eligibility import render
+
+            render(a.output_dir)
+        return
     saved_profile = None
     if a.run_dir and (a.run_dir / "plan.json").is_file():
         saved_profile = json.loads((a.run_dir / "plan.json").read_text()).get("profile")

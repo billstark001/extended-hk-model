@@ -14,7 +14,7 @@ import shutil
 import tempfile
 from collections import defaultdict
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import numpy as np
@@ -26,14 +26,52 @@ from common.runtime.failures import ProtocolError
 SCHEMA = 1
 
 
+def _csv_name(value, *, historical_stage=False):
+    """Resolve a declared CSV name independently of the producer's OS.
+
+    Earlier Windows exports recorded native separators and, in record entries,
+    the temporary export directory. Only that known staging form is relocated;
+    callers still require a matching local file and its declared content hash.
+    """
+    if not isinstance(value, str):
+        raise ProtocolError("CSV file name must be a string")
+    text = value.replace("\\", "/")
+    parts = text.split("/")
+    if PurePosixPath(text).is_absolute() or PureWindowsPath(text).drive:
+        stages = [index for index, part in enumerate(parts) if part.startswith(".csv-export-")]
+        if not historical_stage or len(stages) != 1:
+            raise ProtocolError("CSV file escapes analysis bundle")
+        parts = ["data", *parts[stages[0] + 1 :]]
+    if len(parts) < 2 or parts[0] != "data" or any(part in ("", ".", "..") for part in parts):
+        raise ProtocolError("CSV file escapes analysis bundle")
+    return PurePosixPath(*parts).as_posix()
+
+
+def _portable_entry(entry):
+    """Copy path fields for a new export without changing scientific metadata."""
+    series = entry["series"]
+    return {
+        **entry,
+        "series": (
+            [_csv_name(name, historical_stage=True) for name in series]
+            if isinstance(series, list)
+            else _csv_name(series, historical_stage=True)
+        ),
+        "arrays": {
+            name: {**item, "file": _csv_name(item["file"], historical_stage=True)}
+            for name, item in entry["arrays"].items()
+        },
+    }
+
+
 @contextmanager
 def csv_stream(path, mode):
     if str(path).endswith(".gz"):
         with gzip.GzipFile(filename=str(path), mode=mode[0] + "b", compresslevel=3, mtime=0) as binary:
-            with io.TextIOWrapper(binary, newline="") as handle:
+            with io.TextIOWrapper(binary, encoding="utf-8", newline="") as handle:
                 yield handle
     else:
-        with open(path, mode, newline="") as handle:
+        with open(path, mode, encoding="utf-8", newline="") as handle:
             yield handle
 
 
@@ -137,7 +175,7 @@ def export_raw(source, destination, *, force=False):
         assert previous is not None
         prefix = f"data/{kind}/{identifier}/"
         for name, expected in previous["files"].items():
-            if name.startswith(prefix) and sha(destination / name) != expected:
+            if _csv_name(name).startswith(prefix) and sha(destination / _csv_name(name)) != expected:
                 raise ProtocolError(f"cached CSV content changed: {name}")
         shutil.copytree(destination / "data" / kind / identifier, stage / kind / identifier, copy_function=os.link)
 
@@ -151,7 +189,7 @@ def export_raw(source, destination, *, force=False):
                 continue
             digest = sha(path)
             if previous and identifier in previous["records"] and old_hashes.get(identifier) == digest:
-                entry = previous["records"][identifier]
+                entry = _portable_entry(previous["records"][identifier])
                 reuse_tree(kind, identifier)
                 if kind == "micro":
                     initial_hashes[(p["population"], task["initial_seed"])].add(entry["initial_hash"])
@@ -165,7 +203,7 @@ def export_raw(source, destination, *, force=False):
                                 {"id": pair_id, "kind": "pair", "path": str(native_pair), "sha256": old_hashes[pair_id]}
                             )
                         reuse_tree("pair", pair_id)
-                        pairs[pair_id] = previous["pairs"][pair_id]
+                        pairs[pair_id] = _portable_entry(previous["pairs"][pair_id])
                 entries[identifier] = entry
                 provenance.append({"id": identifier, "kind": kind, "path": str(path), "sha256": digest})
                 reused += 1
@@ -248,8 +286,13 @@ def export_raw(source, destination, *, force=False):
                 return {k: relative(v) for k, v in value.items()}
             if isinstance(value, list):
                 return [relative(v) for v in value]
-            if isinstance(value, str) and value.startswith(str(stage) + "/"):
-                return "data/" + str(Path(value).relative_to(stage))
+            if isinstance(value, str):
+                try:
+                    descendant = Path(value).relative_to(stage)
+                except ValueError:
+                    pass
+                else:
+                    return "data/" + descendant.as_posix()
             return value
 
         task_rows = [
@@ -281,7 +324,7 @@ def export_raw(source, destination, *, force=False):
             ["id", "kind", "path", "sha256"],
             ([r[k] for k in ("id", "kind", "path", "sha256")] for r in provenance),
         )
-        file_hashes = {"data/" + str(f.relative_to(stage)): sha(f) for f in sorted(stage.rglob("*.csv*"))}
+        file_hashes = {"data/" + f.relative_to(stage).as_posix(): sha(f) for f in sorted(stage.rglob("*.csv*"))}
         old = destination / ".previous-data"
         if old.exists():
             shutil.rmtree(old)
@@ -331,15 +374,24 @@ class Bundle:
         if self.manifest["schema"] != SCHEMA or self.manifest["plan_fingerprint"] != self.plan["plan_fingerprint"]:
             raise ProtocolError("CSV bundle schema/plan mismatch")
         self.tasks = {t["id"]: t for t in self.plan["tasks"]}
+        self._files: dict[str, str] = {}
+        for name, expected in self.manifest["files"].items():
+            portable = _csv_name(name)
+            if portable in self._files:
+                raise ProtocolError("duplicate CSV path aliases in analysis bundle")
+            self._files[portable] = expected
         self.used = {}
 
     def path(self, relative):
-        path = self.root / relative
+        portable = _csv_name(relative, historical_stage=True)
+        if portable not in self._files:
+            raise ProtocolError(f"CSV file is not declared in analysis bundle: {relative}")
+        path = self.root / portable
         if not path.resolve().is_relative_to(self.root):
             raise ProtocolError("CSV file escapes analysis bundle")
         if relative not in self.used:
             actual = sha(path)
-            if actual != self.manifest["files"][relative]:
+            if actual != self._files[portable]:
                 raise ProtocolError(f"CSV content changed: {relative}")
             self.used[relative] = actual
         return path
@@ -389,7 +441,9 @@ class Bundle:
                     files.update(value["file"] for value in item["arrays"].values())
                 metadata[identifier] = fingerprint({k: v for k, v in item.items() if fields or k != "arrays"})
         return {
-            "files": {name: self.manifest["files"][name] for name in sorted(files) if self.path(name)},
+            "files": {
+                name: self._files[_csv_name(name, historical_stage=True)] for name in sorted(files) if self.path(name)
+            },
             "metadata": metadata,
         }
 

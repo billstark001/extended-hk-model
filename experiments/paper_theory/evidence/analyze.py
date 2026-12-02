@@ -773,7 +773,8 @@ def compute_analysis(directory, output, *, force):
             "population structure and weighted CDF variation components. W/I/B² intervals are LOIO ranges, not 95% CIs. "
             "Negative corrections and near-consensus branches are retained. Structure intervals resample whole initial groups.\n\n"
             f"Incremental cache: {cache.hits} reused, {cache.computed} computed blocks. "
-            "Input hashes, scientific code and analysis protocols determine reuse. --force recomputes all blocks.\n"
+            "Input hashes, scientific code and analysis protocols determine reuse. --force recomputes all blocks.\n",
+            encoding="utf-8",
         )
         from theory import variation
 
@@ -788,7 +789,9 @@ def compute_analysis(directory, output, *, force):
                 "plan_fingerprint": plan["plan_fingerprint"],
                 "data_manifest_sha256": sha(output / "data_manifest.json"),
                 "report_sha256": sha(output / "report.json"),
-                "tables": {str(f.relative_to(output)): sha(f) for f in sorted((output / "tables").glob("*.csv*"))},
+                "tables": {
+                    f.relative_to(output).as_posix(): sha(f) for f in sorted((output / "tables").glob("*.csv*"))
+                },
                 "sources": {str(p): sha(p) for p in sources},
                 "cache": {"reused": cache.hits, "computed": cache.computed, "forced": force},
                 "variation_protocol": {

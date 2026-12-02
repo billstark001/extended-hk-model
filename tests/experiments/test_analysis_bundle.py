@@ -58,7 +58,7 @@ def test_csv_export_roundtrips_all_native_arrays_and_authenticates_changes(tmp_p
     after = Bundle(out)
     assert after.manifest["reused_records"] == 2
     assert after.manifest["files"] == before
-    file = next(v["series"][0] for v in after.manifest["records"].values())
+    file = after.manifest["records"][plan["tasks"][0]["id"]]["series"][0]
     (out / file).write_bytes(b"broken CSV")
     with pytest.raises(ValueError, match="CSV content changed"):
         Bundle(out).case(plan["tasks"][0])

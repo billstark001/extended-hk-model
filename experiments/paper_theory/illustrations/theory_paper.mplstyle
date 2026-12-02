@@ -1,0 +1,29 @@
+# Display settings from the Theory manuscript's evidence/figures.py,
+# including the final light_strokes widths for axes, ticks, and grid.
+figure.figsize: 7.1, 2.0
+font.family: serif
+font.serif: DejaVu Serif
+font.size: 8
+mathtext.fontset: cm
+axes.titlesize: 8
+axes.titlelocation: left
+axes.titlepad: 5
+axes.labelsize: 8
+axes.linewidth: 0.9
+axes.spines.top: False
+axes.spines.right: False
+axes.grid: True
+axes.axisbelow: True
+grid.alpha: 0.14
+grid.linewidth: 0.3
+xtick.labelsize: 7
+ytick.labelsize: 7
+xtick.major.width: 0.6
+ytick.major.width: 0.6
+xtick.minor.width: 0.45
+ytick.minor.width: 0.45
+legend.fontsize: 7
+legend.frameon: False
+lines.linewidth: 0.8
+savefig.dpi: 180
+savefig.bbox: tight
