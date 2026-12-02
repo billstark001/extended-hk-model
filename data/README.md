@@ -1,6 +1,6 @@
 # Data
 
-`fixtures/` is reserved for small versioned test inputs. `manifests/` records external datasets and legacy run locations. Generated research data belongs in `outputs/` and is not versioned.
+`fixtures/` is reserved for small synthetic test inputs. `manifests/` records external datasets and legacy run locations. Scientific observations, frozen plotting inputs, certificates and generated research results live outside this repository under `E:/ResearchData`; they are not versioned. The model retains their generation/export methods, fixed designs, layout configuration and source hashes. The 2026-12-02 standalone inputs and validation products are under `E:/ResearchData/ehk/reproduction/20261202/`; see `docs/manuscript-figures.md`.
 
 The 2026-11-27 EHK observation migration has its durable local copy under
 `E:/ResearchData/ehk/recommendation/20261127/`. Each of `staged`, `staged_timing`
