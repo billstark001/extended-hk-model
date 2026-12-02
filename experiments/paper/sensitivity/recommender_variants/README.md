@@ -67,6 +67,8 @@ Tables include runs, actual stops, trajectories, arm/task coverage, comparisons 
 
 Long-trajectory tables can exceed SQLite's per-value size limit if serialized as a single JSON document. The shared table service writes large tables in content-addressed chunks of 4,096 rows and publishes their column/order/count index only after all chunks commit. Readers and metric manifests authenticate every referenced chunk. CSV files remain exports, and original simulation observations are unchanged.
 
+After a complete bundle has been exported, `python -m experiments.paper.sensitivity.recommender_variants.plot --from-bundle BUNDLE --output FIGURES` renders its authenticated prepared tables without recalculating raw observations. Existing analysis tables at the output must match the selected bundle. `render_manifest.json` records the bundle, table and renderer identities and every generated PDF/PNG. Zero-noise controls compare each ranked arm with its own noisy counterpart; local sigma=2 cells outside the planned central condition are marked as unplanned, not zero effects. Review summaries display each contrast's actual n.
+
 The report keeps P/E, first-passage labels, terminal components and KDE peak counts distinct from the I_h/I_p/I_s/I_w measurement family. In particular, sigma=0 can remove candidates outside the recommendation window; fill and compatible/cross-group exposure help explain the resulting dynamics.
 
 For portable review figures, export a current schema-5 bundle, then run:
