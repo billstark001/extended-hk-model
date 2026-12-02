@@ -15,8 +15,22 @@ from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
 
 
+def _compile(command, *, cwd, env, log):
+    """Keep native diagnostics available even when compilation fails."""
+    with log.open('ab') as stream:
+        stream.write(('\n$ '+subprocess.list2cmdline(command)+'\n').encode('utf-8'))
+        stream.flush()
+        result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f'native audit build failed with {result.returncode}; inspect {log}')
+
+
 def build(source, destination, *, march=False):
     source, destination = Path(source).resolve(), Path(destination).resolve()
+    if march and not any((source/'cmd/repro-audit').glob('*.go')):
+        raise ValueError(
+            f'March source {source} lacks cmd/repro-audit; select the '
+            'repro/202603-58f8a49-deterministic branch in that worktree')
     destination.mkdir(parents=True, exist_ok=True)
     native = Path(__file__).parent / 'native'
     inputs = dict(source=str(source), source_files=source_manifest(source),
@@ -34,16 +48,17 @@ def build(source, destination, *, march=False):
             raise ValueError('Native source or executable changed; use a new study directory')
         return saved
     env = runtime_environment()
+    log = destination/'build.log'
     started = time.perf_counter()
     if march:
-        subprocess.run(['go', 'build', '-trimpath', '-o', str(target), './cmd/repro-audit'],
-                       cwd=source, env=env, check=True, capture_output=True)
+        _compile(['go', 'build', '-trimpath', '-o', str(target), './cmd/repro-audit'],
+                 cwd=source, env=env, log=log)
     else:
         modfile = destination/'go.mod'
         modfile.write_text((native/'go.mod').read_text()+'\nreplace smp => '+json.dumps(str(source))+'\n')
-        subprocess.run(['go', 'mod', 'tidy', '-modfile', str(modfile)], cwd=native, env=env, check=True, capture_output=True)
-        subprocess.run(['go', 'build', '-trimpath', '-modfile', str(modfile), '-o', str(target), './modern'],
-                       cwd=native, env=env, check=True, capture_output=True)
+        _compile(['go', 'mod', 'tidy', '-modfile', str(modfile)], cwd=native, env=env, log=log)
+        _compile(['go', 'build', '-trimpath', '-modfile', str(modfile), '-o', str(target), './modern'],
+                 cwd=native, env=env, log=log)
     seconds = time.perf_counter()-started
     if source_manifest(source) != inputs['source_files'] or (not march and inputs['adapter'] != {
             p.name:sha(p) for p in (native/'modern').glob('*.go') if not p.name.endswith('_test.go')}):

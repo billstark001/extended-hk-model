@@ -41,6 +41,8 @@ python -m experiments.paper.validation.simulator_audit `
 
 Compilation is automatic and its duration is saved separately. Source/binary, study, machine/timing mode and metric identities are immutable in a given root. Repeat an identical command to authenticate and reuse completed records; cached records retain their original execution timings, never cache-lookup durations. Use a new directory when any source, scientific protocol or numerical dependency changes. Old results are neither relabeled nor migrated into this experiment.
 
+Before starting, ensure the March worktree is on `repro/202603-58f8a49-deterministic` (`17e1f41`) and contains `cmd/repro-audit`; checking out current `main` there removes the required historical command. The runner rejects a missing March command explicitly. Each build writes its commands and compiler diagnostics to `runtime/<build>/build.log`, including failed builds.
+
 `--pilot` selects `(.05,.05)` with the first four blocks, all p/settings: 192 trajectories. It is a separately frozen selected study; use a separate root. `--pilot --replicates 8` produces 384 trajectories at that point. `--smoke` selects one block, `(.05,.05),p=.1`, all four settings and three builds, with a cap of sixteen updates: twelve short trajectories. Smoke artifacts belong in a disposable temporary directory and are removed after checks. These options do not alter the full design. Smoke verifies execution only, not scientific effect sizes; full and pilot are explicit long-running campaigns.
 
 ## Histories, metrics and timing
