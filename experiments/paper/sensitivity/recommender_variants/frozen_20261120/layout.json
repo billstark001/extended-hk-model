@@ -1,0 +1,18 @@
+{
+  "cell_annotation_size": 7,
+  "cell_limit": null,
+  "cell_size": [
+    7.1,
+    5.4
+  ],
+  "cmap": "RdBu_r",
+  "font_size": 8,
+  "schema": 1,
+  "strata": [
+    "core_e45_kh0"
+  ],
+  "summary_size": [
+    7.1,
+    5.2
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "source_repository": "https://github.com/billstark001/extended-hk-model-paper",
+  "source_commit": "5204319",
+  "source_artifact": "ehk_recommender_variants_20261120",
+  "purpose": "Frozen scientific plotting inputs and publication layout; no rendered outputs or raw trajectories.",
+  "files": {
+    "plot_data.json.gz": "63e2e5699d768e03783ddb8fafb4f1df3d2f19b68b563705f68b034df8e3570e",
+    "layout.json": "b2a1babf4b96646bd00410c4afff6be7509a2f5ad0eba40af6813e4f1ef34742"
+  },
+  "uncompressed_plot_data_sha256": "2d9344ff842fbdfc283ce218b3c94944a2a99fa5cf9550a29f8434bb204f709c",
+  "plot_data_location": "E:\\ResearchData\\ehk\\reproduction\\20261202\\recommender-variants-20261120\\plot_data.json.gz",
+  "source_bundle": "E:/ResearchData/ehk/recommendation/20261127-old/bundles/recommender_variants"
+}

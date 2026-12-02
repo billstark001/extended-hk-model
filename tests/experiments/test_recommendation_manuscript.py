@@ -8,30 +8,34 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from ehk.domain import Binding, FullResult, freeze_plan, to_wire
-from tests.experiments.recommendation_fixtures import (
-    arm as fixture_arm, point as fixture_point, exposure, plan as fixture_plan, stage, staged,
-    bundle_manifest, report as fixture_report)
-from experiments.paper.interventions.staged_switching.figure_models import (
-    BridgePanel, CaseCurve, CasePanel, IllustrativeCase, PairedEffectRow,
-    PanelSpecifications, PlotLayout, PlotStyle, Thresholds)
-from experiments.paper.interventions.staged_switching.figure_models import parse_panel
 from common.io.json import atomic_json, sha
 from common.storage.documents import DocumentStore
-from experiments.paper.interventions.staged_switching import manuscript
-from experiments.paper.interventions.staged_switching.design import DESIGN_VERSION, generate_tasks
 from ehk.analysis import bundle as shared_bundle
-from tools.paper_records import bundle as bundle_tools
-from experiments.paper.comparison_protocol import EFFECTS
-from ehk.analysis.arms import (
-    EXPOSURE_COUNTS,
-    SLOT_MEASURES,
-    SLOT_SOURCES,
-    paired_effects,
+from ehk.analysis.arms import paired_effects
+from ehk.analysis.storage import DATABASE, StudyStore
+from ehk.domain import Binding, FullResult, freeze_plan, to_wire
+from experiments.paper.interventions.staged_switching import manuscript
+from experiments.paper.interventions.staged_switching.design import generate_tasks
+from experiments.paper.interventions.staged_switching.figure_models import (
+    BridgePanel,
+    CaseCurve,
+    CasePanel,
+    IllustrativeCase,
+    PairedEffectRow,
+    PanelSpecifications,
+    PlotLayout,
+    PlotStyle,
+    Thresholds,
+    parse_panel,
 )
 from experiments.paper.sensitivity.recommender_variants import design as variants_design
 from experiments.paper.sensitivity.recommender_variants.design import variant_arms
-from ehk.analysis.storage import DATABASE, StudyStore
+from tests.experiments.recommendation_fixtures import arm as fixture_arm
+from tests.experiments.recommendation_fixtures import bundle_manifest, exposure, stage, staged
+from tests.experiments.recommendation_fixtures import plan as fixture_plan
+from tests.experiments.recommendation_fixtures import point as fixture_point
+from tests.experiments.recommendation_fixtures import report as fixture_report
+from tools.paper_records import bundle as bundle_tools
 
 
 def _point(step, start):
@@ -39,7 +43,7 @@ def _point(step, start):
 
 
 def _arm(start):
-    return fixture_arm(endpoints=(_point(start, start), _point(start+512, start)), raw_record="/unmounted/test/raw")
+    return fixture_arm(endpoints=(_point(start, start), _point(start + 512, start)), raw_record="/unmounted/test/raw")
 
 
 def _binding(source):
@@ -47,22 +51,48 @@ def _binding(source):
 
 
 def _specs(panels):
-    return PanelSpecifications(schema=1, data_manifest_sha256="fixture", completed=1, planned=1,
-        core_completed=1, core_planned=1, source_dataset="fixture", plan_fingerprint="fixture",
-        coverage=(), panels=panels, thresholds=Thresholds(separation=.4, excess_concordance=.1),
-        comparison_unit="paired initial state")
+    return PanelSpecifications(
+        schema=1,
+        data_manifest_sha256="fixture",
+        completed=1,
+        planned=1,
+        core_completed=1,
+        core_planned=1,
+        source_dataset="fixture",
+        plan_fingerprint="fixture",
+        coverage=(),
+        panels=panels,
+        thresholds=Thresholds(separation=0.4, excess_concordance=0.1),
+        comparison_unit="paired initial state",
+    )
 
 
 def _layout(*, marker_size=3.3, colors=None):
-    return PlotLayout(schema=1, style=PlotStyle(marker_size=marker_size,
-                      colors=manuscript.COLORS if colors is None else colors), figures={})
+    return PlotLayout(
+        schema=1,
+        style=PlotStyle(marker_size=marker_size, colors=manuscript.COLORS if colors is None else colors),
+        figures={},
+    )
 
 
-def _effect(*, delta_separation=0., delta_excess=0., replicate=0, repost=0., bridge_shown=0, updates=1000):
-    return PairedEffectRow(task_id="fixture", stage="late", setting="fixture", sensitivity="core",
-        influence=.1, rewiring=.01, repost=repost, replicate=replicate, epsilon=.45, history=0,
-        bridge_shown=bridge_shown, cross_confident=0, updates=updates,
-        delta_separation=delta_separation, delta_excess=delta_excess)
+def _effect(*, delta_separation=0.0, delta_excess=0.0, replicate=0, repost=0.0, bridge_shown=0, updates=1000):
+    return PairedEffectRow(
+        task_id="fixture",
+        stage="late",
+        setting="fixture",
+        sensitivity="core",
+        influence=0.1,
+        rewiring=0.01,
+        repost=repost,
+        replicate=replicate,
+        epsilon=0.45,
+        history=0,
+        bridge_shown=bridge_shown,
+        cross_confident=0,
+        updates=updates,
+        delta_separation=delta_separation,
+        delta_excess=delta_excess,
+    )
 
 
 def test_export_then_compose_without_source_bundle_or_panel_images(tmp_path, monkeypatch):
@@ -96,7 +126,7 @@ def test_export_then_compose_without_source_bundle_or_panel_images(tmp_path, mon
             assert (output / "figures" / f"{figure}.{extension}").is_file()
     assert not (output / "panels").exists()
     manifest = json.loads((output / "figure_manifest.json").read_text())
-    assert manifest["plot_data"] == str(data_path.relative_to(output))
+    assert manifest["plot_data"] == str(data_path.resolve())
     assert manifest["plot_data_sha256"] == sha(data_path)
     specs = json.loads(data_path.read_text())
     assert specs["panels"]["policy_p00"]["rows"][0]["delta_separation"] == 0
@@ -105,15 +135,33 @@ def test_export_then_compose_without_source_bundle_or_panel_images(tmp_path, mon
 
 
 def _runs():
-    return pd.DataFrame([
-        {"task_id": task, "stage": "late", "arm": arm, "start_step": 128,
-         "start_separation": 0.5, "start_excess": 0.05, "end_separation": value,
-         "end_excess": 0.1, "setting": "a", "sensitivity": "core", "influence": 0.1,
-         "rewiring": 0.01, "repost": 0.1, "replicate": int(task), "epsilon": 0.45,
-         "history": 0, "bridge_shown": 0, "cross_confident": 0, "updates": 100}
-        for task, arms in (("0", (("hold", 0.8), ("switch", 0.2))), ("1", (("hold", 0.8),)))
-        for arm, value in arms
-    ])
+    return pd.DataFrame(
+        [
+            {
+                "task_id": task,
+                "stage": "late",
+                "arm": arm,
+                "start_step": 128,
+                "start_separation": 0.5,
+                "start_excess": 0.05,
+                "end_separation": value,
+                "end_excess": 0.1,
+                "setting": "a",
+                "sensitivity": "core",
+                "influence": 0.1,
+                "rewiring": 0.01,
+                "repost": 0.1,
+                "replicate": int(task),
+                "epsilon": 0.45,
+                "history": 0,
+                "bridge_shown": 0,
+                "cross_confident": 0,
+                "updates": 100,
+            }
+            for task, arms in (("0", (("hold", 0.8), ("switch", 0.2))), ("1", (("hold", 0.8),)))
+            for arm, value in arms
+        ]
+    )
 
 
 def test_pairs_exclude_unmatched_arms_and_reject_checkpoint_mismatch():
@@ -141,8 +189,9 @@ def test_unsupported_layout_schema_is_rejected(tmp_path):
 
 def test_saved_panel_rows_reject_missing_measurement_fields():
     with pytest.raises(TypeError, match="task_id"):
-        parse_panel({"kind": "bridge", "metric": "dose", "title": "fixture",
-                     "rows": [{"bridge_shown": 5, "updates": 100}]})
+        parse_panel(
+            {"kind": "bridge", "metric": "dose", "title": "fixture", "rows": [{"bridge_shown": 5, "updates": 100}]}
+        )
 
 
 def test_manifest_failure_keeps_previous_bundle_readable(tmp_path, monkeypatch):
@@ -156,7 +205,9 @@ def test_manifest_failure_keeps_previous_bundle_readable(tmp_path, monkeypatch):
     plan = freeze_plan(source / "plan.json", fixture_plan(tasks=generate_tasks("staged")[:1]))
     with DocumentStore(source / DATABASE):
         pass
-    reader = lambda *args: (plan, {plan.tasks[0].id: staged()})
+
+    def reader(*args):
+        return plan, {plan.tasks[0].id: staged()}
 
     def analyze_fixture(source, output, **kwargs):
         output.mkdir()
@@ -260,10 +311,14 @@ def test_interrupted_old_generation_rename_is_recovered(tmp_path):
 
 
 def test_bridge_limits_expand_to_every_saved_effect():
-    specs = _specs({
-        "p": BridgePanel(title="p", metric="delta_separation", rows=(_effect(delta_separation=-1), _effect(delta_separation=1))),
-        "e": BridgePanel(title="e", metric="delta_excess", rows=(_effect(delta_excess=.8),)),
-    })
+    specs = _specs(
+        {
+            "p": BridgePanel(
+                title="p", metric="delta_separation", rows=(_effect(delta_separation=-1), _effect(delta_separation=1))
+            ),
+            "e": BridgePanel(title="e", metric="delta_excess", rows=(_effect(delta_excess=0.8),)),
+        }
+    )
     limits = manuscript._bridge_limits(specs)
     assert limits["delta_separation"][0] < -1 and limits["delta_separation"][1] > 1
     assert limits["delta_excess"][1] > 0.8
@@ -271,8 +326,9 @@ def test_bridge_limits_expand_to_every_saved_effect():
 
 def test_bridge_dose_panels_use_a_shared_scale():
     panels = {
-        name: BridgePanel(metric="dose", title=name, rows=(_effect(
-            repost=.1, replicate=0, bridge_shown=count, updates=1000),))
+        name: BridgePanel(
+            metric="dose", title=name, rows=(_effect(repost=0.1, replicate=0, bridge_shown=count, updates=1000),)
+        )
         for name, count in (("low", 40), ("high", 230))
     }
     specs = _specs(panels)
@@ -289,9 +345,15 @@ def test_bridge_dose_panels_use_a_shared_scale():
 
 
 def test_case_panels_keep_negative_excess_and_omit_unrelated_arm():
-    case = CasePanel(metric="excess_concordance", title="case", threshold=.1,
-        arms={name: CaseCurve(step=(64, 576), value=tuple(values)) for name, values in (
-                ("hold", [-.2, .4]), ("switch", [-.2, .55]), ("hide_reposts", [-.2, .3]))})
+    case = CasePanel(
+        metric="excess_concordance",
+        title="case",
+        threshold=0.1,
+        arms={
+            name: CaseCurve(step=(64, 576), value=tuple(values))
+            for name, values in (("hold", [-0.2, 0.4]), ("switch", [-0.2, 0.55]), ("hide_reposts", [-0.2, 0.3]))
+        },
+    )
     style = manuscript._figure_style(_specs({"case": case}), _layout())
     fig, ax = plt.subplots()
     try:
@@ -333,11 +395,14 @@ def test_bridge_collapses_zero_insertion_counts_but_keeps_inserted_repeats():
     import numpy as np
     from matplotlib.colors import to_rgba
 
-    rows = [_effect(repost=0., replicate=replicate, bridge_shown=0,
-             updates=1000, delta_separation=0.) for replicate in range(16)]
-    rows.extend(_effect(repost=.1, replicate=replicate, bridge_shown=1,
-                 updates=1000, delta_separation=value)
-                for replicate, value in enumerate((-0.2, 0.1, 0.1)))
+    rows = [
+        _effect(repost=0.0, replicate=replicate, bridge_shown=0, updates=1000, delta_separation=0.0)
+        for replicate in range(16)
+    ]
+    rows.extend(
+        _effect(repost=0.1, replicate=replicate, bridge_shown=1, updates=1000, delta_separation=value)
+        for replicate, value in enumerate((-0.2, 0.1, 0.1))
+    )
     panel = BridgePanel(metric="delta_separation", title="fixture", rows=tuple(rows))
     style = manuscript._figure_style(_specs({"fixture": panel}), _layout(marker_size=9))
     fig, ax = plt.subplots(figsize=(3.0, 2.5))
@@ -371,17 +436,22 @@ def test_case_overlap_symbols_keep_recorded_paths_and_report_last_shared_step():
     steps = [256 + 16 * index for index in range(33)]
     shared = [0.8] * len(steps)
     bridge = shared[:27] + [0.0] * 6
-    panel = CasePanel(metric="separation", title="fixture", threshold=.4,
-        arms={name: CaseCurve(step=tuple(steps), value=tuple(values)) for name, values in (
-                 ("hold", shared), ("switch", shared), ("bridge", bridge))})
+    panel = CasePanel(
+        metric="separation",
+        title="fixture",
+        threshold=0.4,
+        arms={
+            name: CaseCurve(step=tuple(steps), value=tuple(values))
+            for name, values in (("hold", shared), ("switch", shared), ("bridge", bridge))
+        },
+    )
     style = manuscript._figure_style(_specs({"fixture": panel}), _layout())
     fig, ax = plt.subplots(figsize=(2.2, 2.0))
     try:
         manuscript._draw_panel(fig, ax, panel, style)
         curves = ax.lines[:3]
         # Matplotlib normalizes every custom dash sequence to the name "--".
-        patterns = {(line.get_linestyle(), tuple(line._unscaled_dash_pattern[1] or ()))
-                    for line in curves}
+        patterns = {(line.get_linestyle(), tuple(line._unscaled_dash_pattern[1] or ())) for line in curves}
         assert len(patterns) == 3
         assert len({line.get_marker() for line in curves}) == 3
         marker_steps = []
@@ -392,8 +462,9 @@ def test_case_overlap_symbols_keep_recorded_paths_and_report_last_shared_step():
             selected = set(range(start, len(steps), interval))
             assert 1 < len(selected) < len(steps) / 2
             marker_steps.append(selected)
-        assert not (marker_steps[0] & marker_steps[1] or marker_steps[0] & marker_steps[2]
-                    or marker_steps[1] & marker_steps[2])
+        assert not (
+            marker_steps[0] & marker_steps[1] or marker_steps[0] & marker_steps[2] or marker_steps[1] & marker_steps[2]
+        )
         note = manuscript._case_overlap_note(panel)
         assert "672" in note and "688" not in note
         assert "recorded" in note.lower()

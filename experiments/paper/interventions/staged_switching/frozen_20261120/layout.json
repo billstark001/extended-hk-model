@@ -1,0 +1,83 @@
+{
+  "figures": {
+    "staged_bridge_effects": {
+      "bottom": 0.16,
+      "columns": 4,
+      "height": 5.9,
+      "hspace": 0.6,
+      "left": 0.085,
+      "panels": [
+        "bridge_0_delta_separation",
+        "bridge_1_delta_separation",
+        "bridge_2_delta_separation",
+        "bridge_3_delta_separation",
+        "bridge_0_delta_excess",
+        "bridge_1_delta_excess",
+        "bridge_2_delta_excess",
+        "bridge_3_delta_excess",
+        "bridge_0_dose",
+        "bridge_1_dose",
+        "bridge_2_dose",
+        "bridge_3_dose"
+      ],
+      "right": 0.985,
+      "rows": 3,
+      "top": 0.87,
+      "width": 7.1,
+      "wspace": 0.35
+    },
+    "staged_intervention_cases": {
+      "bottom": 0.18,
+      "columns": 3,
+      "height": 4.9,
+      "hspace": 0.43,
+      "left": 0.085,
+      "panels": [
+        "case_rescue_middle_separation",
+        "case_rescue_late_separation",
+        "case_reversal_middle_separation",
+        "case_rescue_middle_excess_concordance",
+        "case_rescue_late_excess_concordance",
+        "case_reversal_middle_excess_concordance"
+      ],
+      "right": 0.985,
+      "rows": 2,
+      "top": 0.82,
+      "width": 7.1,
+      "wspace": 0.22
+    },
+    "staged_policy_effects": {
+      "bottom": 0.08,
+      "columns": 3,
+      "height": 4.4,
+      "hspace": 0.3,
+      "left": 0.14,
+      "panels": [
+        "policy_p00",
+        "policy_p10",
+        "policy_p25"
+      ],
+      "right": 0.87,
+      "rows": 1,
+      "top": 0.87,
+      "width": 7.1,
+      "wspace": 0.08
+    }
+  },
+  "schema": 1,
+  "style": {
+    "bridge_detail_columns": [
+      0,
+      1
+    ],
+    "colors": {
+      "bridge": "#238b45",
+      "hide_reposts": "#d95f0e",
+      "hold": "#666666",
+      "switch": "#2171b5"
+    },
+    "font_size": 8,
+    "heatmap_limit": 1.0,
+    "marker_size": 3.3
+  }
+}
