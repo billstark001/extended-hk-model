@@ -81,6 +81,10 @@ python -m experiments.paper.sensitivity.recommender_variants.variants_review com
 
 The main review cohort requires all fourteen main arms for the same task. Local diagnostic estimates retain their smaller planned cohort. Figure payloads and layouts use schema 2; earlier payloads are not accepted.
 
+## Single-file offline gallery
+
+`python -m experiments.paper.sensitivity.recommender_variants.gallery --analysis ANALYSIS --review REVIEW --metrics METRICS --output sensitivity-offline.html` verifies the published PNG/PDF/SVG hashes and embeds the original files, styles, script, source inventory and analysis-status snapshot in a single HTML document. It provides scope/type/search filters, pagination, image enlargement and original-file downloads without external resources. `--metrics` is optional: completed canonical report figures are included only after the report completes; an unfinished metric run is labelled separately. Status is a file snapshot, not a process-liveness check: an interrupted job may leave `running` in its last receipt. The embedded inventory can be downloaded from the gallery. Packaging does not rerun or remeasure trajectories. The full 196-figure analysis plus six review figures and their PDF/SVG originals produces a file of about 65 MiB, kept outside Git with the other generated outputs.
+
 ## Short preparation check
 
 ```powershell
