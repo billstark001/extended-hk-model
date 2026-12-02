@@ -105,9 +105,9 @@ def execute_tasks(
     if isinstance(meter, Progress):
         meter.bind_concurrency(concurrency)
 
-    def transition(task, state, **details):
+    def transition(task, state, *, report_progress=True, **details):
         identifier = adapter.identifier(task)
-        if meter:
+        if meter and report_progress:
             meter.event(identifier, state)
         if store:
             store.event({"id": identifier}, state, **details)
@@ -130,6 +130,10 @@ def execute_tasks(
     def run(task):
         try:
             if not cached(task):
+                # The scheduler starts a worker before cache validation. Only
+                # actual computation/persistence belongs in service-time ETA.
+                if meter:
+                    meter.event(adapter.identifier(task), "running")
                 save(task, adapter.compute(task))
         except TaskDeferred as error:
             if stream and adapter.cancel:
@@ -142,7 +146,7 @@ def execute_tasks(
 
     def scheduling_event(task, state, **details):
         if state != "complete":
-            transition(task, state, **details)
+            transition(task, state, report_progress=state != "running" or executor == "process", **details)
 
     with ExitStack() as lifecycle:
         if automatic is not None:

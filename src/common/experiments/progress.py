@@ -137,6 +137,9 @@ class Progress:
     them, only three stable cycles in submission order permit phase prediction.
     A batch whose native service starts are unavailable uses rough throughput;
     queued wall spans are never learned as individual task durations.
+
+    Coverage counters include reused results; remaining work and ETA exclude
+    finished tasks, and reuse without a service start does not train costs.
     """
 
     def __init__(self, total, *, identifiers=None, groups=None, concurrency=1, label="", interval=10,
@@ -302,8 +305,10 @@ class Progress:
                 quality += f"; {len(imputed)} costs imputed from prior"
             if borrowed_tails:
                 quality += f"; {len(borrowed_tails)} active tails borrowed"
+            reused = self.states["cached"] + self.states["complete"] - self.computed
             return dict(total=self.total, done=len(self.finished), completed=self.states["complete"],
                         cached=self.states["cached"], failed=self.states["failed"], deferred=self.states["deferred"],
+                        reused=reused, remaining=self.total - len(self.finished),
                         active=min(self.concurrency, len(active)) if self.batch else len(active),
                         running_tasks=tuple(active), elapsed_seconds=max(0., now - self.started),
                         successful_samples=len(self.costs.samples), periodic_tasks=cycle[0] if cycle is not None else None,
@@ -319,8 +324,10 @@ class Progress:
         snapshot = self.snapshot()
         eta = snapshot["estimated_remaining_seconds"]
         prefix = f"[{self.label}] " if self.label else ""
+        reused = f" | reused {snapshot['reused']}" if snapshot["reused"] else ""
         try:
-            print(f"{prefix}[{snapshot['done']}/{self.total}] {message} | active {snapshot['active']}"
+            print(f"{prefix}[{snapshot['done']}/{self.total}] {message}{reused}"
+                  f" | remaining {snapshot['remaining']} | active {snapshot['active']}"
                   f" | elapsed {duration(snapshot['elapsed_seconds'])} | ETA {duration(eta) if eta is not None else 'pending'}"
                   f" | {snapshot['estimate_quality']}", file=self.stream, flush=True)
         except (OSError, ValueError) as error:
