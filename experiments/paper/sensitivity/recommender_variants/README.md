@@ -85,6 +85,32 @@ The main review cohort requires all fourteen main arms for the same task. Local 
 
 `python -m experiments.paper.sensitivity.recommender_variants.gallery --analysis ANALYSIS --review REVIEW --metrics METRICS --output sensitivity-offline.html` verifies the published PNG/PDF/SVG hashes and embeds the original files, styles, script, source inventory and analysis-status snapshot in a single HTML document. It provides scope/type/search filters, pagination, image enlargement and original-file downloads without external resources. `--metrics` is optional: completed canonical report figures are included only after the report completes; an unfinished metric run is labelled separately. Status is a file snapshot, not a process-liveness check: an interrupted job may leave `running` in its last receipt. The embedded inventory can be downloaded from the gallery. Packaging does not rerun or remeasure trajectories. The full 196-figure analysis plus six review figures and their PDF/SVG originals produces a file of about 65 MiB, kept outside Git with the other generated outputs.
 
+## Manuscript sensitivity figures
+
+The formal renderer reads the completed canonical metric preparation and result generation, independently of the manuscript checkout:
+
+```powershell
+$Dataset = 'E:/ResearchData/ehk/sensitivity/recommender-variants-long-v5-concurrency'
+python -m experiments.paper.sensitivity.recommender_variants.publication `
+  --preparation "$Dataset-metric-preparation" --metrics "$Dataset-metrics" `
+  --output 'E:/ResearchData/ehk/reports/20261203-recommender-variants-publication'
+```
+
+It selects only the five matched conditions at `alpha=q=.05,p=.1`, with 16 common initialization seeds and all fourteen main arms (1,120 distinct paths). The central condition's seven local diagnostics are excluded. Outputs are:
+
+* `recommender_variants_metrics`: 3 policy/noise rows by 4 metric columns (`I_w`, endpoint `P(T)`, formation AUC of `I_s`, terminal closed triads). Five condition series show means and 95% Student t intervals across seeds. Epsilon `.35/.55` use dashed/dash-dot lines; the three epsilon `.45` history conditions use different solid colors. Lines join weighted zeta `1` → `4` → `16` → Ranked → M9; Random remains independent.
+* `recommender_variants_terminal_peaks`: 5 condition rows by 3 policy/noise columns, with 100% bars for 1, 2 and at least 3 final KDE opinion peaks, following the categories and palette of manuscript Figure 4a. Each bar pools pathways at fixed `p=.1` and weights the 16 initial states equally.
+
+Both figures retain Random, Ranked and M9 as distinct categories. The metric-figure connections guide the eye through the categorical order; they do not assert that Ranked or M9 is a limit of the same zeta family. The opinion score-noise factor belongs only to weighted sampling: the two opinion rows/columns share the main Ranked/M9 references with query noise `.1`. Structure-weighted score noise is inactive; its ranked references retain their main score noise `.1`. Zero-noise ranked controls are not substituted in just the central condition.
+
+Formation AUC uses the canonical adaptive `I_s` curve and the manuscript activity clock `t_a` (first crossing of `max(.98*I_s(T),.75)`, integer-interpolated, or the actual final step if absent). It integrates the piecewise-linear curve against `t/t_a` on `[0,1]`. Missing adaptive states are measured from saved raw states with the same canonical metric protocol; simulations are never relaunched. Terminal closed triads use the saved actual endpoint network and the paper's directed transitive two-path counting convention. New measurements are cached outside Git, with input and implementation hashes.
+
+The canonical per-path derivations use the shared `DocumentWriter`/`DocumentStore` in `data/analysis.sqlite`, with typed receipts, a frozen source/configuration identity, transactional commits and a sealed completion generation. Workers do not own SQLite writers. The completed collection's authenticated index table is streamed through the common chunked-table infrastructure to verify reused canonical observations. Numerical identities bind the metric protocol and helper implementations; storage or layout edits do not by themselves invalidate values.
+
+`analysis.sqlite` at the figure-output root stores the canonical observations, metric summaries and peak proportions through the same `write_table` service as the other paper studies. Rendering reads these committed tables back with `read_table`; CSV files are exports. Scientific inputs are frozen in `publication_inputs.json`, and SQLite documents retain input, source and render receipts. Both databases are sealed before their hashes are published.
+
+The output also includes PDF, 300 dpi PNG and SVG, captions and `render_manifest.json` with source, table and output hashes. The output must be separate from the preparation and metric inputs. Repeating the command reuses only matching SQLite receipts. There is no automatic JSON or CSV data fallback. The explicit `--import-json-cache LEGACY_RENDER_MANIFEST` operation can promote an initial cache from this renderer only after verifying that complete manifest, the canonical source generation, path identities and payload hashes; import provenance is committed to SQLite. Ordinary rendering does not read those JSON cache files.
+
 ## Short preparation check
 
 ```powershell
