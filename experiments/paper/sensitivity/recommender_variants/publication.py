@@ -184,9 +184,11 @@ def render_metrics(summary):
                 ax.errorbar(x, y, yerr=error, fmt=condition.marker, color=condition.color,
                             markersize=3.6, markeredgewidth=.7, capsize=1.7,
                             elinewidth=.8, linewidth=1.25, linestyle="none", zorder=3)
-                # Join the ordered categories through Ranked and M9; Random
-                # remains a separate reference, and x is not a continuous zeta.
-                ax.plot(x[1:], y[1:], color=condition.color,
+                # Keep the weighted family and the Ranked/M9 comparison in
+                # separate segments; Random remains an independent reference.
+                ax.plot(x[1:4], y[1:4], color=condition.color,
+                        linestyle=condition.linestyle, linewidth=1.35, zorder=2)
+                ax.plot(x[4:6], y[4:6], color=condition.color,
                         linestyle=condition.linestyle, linewidth=1.35, zorder=2)
             _axes_style(ax, bottom=row == 2)
             ax.text(.015, 1.025, f"({string.ascii_lowercase[row * 4 + column]})",
@@ -259,9 +261,9 @@ REFERENCE_NOTE = (
     "Random is a shared uniform reference. Ranked and M9 use the main arms "
     "(noise 0.1), shared by the two opinion panels; weighted score noise does "
     "not specify ranked query-opinion noise. Structure-weighted score noise is inactive. "
-    "In the metric figure, weighted zeta=1,4,16, Ranked and M9 are connected in "
-    "categorical order, with Random shown separately. Lines guide comparisons "
-    "between implementations rather than a continuous zeta limit. The seven local "
+    "In the metric figure, weighted zeta=1,4,16 form one connected segment, "
+    "and Ranked and M9 form a separate connected pair. No line joins the "
+    "weighted segment to Ranked/M9, and Random is shown independently. The seven local "
     "diagnostic arms are excluded. All arms retain their actual natural-stop or "
     "20,000-step endpoint."
 )

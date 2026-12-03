@@ -332,21 +332,30 @@ def test_render_reads_committed_sqlite_tables_and_tracks_incomplete_rerenders(ob
         assert store.get("recommender_publication", "render")["state"] == "running"
 
 
-def test_metric_lines_connect_weighted_through_ranked_and_m9_but_leave_random_separate(observations):
+def test_metric_lines_separate_weighted_and_ranked_groups_and_leave_random_independent(observations):
     summary, _ = publication.summarize(observations)
     fig, axes = publication.render_metrics(summary)
     try:
         assert axes.shape == (3, 4)
         for ax in axes.flat:
-            series = [line for line in ax.lines if len(line.get_xdata()) == 5
-                        and line.get_linestyle() not in ("None", "none", "", " ")]
-            assert len(series) == 5
-            assert [line.get_linestyle() for line in series] == ["--", "-", "-.", "-", "-"]
-            assert len({series[index].get_color() for index in (1, 3, 4)}) == 3
-            for line in series:
+            series = [line for line in ax.lines if line.get_transform() is ax.transData
+                      and line.get_linestyle() not in ("None", "none", "", " ")]
+            assert len(series) == 10
+            weighted = [line for line in series if len(line.get_xdata()) == 3]
+            ranked = [line for line in series if len(line.get_xdata()) == 2]
+            assert len(weighted) == len(ranked) == 5
+            assert [line.get_linestyle() for line in weighted] == ["--", "-", "-.", "-", "-"]
+            assert len({weighted[index].get_color() for index in (1, 3, 4)}) == 3
+            for line in weighted:
                 x = np.asarray(line.get_xdata())
-                assert np.array_equal(np.rint(x), [1, 2, 3, 4, 5])
-                assert np.all(x > .5)
+                assert np.array_equal(np.rint(x), [1, 2, 3])
+                assert np.all((x > .5) & (x < 3.5))
+            for weighted_line, ranked_line in zip(weighted, ranked, strict=True):
+                x = np.asarray(ranked_line.get_xdata())
+                assert np.array_equal(np.rint(x), [4, 5])
+                assert np.all(x > 3.5)
+                assert ranked_line.get_color() == weighted_line.get_color()
+                assert ranked_line.get_linestyle() == weighted_line.get_linestyle()
             references = [container.lines[0] for container in ax.containers
                           if isinstance(container, ErrorbarContainer)]
             assert len(references) == 5
