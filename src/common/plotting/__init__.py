@@ -6,7 +6,6 @@ from .core import (
     draw_adaptive_moving_stats,
     get_colormap,
     linear_func,
-    numpy_to_latex_table,
     plot_line,
     plt_figure,
     plt_save_and_close,
@@ -23,5 +22,4 @@ __all__ = [
     "linear_func",
     "plot_line",
     "draw_adaptive_moving_stats",
-    "numpy_to_latex_table",
 ]
