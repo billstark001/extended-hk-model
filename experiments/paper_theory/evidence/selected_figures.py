@@ -1,6 +1,6 @@
-"""Selected manuscript layouts from frozen CSV tables, with no model execution.
+"""Manuscript-design layouts from authenticated tables, including fresh repetitions.
 
-This file is kept byte-identical to the model repository's evidence module.
+These renderers contain no observed data and never execute a model.
 """
 
 from __future__ import annotations
@@ -58,9 +58,9 @@ def save(fig, output, name):
     plt.close(fig)
 
 
-def write_rows(output, name, rows):
-    with (output / name).open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+def write_rows(output, name, rows, *, fields=None):
+    with (output / name).open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]) if rows else list(fields or ()))
         writer.writeheader()
         writer.writerows(rows)
 
@@ -196,12 +196,17 @@ def selected_outcomes(tables):
     if len(terminal) != 256:
         raise ValueError("terminal outcome selection must contain all 256 central-confidence processes")
     keys = ("dynamics", "recommender", "steepness", "population", "initial")
-    near = [row for row in terminal if row["near_consensus_1e8"] == "True"]
+    all_keys = [(*[row[key] for key in keys], row["branch"]) for row in terminal]
+    if len(set(all_keys)) != len(all_keys):
+        raise ValueError("terminal outcome selection contains duplicate processes")
+    for group in {identity[:-1] for identity in all_keys}:
+        if {identity[-1] for identity in all_keys if identity[:-1] == group} != {0, 1, 2, 3}:
+            raise ValueError("each initial state must retain all four processes")
+    near = [row for row in terminal if row["near_consensus_1e8"] in (True, "True")]
     groups = sorted(
-        {tuple(row[key] for key in keys) for row in near}, key=lambda group: (group[1] != "random", group[0] != "hk")
+        {tuple(row[key] for key in keys) for row in near},
+        key=lambda group: (group[1] != "random", group[0] != "hk", *group),
     )
-    if len(near) != 6 or len(groups) != 3:
-        raise ValueError("expected all six near-consensus outcomes in three initial-state groups")
     outcomes = []
     for group in groups:
         common = dict(zip(keys, group))
@@ -285,29 +290,48 @@ def structure(tables, output):
         offsets = np.linspace(-0.21, 0.09, 4)
         for offset, item in zip(offsets, rs):
             axes[2].plot(j + offset, item["micro_variance"], "o", color=color, ms=3.1)
-            axes[2].annotate(
-                f"{int(item['branch'])}",
-                (j + offset, item["micro_variance"]),
-                xytext=(0, 4),
-                textcoords="offset points",
-                ha="center",
-                fontsize=7,
-            )
+            if len(groups) <= 6:
+                axes[2].annotate(
+                    f"{int(item['branch'])}",
+                    (j + offset, item["micro_variance"]),
+                    xytext=(0, 4),
+                    textcoords="offset points",
+                    ha="center",
+                    fontsize=7,
+                )
         predictions = {item["map_variance"] for item in rs}
         if len(predictions) != 1:
             raise ValueError("repeated processes from one initial state must share one prediction")
         axes[2].plot(j + 0.23, predictions.pop(), "s", mfc="white", color=color, ms=4.3)
         rule = "HK" if common["dynamics"] == "hk" else "Deffuant"
         law = "Random" if common["recommender"] == "random" else "Opinion4"
-        labels.append(f"{rule}\n{law}\n$N={common['population']:g}$")
+        labels.append(f"{rule}\n{law}\n$N={common['population']:g}$\n$i={common['initial']:g}$")
+    if not groups:
+        axes[2].text(
+            0.5,
+            0.5,
+            "No near-consensus processes\nin the 256-process ensemble",
+            transform=axes[2].transAxes,
+            ha="center",
+            va="center",
+            fontsize=7,
+        )
+    tick_positions = list(range(len(groups)))
+    if len(groups) > 6:
+        tick_positions = sorted(set(np.linspace(0, len(groups) - 1, 6, dtype=int)))
+        labels = [str(i + 1) for i in tick_positions]
+        axes[2].set_xlabel("Initial-state group (see exported table)")
     axes[2].axhline(0, color=".4", ls=":", lw=0.7)
     axes[2].set(
         title="Same initial state",
         ylabel="Terminal opinion variance",
-        xticks=range(3),
+        xticks=tick_positions,
         xticklabels=labels,
-        xlim=(-0.4, 2.5),
-        ylim=(-0.008, 0.20),
+        xlim=(-0.4, max(0.5, len(groups) - 0.5)),
+        ylim=(
+            -0.008,
+            max(0.20, 1.12 * max((max(r["micro_variance"], r["map_variance"]) for r in outcomes), default=0)),
+        ),
     )
     axes[2].yaxis.set_major_locator(MaxNLocator(4))
     decorate(axes)
@@ -317,14 +341,22 @@ def structure(tables, output):
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
     save(fig, output, "supp_structure")
-    write_rows(output, "selected_process_outcomes.csv", outcomes)
+    write_rows(
+        output,
+        "selected_process_outcomes.csv",
+        outcomes,
+        fields=(*keys, "branch", "micro_variance", "map_variance", "near_consensus"),
+    )
+    group_rows = [dict(group=index + 1, **dict(zip(keys, values))) for index, values in enumerate(groups)]
+    write_rows(output, "selected_initial_groups.csv", group_rows, fields=("group", *keys))
     return {
         "structure_selection": "epsilon=0.2; r=2; tau=120; all four population sizes",
-        "outcome_selection": "all three epsilon=.4 initial-state groups containing any near-consensus process at tau=120; all four processes per selected state; initial index 3 in each group",
+        "outcome_selection": "all epsilon=.4 initial-state groups containing any near-consensus process at tau=120; all four processes per selected state; no required number of near-consensus outcomes",
+        "selected_initial_groups": len(groups),
         "selected_processes": len(outcomes),
-        "near_consensus_processes": sum(row["near_consensus"] == "True" for row in outcomes),
+        "near_consensus_processes": sum(row["near_consensus"] in (True, "True") for row in outcomes),
         "uncertainty": "existing exploratory 95% whole-initial-group bootstrap intervals in a,b; raw process values in c",
-        "caption": "Collective structure at epsilon=.2 (a,b), and all twelve processes in the three epsilon=.4 initial-state groups containing near-consensus outcomes (c). Numbers in c are process indices; each group's hollow square is its matched prediction.",
+        "caption": f"Collective structure at epsilon=.2 (a,b), and all {len(outcomes)} processes in the {len(groups)} epsilon=.4 initial-state groups containing near-consensus outcomes (c). Where shown, point labels are process indices; each group's hollow square is its matched prediction. Group identities are exported with the figure. An empty panel records the absence of near-consensus outcomes.",
     }
 
 

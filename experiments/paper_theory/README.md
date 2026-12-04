@@ -2,6 +2,14 @@
 
 The design covers matched microscopic and mesoscopic comparisons, relative control, recommendation and collective organization. `src/theory` owns mathematical definitions; the external Go repositories own model stepping. This package selects experiments, freezes plans, executes them, and assembles offline tables and figures.
 
+## Reproduce the historical manuscript from no data
+
+`--profile manuscript_20261012` restores the original 1,884-task scientific design from source (828 measure, 1,056 micro). Its plan fingerprint is exactly `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. `manuscript_20261012_smoke` restores its bounded 162-task design. Neither reads historical data, Git history or a manuscript checkout at execution. The source blueprint is `evidence/manuscript_design.py`; new execution manifests bind the actual production runtime and identify the restored design separately.
+
+Use the [empty-data reproduction map](../../docs/fresh-reproduction.md) for plan/run/analyze/plot commands, including the separate `network_snapshot` profile and analytical illustrations. This covers the compiled main figures and the three selected supplementary layouts without an old bundle. It is a fresh repetition of the same design, not a claim to reconstruct historical executables or exact observed numbers. Actual near-consensus outcome counts are rendered, including an explicitly empty case panel where appropriate.
+
+The revised `main`/`main_smoke` profiles below retain their 1,794/142-task designs. They are not silently substituted for the historical manuscript plan. Generated raw data, SQLite/CSV analysis and figures all belong outside this source repository; see the [reproduction contract](../../docs/reproduction-contract.md).
+
 ## Named tasks
 
 Use `--profile NAME` for `plan` or `run`. Formal and smoke tasks have separate entry modules, `evidence/main_design.py` and `evidence/main_smoke_design.py`. `main` selects all five formal topics; `main_smoke` selects all five short software exercises. The latter never supplies manuscript evidence.

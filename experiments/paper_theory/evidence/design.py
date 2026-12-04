@@ -3,9 +3,13 @@
 from typing import cast
 
 from common.experiments.registry import TaskRegistry
+from common.io.json import fingerprint
 
 from ..types import MainPlan, MainProfile, MainTopic
-from . import main_design, main_smoke_design
+from . import main_design, main_smoke_design, manuscript_design
+
+MANUSCRIPT = "manuscript_20261012"
+MANUSCRIPT_SMOKE = "manuscript_20261012_smoke"
 
 REGISTRY = TaskRegistry(
     {
@@ -13,7 +17,12 @@ REGISTRY = TaskRegistry(
         **{f"smoke_{t}": (t, True) for t in main_design.TOPICS},
         "network_snapshot": ("network_snapshot", False),
     },
-    {"main": main_design.TOPICS, "main_smoke": tuple(f"smoke_{t}" for t in main_design.TOPICS)},
+    {
+        "main": main_design.TOPICS,
+        "main_smoke": tuple(f"smoke_{t}" for t in main_design.TOPICS),
+        MANUSCRIPT: main_design.TOPICS,
+        MANUSCRIPT_SMOKE: tuple(f"smoke_{t}" for t in main_design.TOPICS),
+    },
 )
 PROFILES = REGISTRY.names
 
@@ -22,6 +31,31 @@ def canonical_profile(profile: str) -> MainProfile:
     """Interpret saved pre-rename metadata without registering CLI/code aliases."""
     legacy = {f"main_{t}" for t in main_design.TOPICS} | {f"main_smoke_{t}" for t in main_design.TOPICS}
     return cast(MainProfile, profile.removeprefix("main_") if profile in legacy else profile)
+
+
+def plan_profile(profile: str) -> MainProfile:
+    """Separate a source-blueprint owner name from its immutable saved payload."""
+    return cast(MainProfile, {MANUSCRIPT: "main", MANUSCRIPT_SMOKE: "main_smoke"}.get(profile, profile))
+
+
+def reproduction_contract(profile: str, horizon: float | None = None) -> dict | None:
+    """Authenticate the old design while identifying newly bound production runtimes."""
+    if profile not in (MANUSCRIPT, MANUSCRIPT_SMOKE):
+        return None
+    payload = manuscript_design.design(smoke=profile == MANUSCRIPT_SMOKE, horizon=horizon)
+    return dict(
+        profile=profile,
+        plan_profile=plan_profile(profile),
+        source_commit=manuscript_design.SOURCE_COMMIT,
+        source_file=manuscript_design.SOURCE_FILE,
+        source_design_sha256=manuscript_design.SOURCE_DESIGN_SHA256,
+        source_protocol_sha256=manuscript_design.SOURCE_PROTOCOL_SHA256,
+        exact_design_fingerprint=fingerprint(payload),
+        horizon_override=horizon,
+        runtime_reproduction="current-production-sources",
+        scope="Exact source design and seed coordinates with explicitly bound current production runtimes; "
+        "not a restoration of historical executables, trajectories or their numerical equivalence",
+    )
 
 
 def topics(profile: str) -> tuple[MainTopic, ...]:
@@ -33,6 +67,8 @@ def is_smoke(profile: str) -> bool:
 
 
 def design(profile: MainProfile = "main", horizon: float | None = None) -> MainPlan:
+    if profile in (MANUSCRIPT, MANUSCRIPT_SMOKE):
+        return cast(MainPlan, manuscript_design.design(smoke=profile == MANUSCRIPT_SMOKE, horizon=horizon))
     if profile == "network_snapshot":
         from .network_snapshot import design as snapshot_design
 

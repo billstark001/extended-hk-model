@@ -11,6 +11,7 @@ from common.runtime.go import engine_manifest, source_manifest
 from theory.runtime import measure as schema
 
 from ..types import RunManifest
+from . import design
 from .design import PROFILES, canonical_profile
 
 
@@ -51,6 +52,9 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
         },
         "request_schema_sha256": sha(Path(schema.__file__)),
     }
+    contract = design.reproduction_contract(args.profile, args.horizon)
+    if contract is not None:
+        candidate["reproduction_contract"] = contract
     if old is not None:
         for key, value in old.items():
             if candidate.get(key) != value:

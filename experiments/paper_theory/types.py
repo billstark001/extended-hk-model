@@ -4,7 +4,7 @@ Library physics/record types live in theory.types and generic storage/build
 contracts in common.types. Declaring a schema does not rewrite frozen data.
 """
 
-from typing import Literal, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 from typing_extensions import NotRequired, TypedDict
 
@@ -15,6 +15,8 @@ MainTopic: TypeAlias = Literal["recommendation", "scaling", "numerics", "matched
 MainProfile: TypeAlias = Literal[
     "main",
     "main_smoke",
+    "manuscript_20261012",
+    "manuscript_20261012_smoke",
     "recommendation",
     "scaling",
     "numerics",
@@ -87,6 +89,7 @@ class RunManifest(TypedDict):
     backend: Backend
     sources: ScientificSources
     request_schema_sha256: str
+    reproduction_contract: NotRequired[dict[str, Any]]
 
 
 class CoverageRow(TypedDict):

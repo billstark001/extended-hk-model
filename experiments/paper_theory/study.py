@@ -9,19 +9,26 @@ from typing import cast
 from common.experiments.execution import execute_tasks
 from common.experiments.lifecycle import Workflow, task_lock
 from common.experiments.plans import freeze_plan, read_plan, write_design
-from common.io.json import atomic_json, sha
+from common.io.json import atomic_json, fingerprint, sha
 from common.runtime.failures import BatchTaskError
 from theory.runtime.task_adapters import MeasureAdapter, PopulationAdapter
 
-from .evidence.design import design
+from .evidence.design import MANUSCRIPT, MANUSCRIPT_SMOKE, design, plan_profile
 from .types import FrozenMainPlan, MainProfile
 
 
 def plan(directory: Path, profile: MainProfile, horizon: float | None = None, *, resume=False) -> FrozenMainPlan:
     if resume:
         frozen = cast(FrozenMainPlan, read_plan(directory / "plan.json"))
-        if frozen["profile"] != profile:
+        if frozen["profile"] != plan_profile(profile):
             raise ValueError("frozen plan/profile differs from owning run")
+        if profile in (MANUSCRIPT, MANUSCRIPT_SMOKE):
+            recorded_horizon = frozen["analysis_protocol"]["maximum_horizon_tau"]
+            if horizon is not None and horizon != recorded_horizon:
+                raise ValueError("resume cannot change the manuscript design horizon")
+            expected = design(profile, recorded_horizon)
+            if fingerprint(expected) != frozen["plan_fingerprint"]:
+                raise ValueError("frozen plan differs from the manuscript source blueprint")
     else:
         frozen = cast(FrozenMainPlan, freeze_plan(directory / "plan.json", design(profile, horizon)))
     for kind in ("measure", "micro"):

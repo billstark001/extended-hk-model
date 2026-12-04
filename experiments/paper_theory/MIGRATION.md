@@ -17,4 +17,6 @@ The supported workflows are documented in [README.md](README.md). `migration_sou
 
 The current aggregate has 1794 tasks. The earlier 1884-task dataset remains readable through its own frozen plan and analysis protocol. Retained task IDs and physical requests are unchanged; aggregate plan fingerprints differ. Historical validation/follow-up batches retain their original order, metadata and scientific protocols.
 
+The earlier 1,884-task scientific design is also executable from source through `manuscript_20261012`, with a separate 162-task smoke companion. Source construction preserves the historical plan fingerprint without old data or runtime Git access. New repetitions bind actual current production runtimes and retain their new producer identity. This restores a generation route for the selected historical manuscript figures without reviving retired CLI aliases or storing scientific observations in the model repository.
+
 Raw migration receipts and any archived converter belong with their dataset. They are not supported generation entry points. Keep original raw records and their verified portable exports according to the dataset's provenance; current offline readers do not regenerate a historical plan or rewrite its records.
