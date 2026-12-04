@@ -1,6 +1,6 @@
 # Six-point bridge dynamics and Figure 4 d–f
 
-This workflow measures **saved simulations**. It does not rerun the dynamics. The design and interpretation are fixed in the paper's [Figure 4 plan](../../../../../extended-hk-model-paper/docs/bridge_figure4_plan.md). Go owns group detection, bridge qualification and lifecycle ledgers; `ehk.bridges` owns collection decoding and exact window statistics; `common.survival` owns weighted survival estimation. This study selects records, freezes their identities and windows, exports tables, and lays out figures. No paper-side Python implementation is imported.
+This workflow measures **saved simulations**. It does not rerun the dynamics. The complete [source-only Figure 4 recipe](FROM_SOURCE.md) first generates and analyzes a new main scan, then measures this fixed six-point study and renders all panels. Its scientific design and interpretation are documented here and in [Figure 4](FIGURE4.md), within the model checkout. Go owns group detection, bridge qualification and lifecycle ledgers; `ehk.bridges` owns collection decoding and exact window statistics; `common.survival` owns weighted survival estimation. This study selects records, freezes their identities and windows, exports tables, and lays out figures. No paper-side Python implementation is imported.
 
 | Scale | Influence region | Equal numerical parameters | Rewiring region |
 |---|---|---|---|

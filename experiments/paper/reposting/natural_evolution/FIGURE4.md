@@ -1,5 +1,7 @@
 # Reproduce the existing complete Figure 4
 
+Starting with no observations, follow [FROM_SOURCE.md](FROM_SOURCE.md) for the complete simulate/primary-analysis/bridge-collection/analysis/render chain. The commands below instead preserve the existing archived source identities.
+
 `plot_cluster_and_repost_revised.py` renders the complete revised Figure 4 (a–f), plus a separate 2×3 bridge supplement with OpinionM9 above StructureM9. It reads completed paper statistics and the authenticated derived bridge tables. It starts no simulations, bridge acquisition or per-run bridge analysis. The original `plot_cluster_and_repost.py` remains a separate figure entry point.
 
 ### Complete revised Figure 4 on this machine
