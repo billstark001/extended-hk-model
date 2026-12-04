@@ -1,13 +1,8 @@
 # Pathway metrics: continuous tendencies and P/E observations
 
-Read-only full-scan threshold, historical-pilot and Figure 5 entry points and
-complete execution commands are documented in [AUDITS.md](AUDITS.md). Their
-paper-side copies have been removed; the paper retains compact evidence.
+Read-only full-scan threshold, historical-pilot and Figure 5 entry points and complete execution commands are documented in [AUDITS.md](AUDITS.md). Their paper-side copies have been removed; the paper retains compact evidence.
 
-This experiment compares the recorded continuous `I_w` pathway tendency with
-independent P/E observations on the same saved trajectories. PbS/SbP are
-tendency labels; `I_w = 0.6` is a working split. P/E first-observed threshold
-order is a separate diagnostic, not classification ground truth.
+This experiment compares the recorded continuous `I_w` pathway tendency with independent P/E observations on the same saved trajectories. PbS/SbP are tendency labels; `I_w = 0.6` is a working split. P/E first-observed threshold order is a separate diagnostic, not classification ground truth.
 
 | Module | Responsibility |
 | --- | --- |
@@ -15,47 +10,21 @@ order is a separate diagnostic, not classification ground truth.
 | `study.py` | Freeze the design, authenticate relocation, inspect actual receipts, and explicitly resume all or a selected batch. |
 | `report.py` | Read a consistent SQLite snapshot, commit aggregate tables to a separate SQLite database, then export CSV, vector PDF, PNG and a caption. |
 
-No command reruns the original simulations or recalculates primary `I_w`.
-Preparation, migration, status, plans and reporting never start measurement.
+No command reruns the original simulations or recalculates primary `I_w`. Preparation, migration, status, plans and reporting never start measurement.
 
-Primary-statistics readers accept repeated `--database PATH` arguments, or
-`EHK_STATS_DATABASES` as a JSON array of paths when no explicit input is given.
-Each input stays read-only; references and audit provenance retain its actual
-path. Selection, analysis identities and the audits' frozen scientific scopes
-still apply. Repeating a run across inputs is an error.
+Primary-statistics readers accept repeated `--database PATH` arguments, or `EHK_STATS_DATABASES` as a JSON array of paths when no explicit input is given. Each input stays read-only; references and audit provenance retain its actual path. Selection, analysis identities and the audits' frozen scientific scopes still apply. Repeating a run across inputs is an error.
 
-New comparison studies use schema 2 and freeze `primary_databases` as an array,
-including a single input. Schema-1 study manifests are explicitly rejected.
-The collector's source hash has changed with multi-database support: historical
-measurement receipts remain untouched, but an old study cannot resume under
-this collector. Use a new study directory and protocol. Existing derived-report
-`export --database` and the pilot/comparison output databases remain single files.
+New comparison studies use schema 2 and freeze `primary_databases` as an array, including a single input. Schema-1 study manifests are explicitly rejected. The collector's source hash has changed with multi-database support: historical measurement receipts remain untouched, but an old study cannot resume under this collector. Use a new study directory and protocol. Existing derived-report `export --database` and the pilot/comparison output databases remain single files.
 
 ## Existing design and saved results
 
-The fixed design contains 512 runs: `8 alpha × 8 q × 4 p × 2 algorithms`,
-`k_h=0`, historical repeat ID 2. A parameter-cell checkerboard assigns data2 or
-data3, with both algorithms in a cell using the same source. The source batches
-contribute 256 runs each. Equal repeat IDs do not establish shared seeds or
-paired initialization.
+The fixed design contains 512 runs: `8 alpha × 8 q × 4 p × 2 algorithms`, `k_h=0`, historical repeat ID 2. A parameter-cell checkerboard assigns data2 or data3, with both algorithms in a cell using the same source. The source batches contribute 256 runs each. Equal repeat IDs do not establish shared seeds or paired initialization.
 
-The historical design subsequently reached **512 complete, zero missing or
-failed**, with 154,115 P/E observations and 4,945 saved-graph replay checks.
-Its completed report is
-`E:/ResearchData/ehk/original/20261128/pathway_metrics/report-complete/analysis.sqlite`,
-report ID `060e392dd4928e94f3e43128b31a56f122ccdd7b9bf4059a195af6b29d219cef`.
-The earlier 100/120-run reports remain dated partial snapshots; the 120-run
-snapshot contained 81,416 observations. The historical 32-run pilot remains
-separate. None of these historical runs gains corrected-rule or paired-seed
-provenance from the later source migration.
+The historical design subsequently reached **512 complete, zero missing or failed**, with 154,115 P/E observations and 4,945 saved-graph replay checks. Its completed report is `E:/ResearchData/ehk/original/20261128/pathway_metrics/report-complete/analysis.sqlite`, report ID `060e392dd4928e94f3e43128b31a56f122ccdd7b9bf4059a195af6b29d219cef`. The earlier 100/120-run reports remain dated partial snapshots; the 120-run snapshot contained 81,416 observations. The historical 32-run pilot remains separate. None of these historical runs gains corrected-rule or paired-seed provenance from the later source migration.
 
 ## Verification on 2026-12-01
 
-`smoke` selects three nonrectangular parameter cells, p=.1 and both M9 policies
-at history 0 from the completed new main-scan smoke. It authenticates six saved
-raw records, measures native P/E, verifies every saved graph, and produces a
-complete selected-cohort SQLite report and PDF/PNG. Its selection explicitly
-records `design.cells`; it is not interpreted as an alpha-by-q Cartesian scan.
+`smoke` selects three nonrectangular parameter cells, p=.1 and both M9 policies at history 0 from the completed new main-scan smoke. It authenticates six saved raw records, measures native P/E, verifies every saved graph, and produces a complete selected-cohort SQLite report and PDF/PNG. Its selection explicitly records `design.cells`; it is not interpreted as an alpha-by-q Cartesian scan.
 
 ```powershell
 python -m experiments.paper.validation.pathway_metrics.smoke `
@@ -65,19 +34,9 @@ python -m experiments.paper.validation.pathway_metrics.smoke `
   --observations E:/ResearchData/ehk/validation/20261201/pathway-metrics/native-comparison/observations.sqlite
 ```
 
-The run completed 6/6 comparisons and 470 observations. The explicit
-`--observations` reuses the authenticated measurements from the initial attempt;
-omit it for a fresh standalone measurement. The first attempt's frozen
-selection lacked the report's required analysis ID and is retained for audit.
+The run completed 6/6 comparisons and 470 observations. The explicit `--observations` reuses the authenticated measurements from the initial attempt; omit it for a fresh standalone measurement. The first attempt's frozen selection lacked the report's required analysis ID and is retained for audit.
 
-The read-only threshold audit, recovered 32-run pilot, legacy-statistics audit,
-Figure 5 cutoff audit and complete-512 reexport also ran under
-`E:/ResearchData/ehk/validation/20261201/pathway-metrics/`. Sixteen scientific CSVs
-matched the frozen exhibits numerically (15 byte-identical). One actual F-drive
-trajectory was remeasured independently: all ten checked scalar/trajectory
-fields matched the adopted primary result. Audit receipts retain historical
-producer hashes while strictly checking the scalar integration sources that
-are actually executed. No source arrays or historical receipts are rewritten.
+The read-only threshold audit, recovered 32-run pilot, legacy-statistics audit, Figure 5 cutoff audit and complete-512 reexport also ran under `E:/ResearchData/ehk/validation/20261201/pathway-metrics/`. Sixteen scientific CSVs matched the frozen exhibits numerically (15 byte-identical). One actual F-drive trajectory was remeasured independently: all ten checked scalar/trajectory fields matched the adopted primary result. Audit receipts retain historical producer hashes while strictly checking the scalar integration sources that are actually executed. No source arrays or historical receipts are rewritten.
 
 Data remain outside Git:
 
@@ -88,25 +47,13 @@ Data remain outside Git:
 
 ## Historical schema-1 directory relocation
 
-The collector was originally moved byte-for-byte from `pathway_index/cutoff_validation.py`
-to `pathway_metrics/collection.py`. Its SHA256 at that relocation was
-`cb3d139edb25e08b8497ce7ff699f16f3d9f9def7a2d6de4e02dbbf473f3bd2c`.
-The source-map path changes the implementation protocol identity. The explicit
-`migrate` command proves this is the only protocol difference and records that
-certificate. Completed tasks retain their original `f98de1...` execution
-identities and exact result keys; unfinished tasks bind to the relocated
-collector. They are completed and unfinished portions of the same scientific
-design. Existing observation documents are neither copied nor rewritten.
+The collector was originally moved byte-for-byte from `pathway_index/cutoff_validation.py` to `pathway_metrics/collection.py`. Its SHA256 at that relocation was `cb3d139edb25e08b8497ce7ff699f16f3d9f9def7a2d6de4e02dbbf473f3bd2c`. The source-map path changes the implementation protocol identity. The explicit `migrate` command proves this is the only protocol difference and records that certificate. Completed tasks retain their original `f98de1...` execution identities and exact result keys; unfinished tasks bind to the relocated collector. They are completed and unfinished portions of the same scientific design. Existing observation documents are neither copied nor rewritten.
 
-The old Python entry points have been removed. There are no automatic fallback
-readers or compatibility aliases. A local `.gitattributes` keeps experiment
-Python sources in LF form so Git checkout does not change their byte hashes.
+The old Python entry points have been removed. There are no automatic fallback readers or compatibility aliases. A local `.gitattributes` keeps experiment Python sources in LF form so Git checkout does not change their byte hashes.
 
 ## Archived commands for the original collector
 
-These commands document the original schema-1 collector and its stopped study.
-They require that recorded implementation; the current schema-2 collector
-rejects those manifests and does not treat its changed source as a relocation.
+These commands document the original schema-1 collector and its stopped study. They require that recorded implementation; the current schema-2 collector rejects those manifests and does not treat its changed source as a relocation.
 
 ```powershell
 Set-Location D:/Research/extended-hk-model
@@ -132,8 +79,7 @@ $PathwayOldStudy = 'E:/ResearchData/ehk/original/20261128/iw-pe-comparison/study
   --study $PathwayStudy --output "$PathwayRoot/report-preliminary" --preliminary
 ```
 
-The plan should show `complete=120`, `missing=392`, `would_measure=392`.
-Only the following explicit command starts the remaining measurement:
+The plan should show `complete=120`, `missing=392`, `would_measure=392`. Only the following explicit command starts the remaining measurement:
 
 ```powershell
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.study collect `
@@ -144,17 +90,11 @@ Only the following explicit command starts the remaining measurement:
   --study $PathwayStudy --output "$PathwayRoot/report-complete"
 ```
 
-After any interruption, inspect status and repeat the same resume command.
-Authenticated completions are skipped. `--limit N` bounds newly measured tasks.
-A study session lock prevents concurrent workflow executions, and only the
-parent process writes scientific receipts.
+After any interruption, inspect status and repeat the same resume command. Authenticated completions are skipped. `--limit N` bounds newly measured tasks. A study session lock prevents concurrent workflow executions, and only the parent process writes scientific receipts.
 
 ### Execute a named subset
 
-A schema-1 selection JSON contains unique `tasks: [{"origin": "...", "name":
-"..."}, ...]`. Every identity must belong to the frozen design. Planning does
-not create execution files. Actual collection freezes the batch and hashes
-under `study/runtime/batches/`; the 512-task manifest stays fixed.
+A schema-1 selection JSON contains unique `tasks: [{"origin": "...", "name": "..."}, ...]`. Every identity must belong to the frozen design. Planning does not create execution files. Actual collection freezes the batch and hashes under `study/runtime/batches/`; the 512-task manifest stays fixed.
 
 ```powershell
 $PathwayBatch = "$PathwayOldStudy/supplemental20.json"
@@ -167,9 +107,7 @@ $PathwayBatch = "$PathwayOldStudy/supplemental20.json"
 
 ## A new independent study
 
-Use the current `prepare` command for a new design and schema-2 manifest.
-Repeat `--database` to bind additional primary statistics files. The selected
-`--analysis-id` remains explicit; adding an input does not expand the study tasks.
+Use the current `prepare` command for a new design and schema-2 manifest. Repeat `--database` to bind additional primary statistics files. The selected `--analysis-id` remains explicit; adding an input does not expand the study tasks.
 
 ```powershell
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.study prepare `
@@ -181,17 +119,9 @@ Repeat `--database` to bind additional primary statistics files. The selected
   --probe D:/Research/extended-hk-model/outputs/runtime/smp-probe-typed-20261127.exe
 ```
 
-Study/selection JSON files are small frozen design inputs. Observations and
-analysis tables use the existing SQLite `DocumentStore`; CSVs are explicit
-exports, never normal-reader inputs or per-run caches. A committed receipt
-includes the exact primary reference, source identity, complete P/E observation
-grid, actual execution protocol and graph-replay verification. `status` counts
-these records, not stale aggregate run-status documents. Changed scientific
-inputs require a new authenticated study/protocol.
+Study/selection JSON files are small frozen design inputs. Observations and analysis tables use the existing SQLite `DocumentStore`; CSVs are explicit exports, never normal-reader inputs or per-run caches. A committed receipt includes the exact primary reference, source identity, complete P/E observation grid, actual execution protocol and graph-replay verification. `status` counts these records, not stale aggregate run-status documents. Changed scientific inputs require a new authenticated study/protocol.
 
-An existing derived analysis can be rendered without the source observations,
-raw histories or study directory. For example, re-export the retained 120-run
-analysis using the current figure style:
+An existing derived analysis can be rendered without the source observations, raw histories or study directory. For example, re-export the retained 120-run analysis using the current figure style:
 
 ```powershell
 & $PathwayPython -m experiments.paper.validation.pathway_metrics.report export `
@@ -200,26 +130,20 @@ analysis using the current figure style:
   --output "$PathwayRoot/figures-120"
 ```
 
-The export keeps the original analysis receipt and independently records the
-renderer source, shared plotting source and physical rendering parameters.
+The export keeps the original analysis receipt and independently records the renderer source, shared plotting source and physical rendering parameters.
 
 ## Measurement and rendering
 
 - `I_w` and its endpoint convention come from authenticated revision-6 primary
-  statistics. P/E are measured at completed steps `0,16,...,T`, including `T`.
+statistics. P/E are measured at completed steps `0,16,...,T`, including `T`.
 - Existing Python event-header graph replay matches primary-statistics input.
-  Every saved graph must match the replay. Historical body actor discrepancies
-  are recorded; original event databases are not modified.
+Every saved graph must match the replay. Historical body actor discrepancies are recorded; original event databases are not modified.
 - An event-database backup and performance index exist only in memory. At most
-  16 detached states are sent to one native JSONL probe per run. Process workers
-  avoid Python graph-replay/encoding contention.
+16 detached states are sent to one native JSONL probe per run. Process workers avoid Python graph-replay/encoding contention.
 - Reports commit aggregate tables and provenance to their own `analysis.sqlite`
-  before export. `comparison.pdf` is vector output; `comparison.png` uses 300 dpi.
-  `comparison_caption.txt` carries sample size, incomplete coverage and the
-  min/quartile/median/max definition outside the figure.
+before export. `comparison.pdf` is vector output; `comparison.png` uses 300 dpi. `comparison_caption.txt` carries sample size, incomplete coverage and the min/quartile/median/max definition outside the figure.
 - The two-panel figure is about 8 inches wide, using shared paper serif/CM
-  fonts, 12-point axis labels and 10-point ticks/annotations. It is intended for
-  approximately `0.9\textwidth` across the manuscript's two columns.
+fonts, 12-point axis labels and 10-point ticks/annotations. It is intended for approximately `0.9\textwidth` across the manuscript's two columns.
 
 Run the experiment's focused tests:
 
@@ -229,12 +153,7 @@ Run the experiment's focused tests:
 
 ## Original Figure 5 threshold comparison
 
-`figure5` reads the separate primary statistics database directly and redraws
-the original eight-panel grouped-bar figure for completed `data2+data3`,
-`k_h=0`, under formal analysis `e499b1ab…`. It compares the working splits
-`I_w=0.6` and `0.7`, using the existing normalized event timing and the clipped
-piecewise-linear `I_s` AUC. It does not use the 512-run P/E comparison dataset;
-`report analyze/export` above remains responsible for that separate study.
+`figure5` reads the separate primary statistics database directly and redraws the original eight-panel grouped-bar figure for completed `data2+data3`, `k_h=0`, under formal analysis `e499b1ab…`. It compares the working splits `I_w=0.6` and `0.7`, using the existing normalized event timing and the clipped piecewise-linear `I_s` AUC. It does not use the 512-run P/E comparison dataset; `report analyze/export` above remains responsible for that separate study.
 
 From the model repository root, write explicit paper exhibits with:
 
@@ -244,11 +163,4 @@ From the model repository root, write explicit paper exhibits with:
   --output D:/Research/extended-hk-model-paper/artifacts/ehk_figure5_threshold_20261128
 ```
 
-`--output` is required. Use a different explicit directory for validation or
-another rendering; there is no default output inside the source package.
-The frozen cohort check expects 12,285 runs. Output includes both vector PDF
-and 300-dpi PNG figures, external captions, compact mean/SD and contrast CSVs,
-group counts/composition, threshold-direction changes, a Chinese `REPORT.md`
-and source/snapshot provenance. CSVs are generated exhibits rather than input
-caches; no per-run copy is exported. Neither simulation nor state metrics or
-`I_w` is recalculated. The earlier paper-side `analyze.py` copy is removed.
+`--output` is required. Use a different explicit directory for validation or another rendering; there is no default output inside the source package. The frozen cohort check expects 12,285 runs. Output includes both vector PDF and 300-dpi PNG figures, external captions, compact mean/SD and contrast CSVs, group counts/composition, threshold-direction changes, a Chinese `REPORT.md` and source/snapshot provenance. CSVs are generated exhibits rather than input caches; no per-run copy is exported. Neither simulation nor state metrics or `I_w` is recalculated. The earlier paper-side `analyze.py` copy is removed.

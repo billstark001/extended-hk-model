@@ -1,4 +1,5 @@
 """Task-specific coverage and paired concentration/noise effects."""
+
 from dataclasses import dataclass
 
 import pandas as pd
@@ -13,18 +14,32 @@ def _opinion(zeta, noise):
 
 
 FACTORIAL_CONTRASTS = {
-    **{f"OpinionRandom_zeta_{zeta}_minus_1_noise_{noise:g}":
-       ((_opinion(zeta, noise), 1), (_opinion(1, noise), -1))
-       for zeta in (4, 16) for noise in cfg.NOISES},
-    **{f"OpinionRandom_noise_0.1_minus_0_zeta_{zeta}":
-       ((_opinion(zeta, .1), 1), (_opinion(zeta, 0), -1)) for zeta in cfg.ZETAS},
-    **{f"OpinionRandom_interaction_zeta_{zeta}_minus_1":
-       ((_opinion(zeta, .1), 1), (_opinion(1, .1), -1),
-        (_opinion(zeta, 0), -1), (_opinion(1, 0), 1)) for zeta in (4, 16)},
-    **{f"StructureRandom_zeta_{zeta}_minus_1":
-       ((f"StructureRandomZeta{zeta}", 1), ("StructureRandomZeta1", -1)) for zeta in (4, 16)},
-    **{f"OpinionRandom_noise_2_minus_0.1_zeta_{zeta}":
-       ((_opinion(zeta, 2), 1), (_opinion(zeta, .1), -1)) for zeta in cfg.ZETAS},
+    **{
+        f"OpinionRandom_zeta_{zeta}_minus_1_noise_{noise:g}": ((_opinion(zeta, noise), 1), (_opinion(1, noise), -1))
+        for zeta in (4, 16)
+        for noise in cfg.NOISES
+    },
+    **{
+        f"OpinionRandom_noise_0.1_minus_0_zeta_{zeta}": ((_opinion(zeta, 0.1), 1), (_opinion(zeta, 0), -1))
+        for zeta in cfg.ZETAS
+    },
+    **{
+        f"OpinionRandom_interaction_zeta_{zeta}_minus_1": (
+            (_opinion(zeta, 0.1), 1),
+            (_opinion(1, 0.1), -1),
+            (_opinion(zeta, 0), -1),
+            (_opinion(1, 0), 1),
+        )
+        for zeta in (4, 16)
+    },
+    **{
+        f"StructureRandom_zeta_{zeta}_minus_1": ((f"StructureRandomZeta{zeta}", 1), ("StructureRandomZeta1", -1))
+        for zeta in (4, 16)
+    },
+    **{
+        f"OpinionRandom_noise_2_minus_0.1_zeta_{zeta}": ((_opinion(zeta, 2), 1), (_opinion(zeta, 0.1), -1))
+        for zeta in cfg.ZETAS
+    },
 }
 
 
@@ -65,8 +80,11 @@ class FactorialSummary(MeanInterval):
 
 def completed_task_ids(plan, records):
     cfg.validate_plan(plan)
-    return {task.id for task in plan.tasks if task.id in records
-            and set(records[task.id].arms) == set(cfg.variant_arms(plan.protocol, task))}
+    return {
+        task.id
+        for task in plan.tasks
+        if task.id in records and set(records[task.id].arms) == set(cfg.variant_arms(plan.protocol, task))
+    }
 
 
 def _variant_columns(metadata, configuration):
@@ -96,15 +114,21 @@ def study_tables(plan, records, *, binding=None):
             raise ValueError(f"unplanned implementation arm: {task.id}")
     configurations = cfg.variant_arms(plan.protocol)
     runs, trajectories = shared.study_tables(
-        plan, records, binding=binding,
+        plan,
+        records,
+        binding=binding,
         arm_columns=lambda metadata, name: _variant_columns(metadata, configurations[name]),
         factor_columns=("recommender", "zeta", "score_noise", "query_noise"),
     )
     if not runs.empty:
-        stops = pd.DataFrame([dict(task_id=task.id, arm=name, stopped_at=arm.stopped_at,
-                                   stop_reason=arm.stop_reason)
-                              for task in plan.tasks if task.id in records
-                              for name, arm in records[task.id].arms.items()])
+        stops = pd.DataFrame(
+            [
+                dict(task_id=task.id, arm=name, stopped_at=arm.stopped_at, stop_reason=arm.stop_reason)
+                for task in plan.tasks
+                if task.id in records
+                for name, arm in records[task.id].arms.items()
+            ]
+        )
         runs = runs.merge(stops, on=["task_id", "arm"], validate="one_to_one")
     return runs, trajectories
 
@@ -120,9 +144,11 @@ def completed_cell_task_ids(plan, records):
 def contrast_table(runs):
     arms = tuple(runs["arm"].unique())
     pairs = [(arm, "Random") for arm in arms if arm != "Random"]
-    pairs += [(arm, "OpinionM9" if arm.startswith("Opinion") else "StructureM9")
-              for arm in arms if arm.startswith(("Opinion", "Structure"))
-              and arm not in ("OpinionM9", "StructureM9")]
+    pairs += [
+        (arm, "OpinionM9" if arm.startswith("Opinion") else "StructureM9")
+        for arm in arms
+        if arm.startswith(("Opinion", "Structure")) and arm not in ("OpinionM9", "StructureM9")
+    ]
     pairs += [("Opinion", "Structure"), ("OpinionM9", "StructureM9")]
     pairs += [(f"OpinionRandomZeta{zeta}Noise0", f"StructureRandomZeta{zeta}") for zeta in cfg.ZETAS]
     pairs += [(name + "Noise0", name) for family in cfg.VARIANTS.values() for name in family]
@@ -141,9 +167,16 @@ def variant_arm_coverage(plan, records, *, binding=None):
             if key not in groups:
                 factors = _variant_columns(task.metadata, configuration)
                 groups[key] = VariantCoverageRow(
-                    setting=task.setting, sensitivity=task.sensitivity, repost=repost, arm=name,
-                    recommender=factors.recommender, zeta=factors.zeta, score_noise=factors.score_noise,
-                    query_noise=factors.query_noise, binary_sha256=binary_sha256)
+                    setting=task.setting,
+                    sensitivity=task.sensitivity,
+                    repost=repost,
+                    arm=name,
+                    recommender=factors.recommender,
+                    zeta=factors.zeta,
+                    score_noise=factors.score_noise,
+                    query_noise=factors.query_noise,
+                    binary_sha256=binary_sha256,
+                )
             group = groups[key]
             if binary_sha256 is not None:
                 if group.binary_sha256 not in (None, binary_sha256):
@@ -172,9 +205,20 @@ def factor_effects(plan, runs):
                     observations = paired[keys].astype(float).dropna()
                     values = sum(observations[arm] * coefficient for arm, coefficient in terms)
                     estimate = student_t_mean_interval(values)
-                    summaries.append(FactorialSummary(
-                        sensitivity=identifying.sensitivity, epsilon=identifying.epsilon,
-                        history=identifying.history, setting=identifying.setting, repost=identifying.repost,
-                        stage=stage, contrast=name, metric=metric, n=estimate.n,
-                        mean=estimate.mean, lo=estimate.lo, hi=estimate.hi))
+                    summaries.append(
+                        FactorialSummary(
+                            sensitivity=identifying.sensitivity,
+                            epsilon=identifying.epsilon,
+                            history=identifying.history,
+                            setting=identifying.setting,
+                            repost=identifying.repost,
+                            stage=stage,
+                            contrast=name,
+                            metric=metric,
+                            n=estimate.n,
+                            mean=estimate.mean,
+                            lo=estimate.lo,
+                            hi=estimate.hi,
+                        )
+                    )
     return rows_frame(summaries, FactorialSummary)

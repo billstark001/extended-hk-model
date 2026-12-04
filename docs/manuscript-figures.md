@@ -1,41 +1,20 @@
 # Manuscript figures without the manuscript checkout
 
-All EHK and theory figure implementations live in this repository. Rendering
-requires the selected scientific inputs and an output directory; it never
-requires the paper repository. Lifted is a draft and is excluded from this
-2026-12-02 migration. Technical notes reuse theory Figure 4.
+All EHK and theory figure implementations live in this repository. Rendering requires the selected scientific inputs and an output directory; it never requires the paper repository. Lifted is a draft and is excluded from this 2026-12-02 migration. Technical notes reuse theory Figure 4.
 
-[`manuscript-figures.json`](manuscript-figures.json) freezes the compiled figure
-inventory at manuscript revision `5204319`. Its manuscript-relative asset names
-identify outputs, not input locations: 17 EHK assets and 12 theory assets.
-The technical-note asset is already among the theory figures.
+[`manuscript-figures.json`](manuscript-figures.json) freezes the compiled figure inventory at manuscript revision `5204319`. Its manuscript-relative asset names identify outputs, not input locations: 17 EHK assets and 12 theory assets. The technical-note asset is already among the theory figures.
 
 ## Data and execution boundaries
 
-Observed plot data, native collections, certificates and frozen results belong
-under `E:/ResearchData`, or another explicitly supplied external data directory.
-Do not add them to this repository. Code, fixed scientific designs, layout
-configuration and source/hash inventories belong here. Synthetic regression
-fixtures are generated in temporary directories.
+Observed plot data, native collections, certificates and frozen results belong under `E:/ResearchData`, or another explicitly supplied external data directory. Do not add them to this repository. Code, fixed scientific designs, layout configuration and source/hash inventories belong here. Synthetic regression fixtures are generated in temporary directories.
 
-Rendering old observations preserves their generating protocol. Moving code or
-data does not repair an old runtime or authorize resuming a collection under a
-new scientific identity. Keep the original protocols and authenticated inputs
-with the external data. Existing final PDFs are not used in place of renderers.
+Rendering old observations preserves their generating protocol. Moving code or data does not repair an old runtime or authorize resuming a collection under a new scientific identity. Keep the original protocols and authenticated inputs with the external data. Existing final PDFs are not used in place of renderers.
 
 ## EHK
 
-The [EHK coverage guide](paper-ehk-figure-coverage.md) maps every compiled EHK
-asset, plus the simulator-comparison draft, to its model entry point and input
-contract. It includes the historical 496-task recommendation layout as well as
-the current experiments; the new recommendation protocol does not replace the
-historical reader.
+The [EHK coverage guide](paper-ehk-figure-coverage.md) maps every compiled EHK asset, plus the simulator-comparison draft, to its model entry point and input contract. It includes the historical 496-task recommendation layout as well as the current experiments; the new recommendation protocol does not replace the historical reader.
 
-The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evolution/fixed_subset/README.md)
-additionally preserves earlier cohort certificates, common-window p contrasts,
-whole-epoch episode checks, distributions and time curves. These are separate
-from the six-point Figure 4 protocol. Validated interactive measurements import
-`ehk.micro.measurement` and reuse the canonical probe runtime.
+The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evolution/fixed_subset/README.md) additionally preserves earlier cohort certificates, common-window p contrasts, whole-epoch episode checks, distributions and time curves. These are separate from the six-point Figure 4 protocol. Validated interactive measurements import `ehk.micro.measurement` and reuse the canonical probe runtime.
 
 ## Theory and technical notes
 
@@ -51,21 +30,9 @@ from the six-point Figure 4 protocol. Validated interactive measurements import
 | `theory_k_j_illustration_20261109.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
 | `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
 
-The frozen manuscript main bundle identifies dataset
-`20261012_040418_paper_8arWRU`, plan fingerprint
-`7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`.
-The renderer authenticates `plan.json`, `data_manifest.json`,
-`analysis_manifest.json`, `report.json` and the tables. The separate snapshot
-bundle also retains its `network_manifest.json`. Input identities are checked
-by the readers; a matching directory name alone does not authenticate a bundle.
-The selected supplementary layouts are bound to this historical plan, not the
-revised 1794-task plan.
+The frozen manuscript main bundle identifies dataset `20261012_040418_paper_8arWRU`, plan fingerprint `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. The renderer authenticates `plan.json`, `data_manifest.json`, `analysis_manifest.json`, `report.json` and the tables. The separate snapshot bundle also retains its `network_manifest.json`. Input identities are checked by the readers; a matching directory name alone does not authenticate a bundle. The selected supplementary layouts are bound to this historical plan, not the revised 1794-task plan.
 
-Portable CSV exports use UTF-8 and POSIX relative names on every platform.
-The readers also accept authenticated schema-1 Windows separator/staging-path
-references by resolving only declared local payloads and verifying their hashes;
-they do not rewrite the original manifest or reopen its historical source paths.
-Reports and figure captions are written as UTF-8.
+Portable CSV exports use UTF-8 and POSIX relative names on every platform. The readers also accept authenticated schema-1 Windows separator/staging-path references by resolving only declared local payloads and verifying their hashes; they do not rewrite the original manifest or reopen its historical source paths. Reports and figure captions are written as UTF-8.
 
 ```powershell
 $Python = './.venv/Scripts/python.exe'
@@ -77,12 +44,7 @@ $FigureOutput = 'E:/ResearchData/theory/redrawn-figures'
 & $Python -B -m experiments.paper_theory illustrate --output-dir $FigureOutput
 ```
 
-These are caller-selected example locations, not evidence that the historical
-theory batch is mounted there. The original full theory bundle was not available
-on this machine during this migration. The named-topic regression tests exercise
-portable analyze/plot with synthetic records and disconnect their source volume.
-The analytical illustrations were rendered and visually checked here. No new
-scientific simulation was launched.
+These are caller-selected example locations, not evidence that the historical theory batch is mounted there. The original full theory bundle was not available on this machine during this migration. The named-topic regression tests exercise portable analyze/plot with synthetic records and disconnect their source volume. The analytical illustrations were rendered and visually checked here. No new scientific simulation was launched.
 
 If the tables must be recreated, use authenticated frozen raw observations:
 
@@ -92,33 +54,19 @@ If the tables must be recreated, use authenticated frozen raw observations:
   --output-dir $TheoryBundle
 ```
 
-This regenerates analysis from the saved plan. Starting a new current `main`
-campaign does not reproduce the older manuscript batch. See the
-[theory study guide](../experiments/paper_theory/README.md) for the complete
-bundle contract, export, generation and frozen-data support.
+This regenerates analysis from the saved plan. Starting a new current `main` campaign does not reproduce the older manuscript batch. See the [theory study guide](../experiments/paper_theory/README.md) for the complete bundle contract, export, generation and frozen-data support.
 
 ## Independence checks
 
-The guard launcher rejects `paper_api` imports and every file open, directory
-listing or scan of a directory named `extended-hk-model-paper`, before importing
-the target renderer:
+The guard launcher rejects `paper_api` imports and every file open, directory listing or scan of a directory named `extended-hk-model-paper`, before importing the target renderer:
 
 ```powershell
 & $Python -B tests/experiments/figure_coverage/run_without_manuscript.py `
   experiments.paper_theory illustrate --output-dir $FigureOutput
 ```
 
-The same launcher is used for actual EHK redraws from external data. New tests
-cover the migrated measurements, fixed-subset certificates and analyses,
-historical recommendation input schemas, portable output manifests and analytical
-illustrations. The paper checkout and its stashes are not modified by rendering.
+The same launcher is used for actual EHK redraws from external data. New tests cover the migrated measurements, fixed-subset certificates and analyses, historical recommendation input schemas, portable output manifests and analytical illustrations. The paper checkout and its stashes are not modified by rendering.
 
 ## Archived pilot
 
-The old revision-5 stash `8de79b44b9329b5c4f967e15087ccf83d72e1345`
-is archived at
-`E:/ResearchData/archives/extended-hk-model-paper/20261202/stash-8de79b4.bundle`.
-Its neighbouring `manifest.json` records the bundle SHA-256 and all 40 original
-untracked files. The complete bundle was fetched into an empty bare repository
-and its object connectivity checked. No new commit was created, and the original
-stash was retained.
+The old revision-5 stash `8de79b44b9329b5c4f967e15087ccf83d72e1345` is archived at `E:/ResearchData/archives/extended-hk-model-paper/20261202/stash-8de79b4.bundle`. Its neighbouring `manifest.json` records the bundle SHA-256 and all 40 original untracked files. The complete bundle was fetched into an empty bare repository and its object connectivity checked. No new commit was created, and the original stash was retained.

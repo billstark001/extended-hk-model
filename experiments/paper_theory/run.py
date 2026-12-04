@@ -150,7 +150,9 @@ def run(args, work, publish):
             recover_task_lock(directory)
         from common.runtime.storage import RunStorage
 
-        store = RunStorage(work, args.control_dir, max_record_bytes=args.spool_mib * (1 << 20) // (2 * args.concurrency))
+        store = RunStorage(
+            work, args.control_dir, max_record_bytes=args.spool_mib * (1 << 20) // (2 * args.concurrency)
+        )
         options.store = store
         store.recover()
         phases = tuple(

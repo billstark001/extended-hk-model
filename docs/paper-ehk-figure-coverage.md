@@ -1,22 +1,10 @@
 # EHK figure reproduction without the manuscript repository
 
-All EHK manuscript and supplementary figure sources belong to this model
-repository. The [asset inventory](manuscript-figures.md) enumerates the 17 files
-included by the current EHK TeX tree. The simulator-comparison proposal is an
-additional eighteenth figure and is not yet included in that TeX tree.
+All EHK manuscript and supplementary figure sources belong to this model repository. The [asset inventory](manuscript-figures.md) enumerates the 17 files included by the current EHK TeX tree. The simulator-comparison proposal is an additional eighteenth figure and is not yet included in that TeX tree.
 
-Scientific observations, plotting caches, bundles, databases and rendered
-outputs stay outside Git under `E:/ResearchData`. The model keeps executable
-renderers, scientific designs and publication layout configurations. Data paths
-are explicit inputs; a sibling manuscript checkout is never a default input.
-Historical paths inside authenticated provenance are identities, not paths the
-renderers need to open.
+Scientific observations, plotting caches, bundles, databases and rendered outputs stay outside Git under `E:/ResearchData`. The model keeps executable renderers, scientific designs and publication layout configurations. Data paths are explicit inputs; a sibling manuscript checkout is never a default input. Historical paths inside authenticated provenance are identities, not paths the renderers need to open.
 
-The table uses module names relative to `experiments.paper`. Invoke each with
-`python -m experiments.paper.MODULE --help`. Statistics figures accept explicit
-`--database`, `--origin`, `--analysis-id` and `--output`; Figure 5 and raw bars
-also require a declared `--cutoff`. Multiple inputs/origins must be selected
-explicitly rather than inferred by joining available files.
+The table uses module names relative to `experiments.paper`. Invoke each with `python -m experiments.paper.MODULE --help`. Statistics figures accept explicit `--database`, `--origin`, `--analysis-id` and `--output`; Figure 5 and raw bars also require a declared `--cutoff`. Multiple inputs/origins must be selected explicitly rather than inferred by joining available files.
 
 | EHK asset | Renderer module | Required scientific input | Validation on 2026-12-02 |
 |---|---|---|---|
@@ -39,28 +27,13 @@ explicitly rather than inferred by joining available files.
 | `artifacts/ehk_staged_interventions_20261119/figures/staged_intervention_cases.pdf` | Same staged module | Same external staged input/layout | Guarded real-data render |
 | Proposed `f_simulator_version_comparison.pdf` | `validation.simulator_audit.figures.paper_comparison` | Explicit `--dataset` completed audit and `--case-review` certified endpoint opinions | Guarded real-data render: 768 March/current pairs, 96 cells, 8 seed blocks |
 
-Figure 2's original HTML sources remain editable in
-`mechanisms/pathway_formation/illustrations/`. Their network generator used
-unrecorded `Math.random()` values and CDN exports. The native renderer needs
-neither browser nor network and records its explicit deterministic seed. It
-regenerates the five illustrative states; it does not claim recovery of the
-historical unrecorded random graphs or supply simulation evidence.
+Figure 2's original HTML sources remain editable in `mechanisms/pathway_formation/illustrations/`. Their network generator used unrecorded `Math.random()` values and CDN exports. The native renderer needs neither browser nor network and records its explicit deterministic seed. It regenerates the five illustrative states; it does not claim recovery of the historical unrecorded random graphs or supply simulation evidence.
 
 ## Rebuild historical recommendation plotting inputs
 
-The [staged publication configuration](../experiments/paper/interventions/staged_switching/frozen_20261120/README.md)
-and [implementation-comparison configuration](../experiments/paper/sensitivity/recommender_variants/frozen_20261120/README.md)
-give complete preparation and composition commands. Their real plotting inputs
-are under `E:/ResearchData/ehk/reproduction/20261202/`, separate from model Git.
-Source SQLite bundles are under
-`E:/ResearchData/ehk/recommendation/20261127-old/bundles/`.
+The [staged publication configuration](../experiments/paper/interventions/staged_switching/frozen_20261120/README.md) and [implementation-comparison configuration](../experiments/paper/sensitivity/recommender_variants/frozen_20261120/README.md) give complete preparation and composition commands. Their real plotting inputs are under `E:/ResearchData/ehk/reproduction/20261202/`, separate from model Git. Source SQLite bundles are under `E:/ResearchData/ehk/recommendation/20261127-old/bundles/`.
 
-Staged preparation reproduced all saved panel specifications and coverage
-exactly. Variants preparation with `--design completed-20261120` reproduced
-the saved observations and all core factorial keys, sample counts and means
-exactly (maximum absolute mean difference zero). Old score noise `2` is not
-relabeled as the newer score-noise design. Current schema-2 preparation remains
-the default, and composition selects its scientific schema from the input.
+Staged preparation reproduced all saved panel specifications and coverage exactly. Variants preparation with `--design completed-20261120` reproduced the saved observations and all core factorial keys, sample counts and means exactly (maximum absolute mean difference zero). Old score noise `2` is not relabeled as the newer score-noise design. Current schema-2 preparation remains the default, and composition selects its scientific schema from the input.
 
 ## Runtime independence verification
 
@@ -73,25 +46,8 @@ Run any figure command through the guard from the model repository:
   --output E:/ResearchData/ehk/reproduction/20261202/staged-rendered
 ```
 
-Before importing the renderer, the launcher installs an audit hook rejecting
-`open`, `listdir` and `scandir` against any `extended-hk-model-paper` path,
-including Windows separators and case variants. An import finder rejects
-`paper_api` and its submodules. It accepts integer file descriptors normally.
-This validates runtime file access, beyond a source-text search. Tests use
-small synthesized observations in temporary directories; real scientific data
-are not committed as test fixtures.
+Before importing the renderer, the launcher installs an audit hook rejecting `open`, `listdir` and `scandir` against any `extended-hk-model-paper` path, including Windows separators and case variants. An import finder rejects `paper_api` and its submodules. It accepts integer file descriptors normally. This validates runtime file access, beyond a source-text search. Tests use small synthesized observations in temporary directories; real scientific data are not committed as test fixtures.
 
-Real validation products from this audit live under
-`E:/ResearchData/ehk/reproduction/20261202/validation/`; the full Figure 4 and
-analytical theory redraws are under the neighbouring `verification/` directory. The original datasets
-and publication figures are not modified. Complete-file numerical regeneration
-is distinguished above from entries tested only on synthetic data or retained
-for unavailable external datasets.
+Real validation products from this audit live under `E:/ResearchData/ehk/reproduction/20261202/validation/`; the full Figure 4 and analytical theory redraws are under the neighbouring `verification/` directory. The original datasets and publication figures are not modified. Complete-file numerical regeneration is distinguished above from entries tested only on synthetic data or retained for unavailable external datasets.
 
-The changed historical/current recommendation renderers passed their 20
-existing targeted tests. Eight additional tests exercise the runtime access
-guard, separate-output manifests, compressed synthesized plot inputs,
-historical paired contrasts, and the two supplementary CLIs. A further 51
-existing tests cover Figure 1 measurements/rendering, statistics selection,
-main-scan rendering, trajectory bounds and the pathway report. Real-data
-renders are supplementary verification, not committed scientific fixtures.
+The changed historical/current recommendation renderers passed their 20 existing targeted tests. Eight additional tests exercise the runtime access guard, separate-output manifests, compressed synthesized plot inputs, historical paired contrasts, and the two supplementary CLIs. A further 51 existing tests cover Figure 1 measurements/rendering, statistics selection, main-scan rendering, trajectory bounds and the pathway report. Real-data renders are supplementary verification, not committed scientific fixtures.

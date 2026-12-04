@@ -105,7 +105,9 @@ class TheoryStudy:
                     else PopulationAdapter(self.directory / "micro" / "raw", engine, store, force_pairs=a.force)
                 )
                 try:
-                    execute_tasks(selected, adapter, concurrency=a.concurrency, force=a.force, limit=a.limit, store=store)
+                    execute_tasks(
+                        selected, adapter, concurrency=a.concurrency, force=a.force, limit=a.limit, store=store
+                    )
                 except BatchTaskError as error:
                     failures.extend(error.failures)
         if failures:

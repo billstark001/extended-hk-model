@@ -14,8 +14,13 @@ from experiments.paper.sensitivity.recommender_variants import design as cfg
 
 
 def make_plan():
-    return Plan(schema=cfg.DESIGN_VERSION, study="paper_recommendation", profile=cfg.STUDY,
-                protocol=cfg.design_protocol(), tasks=tuple(cfg.generate_tasks()))
+    return Plan(
+        schema=cfg.DESIGN_VERSION,
+        study="paper_recommendation",
+        profile=cfg.STUDY,
+        protocol=cfg.design_protocol(),
+        tasks=tuple(cfg.generate_tasks()),
+    )
 
 
 def run_task(binary, directory, task, *, protocol=None, existing=None, on_progress=None, arm_binary_sha256=None):
@@ -25,15 +30,24 @@ def run_task(binary, directory, task, *, protocol=None, existing=None, on_progre
         name: None if spec.recommender == cfg.REFERENCE else PolicyChange(recommender=spec.recommender, at=0)
         for name, spec in configurations.items()
     }
-    return FullResult(arms=runtime.paired(
-        binary, directory, task, "full", 0, protocol.reference_horizon, arms,
-        parameters={name: spec.parameters for name, spec in configurations.items()},
-        existing=existing.arms if existing is not None else None,
-        on_progress=(lambda result: on_progress(FullResult(arms=result))) if on_progress else None,
-        binary_sha256=sha(binary), arm_binary_sha256=arm_binary_sha256,
-        observation_steps=cfg.observation_steps,
-        fixed_horizon=protocol.fixed_horizon,
-    ))
+    return FullResult(
+        arms=runtime.paired(
+            binary,
+            directory,
+            task,
+            "full",
+            0,
+            protocol.reference_horizon,
+            arms,
+            parameters={name: spec.parameters for name, spec in configurations.items()},
+            existing=existing.arms if existing is not None else None,
+            on_progress=(lambda result: on_progress(FullResult(arms=result))) if on_progress else None,
+            binary_sha256=sha(binary),
+            arm_binary_sha256=arm_binary_sha256,
+            observation_steps=cfg.observation_steps,
+            fixed_horizon=protocol.fixed_horizon,
+        )
+    )
 
 
 def _binding(plan, path, binary_sha):
@@ -42,7 +56,8 @@ def _binding(plan, path, binary_sha):
     if saved is not None:
         hashes = saved.arm_binary_sha256
         if (
-            hashes is None or set(hashes) != names
+            hashes is None
+            or set(hashes) != names
             or any(not isinstance(value, str) or not value for value in hashes.values())
         ):
             raise ValueError(
@@ -56,8 +71,10 @@ def _binding(plan, path, binary_sha):
 
 def _cache_valid(task, result, plan, binding):
     expected = binding.arm_binary_sha256
-    return expected is not None and set(result.arms) == set(cfg.variant_arms(plan.protocol, task)) and all(
-        arm.binary_sha256 in (None, expected[name]) for name, arm in result.arms.items()
+    return (
+        expected is not None
+        and set(result.arms) == set(cfg.variant_arms(plan.protocol, task))
+        and all(arm.binary_sha256 in (None, expected[name]) for name, arm in result.arms.items())
     )
 
 
@@ -65,12 +82,23 @@ def run_study(directory, binary, concurrency):
     validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
     return runtime.run_dataset(
-        directory, binary, concurrency, plan_factory=make_plan, binding_factory=_binding,
+        directory,
+        binary,
+        concurrency,
+        plan_factory=make_plan,
+        binding_factory=_binding,
         task_runner=lambda task, plan, binding, previous, progress: run_task(
-            binary, directory, task, protocol=plan.protocol, existing=previous,
-            on_progress=progress, arm_binary_sha256=binding.arm_binary_sha256,
+            binary,
+            directory,
+            task,
+            protocol=plan.protocol,
+            existing=previous,
+            on_progress=progress,
+            arm_binary_sha256=binding.arm_binary_sha256,
         ),
-        result_arms=lambda result: result.arms.values(), resume=True, task_cache_valid=_cache_valid,
+        result_arms=lambda result: result.arms.values(),
+        resume=True,
+        task_cache_valid=_cache_valid,
     )
 
 
