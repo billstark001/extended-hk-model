@@ -1,7 +1,7 @@
 """Resume one frozen run, retaining its exact scientific executables and plan."""
 
-import os
 import shutil
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -35,7 +35,7 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
             setattr(args, name, saved)
     else:
         args.profile = args.profile or "main"
-        args.backend = args.backend or ("accelerate" if os.uname().sysname == "Darwin" else "purego")
+        args.backend = args.backend or ("accelerate" if sys.platform == "darwin" else "purego")
     engine = Path(__file__).resolve().parents[1] / "runtime" / "engine"
     candidate: RunManifest = {
         "schema": 1,
@@ -65,7 +65,7 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
 
 
 def restore_binaries(work, stage, config):
-    """Copy verified Cache executables to APFS; never rebuild bound results."""
+    """Copy verified run executables to local staging; never rebuild bound results."""
     paths = [
         (work / "build" / "manifest.json", work / "build" / "paper-theory-engine"),
         (work / "bin" / "kinetic_manifest.json", work / "bin" / "smp-kinetic"),

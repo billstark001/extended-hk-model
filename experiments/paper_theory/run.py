@@ -40,7 +40,7 @@ def launch(args):
             f"evidence/{profile}/micro/design.json",
         }
         if any(
-            str(p.relative_to(work)) not in allowed
+            p.relative_to(work).as_posix() not in allowed
             for p in work.rglob("*")
             if p.is_file() and not p.name.startswith("._")
         ):
@@ -54,10 +54,10 @@ def launch(args):
     if args.control_dir is None and args.resume and owner.exists():
         args.control_dir = Path(json.loads(owner.read_text())["control"])
     args.control_dir = (
-        args.control_dir or args.model_root / "outputs" / "runtime" / fingerprint({"work": str(work)})[:20]
+        args.control_dir or Path(tempfile.gettempdir()) / "ehk-theory-control" / fingerprint({"work": str(work)})[:20]
     ).resolve()
     if args.control_dir.is_relative_to(work) or str(args.control_dir).startswith("/Volumes/"):
-        raise ValueError("control-dir must be on local APFS, outside the bulk run")
+        raise ValueError("control-dir must use local storage outside the bulk run")
     args.control_dir.mkdir(parents=True, exist_ok=True)
     with session_lock(args.control_dir), interruptible():
         return run(args, work, publish)
@@ -79,14 +79,18 @@ def run(args, work, publish):
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     from common.runtime.environment import runtime_environment
 
-    os.environ.update(runtime_environment(args.control_dir))
+    # On Windows, assigning an empty value can remove the native environment
+    # entry. Preserve unchanged inherited entries, including Git's injected
+    # empty config values, while applying the requested runtime changes.
+    for key, value in runtime_environment(args.control_dir).items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
     os.environ["GOMODCACHE"] = str(args.control_dir / "cache" / "go-modules")
-    # Accelerate supplies the native BLAS used by mesoscopic matrix operations.
     sys.pycache_prefix = os.environ["PYTHONPYCACHEPREFIX"]
-    # Link on APFS to avoid zero executable headers from macOS exFAT mmap.
-    # Binaries are copied/verified into Cache; scientific records and dependency
-    # and build caches remain in the Cache run directory.
-    stage = Path(tempfile.mkdtemp(prefix="ehk-main-link-", dir="/private/tmp")).resolve()
+    # Keep executable linking on local control storage, including when the bulk
+    # run is on an external filesystem. The generated temporary directory is
+    # authenticated by the same read policy as the rest of this attempt.
+    stage = Path(tempfile.mkdtemp(prefix="ehk-main-link-", dir=args.control_dir)).resolve()
     (stage / "tmp").mkdir()
     cache_tmp = os.environ["TMPDIR"]
     cache_go_tmp = os.environ.get("GOTMPDIR", cache_tmp)

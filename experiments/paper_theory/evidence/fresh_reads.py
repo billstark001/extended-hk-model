@@ -38,6 +38,11 @@ class FreshReadPolicy:
             return "missing_directory_probe"
         if within(path, self.work) or within(path, self.publish) or any(within(path, p) for p in self.generated):
             return "generated"
+        # Installed packages can live inside the model checkout's virtualenv.
+        # Classify their data and native extensions before applying source-only
+        # suffix and scientific-data exclusions to the enclosing repository.
+        if any(within(path, root) for root in self.runtimes):
+            return "runtime_dependency"
         for root in self.sources:
             if within(path, root):
                 relative = path.relative_to(root)
@@ -48,8 +53,6 @@ class FreshReadPolicy:
                 if path.suffix in SOURCE_SUFFIXES or path.name in ("go.mod", "go.sum"):
                     return "source"
                 return None
-        if any(within(path, root) for root in self.runtimes):
-            return "runtime_dependency"
         if path in (Path("/dev/null"), Path("/dev/urandom"), Path("/dev/random")):
             return "system_device"
         if path == Path("/etc/localtime").resolve():
@@ -57,6 +60,8 @@ class FreshReadPolicy:
         if path == Path("/System/Library/CoreServices/SystemVersion.plist"):
             return "system_version"
         fonts = (
+            Path("/System/Library/Fonts"),
+            Path("/Library/Fonts"),
             Path.home() / "Library/Fonts",
             Path.home() / ".fonts",
             Path.home() / ".local/share/fonts",
@@ -68,6 +73,8 @@ class FreshReadPolicy:
             Path("/opt/local/share/fonts"),
             Path("/usr/lib/openoffice/share/fonts"),
             Path("/System/Library/PrivateFrameworks/FontServices.framework/Resources"),
+            Path(os.environ.get("WINDIR", os.environ.get("SystemRoot", "C:/Windows"))) / "Fonts",
+            Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Microsoft/Windows/Fonts",
         )
         fonts = tuple(root.resolve() for root in fonts)
         asset_font = (
@@ -125,8 +132,6 @@ def dependency_roots():
         {
             Path(sys.prefix).resolve(),
             Path(sys.base_prefix).resolve(),
-            Path("/System/Library/Fonts"),
-            Path("/Library/Fonts"),
             Path("/System/Library/Frameworks"),
             Path("/usr/share/zoneinfo"),
         }

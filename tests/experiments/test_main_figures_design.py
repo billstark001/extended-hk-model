@@ -136,7 +136,12 @@ def test_read_policy_rejects_old_results_and_symlink_targets(tmp_path):
         root.mkdir()
     old_data = old / "existing.csv"
     old_data.write_text("a,b\n1,2\n")
-    (work / "pretend_new.csv").symlink_to(old_data)
+    try:
+        (work / "pretend_new.csv").symlink_to(old_data)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows account cannot create symbolic links")
+        raise
     policy = FreshReadPolicy(work, publish, [source], [])
     assert policy.classify(work / "new.npz") == "generated"
     assert policy.classify(source / "src" / "operator.py") == "source"
