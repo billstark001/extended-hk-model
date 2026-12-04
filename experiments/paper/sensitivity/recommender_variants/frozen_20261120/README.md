@@ -1,5 +1,7 @@
 # Completed implementation-comparison figure configuration
 
+For a scientist starting without observations, use the separate [source-only run/analyze/prepare/compose recipe](../HISTORICAL_DESIGN.md). The commands below reproduce existing archived observations; they are not required to generate the recovered nine-arm scientific design from scratch.
+
 Only publication layout and source identities live here. Observations remain outside Git at `E:/ResearchData/ehk/reproduction/20261202/recommender-variants-20261120`. `sources.json` records compressed and uncompressed input hashes.
 
 The old nine-arm, 496-task comparison uses four OpinionRandom configurations (`zeta=1,4`, score noise `0,2`) and an OpinionM9 plotting reference. It remains a separate scientific design from the current fourteen-arm long-run comparison. Schema-1 composition preserves its five contrasts and publication arrangement; schema 2 retains the current long-run renderer. Their schemas must agree with their respective layout files.

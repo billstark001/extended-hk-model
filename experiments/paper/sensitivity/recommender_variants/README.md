@@ -1,6 +1,6 @@
 # Long-trajectory recommendation implementation sensitivity
 
-This study compares current recommendation implementations, concentration and noise from authenticated common initial states. It owns its protocol, execution, tables and figures. It does not read older six/nine-arm results: schema 5 and a new dataset directory are required. No data migration or algorithm-name aliases are provided.
+This guide describes the current schema-5 recommendation implementation, concentration and noise study. It owns its protocol, execution, tables and figures and does not adopt older six/nine-arm observations. The separate explicit [`completed-20261120` source-generation design](HISTORICAL_DESIGN.md) restores the 496-group/nine-arm scientific configuration for the older manuscript layouts, with new schema-6 plans and actual producer bindings. Default current generation remains 7,056 paths; no observation or algorithm-name alias joins the designs.
 
 ## Scientific scope
 

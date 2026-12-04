@@ -1,19 +1,32 @@
 """Independent scheduler for full-trajectory recommendation implementations."""
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from common.io.json import sha
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from ehk.domain import Binding, FullResult, Plan, PolicyChange, parse_binding, to_wire
-
 from ehk.micro import paired as runtime
 from experiments.paper.sensitivity.recommender_variants import design as cfg
 
+DESIGNS = ("current", "completed-20261120")
 
-def make_plan():
+
+def make_plan(*, design="current"):
+    if design == "completed-20261120":
+        from . import historical_design
+
+        return Plan(
+            schema=historical_design.DESIGN_VERSION,
+            study="paper_recommendation",
+            profile=cfg.STUDY,
+            protocol=historical_design.protocol(),
+            tasks=tuple(historical_design.generate_tasks()),
+        )
+    if design != "current":
+        raise ValueError(f"unknown implementation-comparison design: {design}")
     return Plan(
         schema=cfg.DESIGN_VERSION,
         study="paper_recommendation",
@@ -78,15 +91,24 @@ def _cache_valid(task, result, plan, binding):
     )
 
 
-def run_study(directory, binary, concurrency):
+def run_study(directory, binary, concurrency, *, design="current"):
     validate_concurrency(concurrency)
     directory, binary = Path(directory).resolve(), Path(binary).resolve()
+
+    def binding(plan, path, binary_sha):
+        result = _binding(plan, path, binary_sha)
+        if plan.schema == 6:
+            from .historical_design import bind_producer
+
+            result = replace(result, binary_build_info=bind_producer(plan, path.parent, binary))
+        return result
+
     return runtime.run_dataset(
         directory,
         binary,
         concurrency,
-        plan_factory=make_plan,
-        binding_factory=_binding,
+        plan_factory=lambda: make_plan(design=design),
+        binding_factory=binding,
         task_runner=lambda task, plan, binding, previous, progress: run_task(
             binary,
             directory,
@@ -108,14 +130,25 @@ def main(argv=None):
     parser.add_argument("--smp-binary", type=Path)
     parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument(
+        "--design",
+        choices=DESIGNS,
+        default="current",
+        help="Current 7056-path design, or new generation of the recovered 496x9 fixed-horizon design.",
+    )
     args = parser.parse_args(argv)
     if args.plan_only:
-        print(json.dumps(to_wire(make_plan()), indent=2))
+        plan = make_plan() if args.design == "current" else make_plan(design=args.design)
+        print(json.dumps(to_wire(plan), indent=2))
         return
     if args.directory is None or args.smp_binary is None:
         parser.error("directory and --smp-binary are required unless --plan-only is selected")
-    return run_study(args.directory, args.smp_binary, args.concurrency)
+    if args.design == "current":
+        return run_study(args.directory, args.smp_binary, args.concurrency)
+    return run_study(args.directory, args.smp_binary, args.concurrency, design=args.design)
 
 
 if __name__ == "__main__":
-    main()
+    result = main()
+    if result is not None and getattr(result, "state", None) in ("partial", "failed", "interrupted"):
+        raise SystemExit(1)

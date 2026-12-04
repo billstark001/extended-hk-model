@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 
 import pandas as pd
+
 from common.statistics import student_t_mean_interval
-from ehk.domain import MeanInterval, rows_frame
 from ehk.analysis import arms as shared
+from ehk.domain import MeanInterval, rows_frame
 from experiments.paper.sensitivity.recommender_variants import design as cfg
 
 
@@ -190,10 +191,14 @@ def variant_arm_coverage(plan, records, *, binding=None):
 def factor_effects(plan, runs):
     """Estimate only prespecified contrasts using their own matched planned tasks."""
     cfg.validate_plan(plan)
+    if plan.schema == 6:
+        from .historical_design import FACTORIAL_CONTRASTS as contrasts
+    else:
+        contrasts = FACTORIAL_CONTRASTS
     summaries = []
     for identifying, block in shared.analysis_strata(runs):
         for stage, phases in block.groupby("stage"):
-            for name, terms in FACTORIAL_CONTRASTS.items():
+            for name, terms in contrasts.items():
                 keys = [arm for arm, _ in terms]
                 selected = phases[phases["arm"].isin(keys)]
                 if selected.empty:

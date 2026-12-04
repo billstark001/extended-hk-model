@@ -249,6 +249,10 @@ def prepare(bundle, output, *, design="current"):
     historical = design == "completed-20261120"
     if design not in ("current", "completed-20261120"):
         raise ValueError("unknown factorial design")
+    if plan.schema == 6:
+        cfg.validate_plan(plan)
+        if not historical:
+            raise ValueError("The recovered schema-6 design requires --design completed-20261120")
     matched = _completed_20261120_runs(runs) if historical else matched_factorial_runs(runs)
     if matched.empty:
         raise ValueError("no initial state has all fourteen main configurations")
@@ -301,7 +305,10 @@ def prepare(bundle, output, *, design="current"):
         labels=tuple(labels),
         strata=tuple(strata),
         cohort=(
-            "All four OpinionRandom configurations completed for the same task; original M9 reference uses those tasks."
+            "New generation of the recovered completed-20261120 scientific design under its bound executable; "
+            "all four OpinionRandom configurations and M9 are matched within task. These are not the original historical observations."
+            if historical and plan.schema == 6
+            else "All four OpinionRandom configurations completed for the same task; original M9 reference uses those tasks."
             if historical
             else "All fourteen main configurations completed for the same initial state; local diagnostic contrasts use only their planned representative tasks."
         ),
@@ -523,6 +530,7 @@ def compose(directory, *, output=None):
         output / "figure_manifest.json",
         {
             "schema": data.schema,
+            "cohort": data.cohort,
             "plot_data": str(data_path.resolve()),
             "layout": str((directory / "layout.json").resolve()),
             "plot_data_sha256": sha(data_path),

@@ -6,9 +6,9 @@ from itertools import product
 from ehk.domain import ArmConfiguration, RecommendationProtocol, RecommenderParams
 from experiments.paper.comparison_protocol import (
     EFFECTS,
-    observation_steps,
-    generate_comparison_tasks,
     comparison_protocol,
+    generate_comparison_tasks,
+    observation_steps,
 )
 
 __all__ = [
@@ -121,6 +121,10 @@ def design_protocol(study=STUDY):
 
 
 def validate_plan(plan):
+    if plan.schema == 6:
+        from .historical_design import validate_plan as validate_historical
+
+        return validate_historical(plan)
     if plan.study != "paper_recommendation" or plan.profile != STUDY or plan.schema != DESIGN_VERSION:
         raise ValueError("unexpected recommender_variants experiment plan profile or design version")
     protocol = plan.protocol

@@ -5,12 +5,15 @@ import json
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+
 import pandas as pd
-from common.io.json import atomic_json
-from ehk.domain import AnalysisReport, ArmTotals, parse_binding, parse_dataclass, read_plan, rows_frame, to_wire
+
+from common.io.json import atomic_json, sha
 from common.plotting import setup_paper_params
+from ehk.analysis.bundle import read_bundle_manifest
+from ehk.analysis.storage import read_table, table_fingerprint, write_table
+from ehk.domain import AnalysisReport, ArmTotals, parse_binding, parse_dataclass, read_plan, rows_frame, to_wire
 from ehk.plotting import effects as shared_plot
-from experiments.paper.sensitivity.recommender_variants.labels import label, labels_for_rows
 from experiments.paper.sensitivity.recommender_variants import design as cfg
 from experiments.paper.sensitivity.recommender_variants.analysis import (
     FACTORIAL_CONTRASTS,
@@ -23,6 +26,7 @@ from experiments.paper.sensitivity.recommender_variants.analysis import (
     study_tables,
     variant_arm_coverage,
 )
+from experiments.paper.sensitivity.recommender_variants.labels import label, labels_for_rows
 
 
 def _plot_scope(sample, contrasts, destination, *, title, setting="all", repost="all", factorial=None):
@@ -82,21 +86,21 @@ def _plot_scope(sample, contrasts, destination, *, title, setting="all", repost=
             label=labels_for_rows(sample),
         )
     if factorial is not None and (not factorial.empty):
+        order = (
+            list(FACTORIAL_CONTRASTS)
+            if set(factorial.contrast) <= set(FACTORIAL_CONTRASTS)
+            else list(dict.fromkeys(factorial.contrast))
+        )
         shared_plot.plot_effects(
             factorial.rename(columns={"contrast": "arm"}),
             destination,
-            FACTORIAL_CONTRASTS,
+            order,
             stem="factor_effects",
             setting=setting,
             repost=repost,
             title=title,
             label=label,
         )
-
-
-from ehk.analysis.bundle import read_bundle_manifest
-from ehk.analysis.storage import read_table, table_fingerprint, write_table
-from common.io.json import sha
 
 
 def _render(runs, contrasts, factorial, coverage, complete_contrasts, complete_factorial, complete_ids, output):
