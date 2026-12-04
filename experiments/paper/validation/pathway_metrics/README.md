@@ -16,6 +16,19 @@ Primary-statistics readers accept repeated `--database PATH` arguments, or `EHK_
 
 New comparison studies use schema 2 and freeze `primary_databases` as an array, including a single input. Schema-1 study manifests are explicitly rejected. The collector's source hash has changed with multi-database support: historical measurement receipts remain untouched, but an old study cannot resume under this collector. Use a new study directory and protocol. Existing derived-report `export --database` and the pilot/comparison output databases remain single files.
 
+## Generate a fresh complete 512-path cohort
+
+No archived `frozen-selection.json` is needed. Generate and measure a new `main_scan` using the [reproduction guide](../../../../docs/paper-reproduction.md). Its canonical source design has eight alpha values, eight q values, four p values and both history-0 algorithms. Select one declared repeat (default 0) per cell before inspecting outcomes:
+
+```powershell
+python -m experiments.paper.validation.pathway_metrics.selection --origin NEW_ORIGIN --analysis-id NEW_ANALYSIS_ID --output EXTERNAL/selection.json
+python -m experiments.paper.validation.pathway_metrics.study prepare --study EXTERNAL/study --database PRIMARY.sqlite --analysis-id NEW_ANALYSIS_ID --selection EXTERNAL/selection.json --comparison-database EXTERNAL/observations.sqlite --probe SMP_PROBE
+python -m experiments.paper.validation.pathway_metrics.study collect --study EXTERNAL/study --resume --concurrency 4
+python -m experiments.paper.validation.pathway_metrics.report analyze --study EXTERNAL/study --output EXTERNAL/report
+```
+
+`NEW_ORIGIN` and `NEW_ANALYSIS_ID` identify the actual newly measured primary statistics. The selection generator reads no statistics, raw data or paper artifact. It freezes all 512 source-defined task names; `--replicate` explicitly chooses another declared repeat, without a best-result selection. The resulting `comparison.pdf` is a fresh repetition of the threshold-audit design, with its actual data and collector identities. Existing frozen observations keep their own identity and remain readable through the historical routes below.
+
 ## Existing design and saved results
 
 The fixed design contains 512 runs: `8 alpha × 8 q × 4 p × 2 algorithms`, `k_h=0`, historical repeat ID 2. A parameter-cell checkerboard assigns data2 or data3, with both algorithms in a cell using the same source. The source batches contribute 256 runs each. Equal repeat IDs do not establish shared seeds or paired initialization.
