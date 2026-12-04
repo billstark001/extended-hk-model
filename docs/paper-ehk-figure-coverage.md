@@ -1,5 +1,7 @@
 # EHK figure reproduction without the manuscript repository
 
+The [fresh-generation map](fresh-reproduction.md) supplies a route from empty data directories for every asset below. The historical redraw validations in this inventory describe optional data reuse. In particular, the source-only nine-arm sensitivity profile, complete 512-path selection generator and explicit unreached staged-case panels close the former archived-data-only gaps.
+
 All EHK manuscript and supplementary figure sources belong to this model repository. The [asset inventory](manuscript-figures.md) enumerates the 17 files included by the current EHK TeX tree. The simulator-comparison proposal is an additional eighteenth figure and is not yet included in that TeX tree.
 
 Scientific observations, plotting caches, bundles, databases and rendered outputs stay outside Git under `E:/ResearchData`. The model keeps executable renderers, scientific designs and publication layout configurations. Data paths are explicit inputs; a sibling manuscript checkout is never a default input. Historical paths inside authenticated provenance are identities, not paths the renderers need to open.

@@ -82,3 +82,38 @@ basic_data_cache.pkl
 basic_data_cache_*.pkl
 *.tmp
 .vscode/settings.json
+
+# Reproducible research data and figures are external to this source repository.
+# Keep experiment parameters, authored layouts and source/protocol declarations
+# in code/configuration; write observations, exports and renders to --study/output.
+*.csv
+*.tsv
+*.npz
+*.npy
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
+*.parquet
+*.arrow
+*.h5
+*.hdf5
+*.jsonl
+*.jsonl.*
+*.msgpack
+*.msgpack.*
+*.lz4
+*.pdf
+*.png
+*.jpg
+*.jpeg
+/data/
+**/plan.json
+**/study.json
+**/*_receipt.json
+**/workflow.json
+**/run_manifest.json
+**/data_manifest.json
+**/analysis_manifest.json
+**/figure_manifest.json

@@ -4,6 +4,8 @@ Microscopic code and reproduction workflows for [Segregation Before Polarization
 
 Install the Python project and the separate runtime bindings as described in [runtime installation and data locations](docs/runtime-dependencies.md). The microscopic solver stays in [social-media-models](https://github.com/billstark001/social-media-models); the pair-measure solver stays in [social-media-mesoscopic-models](https://github.com/billstark001/social-media-mesoscopic-models). Set executable, source and data paths through the ignored `.env` or environment.
 
+This is a source-only reproduction repository. Scientific designs, seeded initialization, analysis and rendering belong here; generated observations, selection tables, caches and figures belong at explicitly selected external data/output locations. A manuscript checkout is not a runtime dependency. The [reproduction contract](docs/reproduction-contract.md) defines this role, permitted source content, historical-version identity and required generation routes for paper figures and tables. The [empty-data reproduction map](docs/fresh-reproduction.md) links every EHK and theory paper asset to its source generation and rendering route. Optional import and historical-rendering routes reuse existing observations; they do not replace the fresh simulation-to-figure route. In particular, the [history/reposting experiment](experiments/paper/reposting/history/README.md) documents a complete empty-directory workflow without pilot or paper data.
+
 The [EHK experiment catalog](experiments/paper/README.md) groups work into main scan, mechanisms, reposting, interventions, sensitivity and validation. Read the [reproduction guide](docs/paper-reproduction.md) and [old-to-new entry-point table](docs/paper-entrypoint-migration.md) before launching or relocating data. Run `python -m experiments.paper.run --help` for canonical simulation profiles and `python -m experiments.paper.analyze --help` for saved-run measurement. `experiments.paper.protocols` registers purpose-owned designs. The [reanalysis guide](docs/ehk-reanalysis-20261122.md) retains historical result identities; archived drive letters do not identify the current mounted volume.
 
 The main-paper Figure 1 uses two fixed, seeded examples and a single network-and-index layout. See the [Figure 1 reproduction guide](experiments/paper/mechanisms/pathway_formation/FIGURE1.md) for `figure1_design` simulation and `plot_baseline` rendering commands.
@@ -28,6 +30,8 @@ python -m mypy
 The root `ruff.toml` uses 120 columns and keeps short containers compact despite trailing commas. Public API docstrings describe units, array shapes, cache identity and output side effects; experiment protocols and generated numerical results retain their existing meaning.
 
 `pyproject.toml` selects the typed theory/storage core, main workflow and positive contract fixtures for mypy. Tests also check that malformed seeds, missing task fields, misspelled energies and invalid pair hashes produce type errors when mypy is installed. Data contracts are concentrated in `common.types`, `theory.types` and `experiments.paper_theory.types`, following the [module boundaries](docs/architecture.md). They retain plain dictionaries, existing wire formats and NumPy arrays. `typing_extensions` supports the project's Python 3.11 minimum; no Pydantic dependency is needed.
+
+Markdown prose uses one source line per natural paragraph, without fixed-width wrapping. Preserve the structural line breaks required by code blocks, tables and lists.
 
 ## Citation
 

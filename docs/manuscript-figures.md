@@ -1,5 +1,7 @@
 # Manuscript figures without the manuscript checkout
 
+For a researcher with no prior data, use the [fresh-generation map](fresh-reproduction.md). The historical bundle commands below are optional reuse routes, not the only way to construct the figures. The model's [reproduction contract](reproduction-contract.md) requires source-defined generation and keeps all generated data external.
+
 All EHK and theory figure implementations live in this repository. Rendering requires the selected scientific inputs and an output directory; it never requires the paper repository. Lifted is a draft and is excluded from this 2026-12-02 migration. Technical notes reuse theory Figure 4.
 
 [`manuscript-figures.json`](manuscript-figures.json) freezes the compiled figure inventory at manuscript revision `5204319`. Its manuscript-relative asset names identify outputs, not input locations: 17 EHK assets and 12 theory assets. The technical-note asset is already among the theory figures.
@@ -55,6 +57,8 @@ If the tables must be recreated, use authenticated frozen raw observations:
 ```
 
 This regenerates analysis from the saved plan. Starting a new current `main` campaign does not reproduce the older manuscript batch. See the [theory study guide](../experiments/paper_theory/README.md) for the complete bundle contract, export, generation and frozen-data support.
+
+For a new repetition with no archived observations, select the restored `manuscript_20261012` source profile instead. It constructs the original 1,884-task plan exactly and records the actual runtime used by the new run. The [fresh-generation map](fresh-reproduction.md) also generates the separate network-snapshot input. The selected layout no longer requires the historical sample's exact count of six near-consensus outcomes.
 
 ## Independence checks
 
