@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import pytest
 
 from ehk.analysis.records import ScenarioStatistics
+from common.io.latex import write_tabular
 from experiments.paper.mechanisms.network_structure import closure_comparison as closure
 
 
@@ -37,7 +38,8 @@ def test_tabular_precision_escaping_and_unavailable_fields(tmp_path):
     rows = [_row(None, algorithm, 1, None), _row(None, algorithm, 3, 20_000),
             replace(_row(0, None), triads=None)]
     groups = closure.summarize_statistics(rows)
-    path = closure.write_table(groups, tmp_path / "tables" / "t_closure_comparison.tex")
+    path = write_tabular(tmp_path / "tables" / "t_closure_comparison.tex",
+                         headers=closure.TABLE_HEADERS, rows=closure.table_rows(groups), alignment="llrrrrr")
     table = path.read_text()
     assert table.startswith("\\begin{tabular}{llrrrrr}\n\\toprule\n")
     assert table.endswith("\\bottomrule\n\\end{tabular}\n")

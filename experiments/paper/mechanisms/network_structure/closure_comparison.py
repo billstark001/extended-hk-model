@@ -5,6 +5,7 @@ from typing import Iterable, TypeVar
 
 import numpy as np
 
+from common.io.latex import RawLatex, integer, mean_sd, write_tabular
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, select_statistics
@@ -65,6 +66,8 @@ def piecewise_linear_integral_trapz(x: np.ndarray, y: np.ndarray, a: float, b: f
 
 METRICS = ("pathway_integral", "last_community_count", "last_opinion_peak_count", "triads")
 STEP_LIMIT = 20_000
+TABLE_HEADERS = (RawLatex("$k_h$"), "Algorithm", RawLatex("$I_w$"),
+                 "Communities", "Peaks", "Closed triads", "At limit")
 
 
 @dataclass(frozen=True)
@@ -109,33 +112,17 @@ def summarize_statistics(stats: Iterable[ScenarioStatistics]) -> list[ClosureSum
     return summaries
 
 
-def _latex_text(value: str) -> str:
-    escapes = {
-        "\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
-        "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
-        "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
-    }
-    return "".join(escapes.get(character, character) for character in " ".join(value.split()))
-
-
-def write_table(summaries: Iterable[ClosureSummary], output: Path) -> Path:
-    """Write a booktabs tabular only; the caller owns its caption and label."""
-    lines = [r"\begin{tabular}{llrrrrr}", r"\toprule",
-             r"$k_h$ & Algorithm & $I_w$ & Communities & Peaks & Closed triads & At limit \\",
-             r"\midrule"]
+def table_rows(summaries: Iterable[ClosureSummary]) -> list[list[object]]:
+    """Arrange the closure study's summaries for the shared LaTeX writer."""
+    rows = []
     for summary in summaries:
-        cells = [str(summary.history) if summary.history is not None else "--",
-                 _latex_text(summary.algorithm) if summary.algorithm is not None else "--"]
+        cells = [integer(summary.history) if summary.history is not None else "--",
+                 summary.algorithm if summary.algorithm is not None else "--"]
         for mean, std, precision in zip(summary.means, summary.stds, (5, 2, 2, 2), strict=True):
-            cells.append("--" if mean is None or std is None else
-                         f"${mean:.{precision}f} \\pm {std:.{precision}f}$")
-        cells.append(str(summary.at_limit) if summary.at_limit is not None else "--")
-        lines.append(" & ".join(cells) + r" \\")
-    lines.extend([r"\bottomrule", r"\end{tabular}", ""])
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("\n".join(lines), encoding="utf-8")
-    return output
+            cells.append("--" if mean is None or std is None else mean_sd(mean, std, precision))
+        cells.append(integer(summary.at_limit) if summary.at_limit is not None else "--")
+        rows.append(cells)
+    return rows
 
 
 def _plot_summary(summaries: list[ClosureSummary], destination: Path):
@@ -170,7 +157,8 @@ def main(argv=None):
     summaries = summarize_statistics(stats)
     if not summaries:
         raise ValueError("no closure-comparison statistics match the selected cohort")
-    write_table(summaries, args.output / "tables" / "t_closure_comparison.tex")
+    write_tabular(args.output / "tables" / "t_closure_comparison.tex", headers=TABLE_HEADERS,
+                  rows=table_rows(summaries), alignment="llrrrrr")
     if args.table_only:
         return
     figure_dir = args.output / "figures"

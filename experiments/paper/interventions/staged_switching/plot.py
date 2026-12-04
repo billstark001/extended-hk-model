@@ -126,7 +126,7 @@ def _plot_scope(study, sample, trajectories, contrasts, references, selections, 
     plot_references(references, selections, destination, title=title)
 from ehk.analysis.storage import write_table
 
-def analyze(directory: Path, output: Path, *, make_figures=True):
+def analyze(directory: Path, output: Path, *, make_figures=True, manuscript_table=False):
     created_at = datetime.now(timezone.utc).isoformat()
     plan, records = read_study(directory)
     if not records:
@@ -165,6 +165,15 @@ def analyze(directory: Path, output: Path, *, make_figures=True):
     interactions.to_csv(output / 'stage_interactions.csv', index=False)
     references.to_csv(output / 'references.csv', index=False)
     selections.to_csv(output / 'stage_selection.csv', index=False)
+    if manuscript_table:
+        from experiments.paper.interventions.staged_switching.manuscript_table import (
+            sensitivity_from_runs, write_sensitivity_table,
+        )
+
+        write_sensitivity_table(sensitivity_from_runs(runs), output, sources=dict(
+            operation="reaggregate paired saved endpoint observations; no simulation or remeasurement",
+            analysis=str(output.resolve()), table="runs.csv.gz", source_plan=plan.plan_fingerprint,
+        ))
     groups = runs.groupby(['sensitivity', 'epsilon', 'history']) if make_figures else ()
     for (sensitivity, epsilon, history), sample in groups:
         destination = output / f'{sensitivity}_e{round(100 * epsilon):02}_kh{int(history)}'
@@ -194,7 +203,9 @@ def main(argv=None):
     parser.add_argument('dataset', type=Path, help='Directory containing plan.json and analysis.sqlite')
     parser.add_argument('--output', type=Path, help="Analysis destination, defaulting to the dataset's analysis directory")
     parser.add_argument('--tables-only', action='store_true', help='Export tables and provenance without rendering every parameter cell.')
+    parser.add_argument('--manuscript-table', action='store_true', help='Also export the complete five-condition sensitivity tabular.')
     args = parser.parse_args(argv)
-    analyze(args.dataset, args.output or args.dataset / 'analysis', make_figures=not args.tables_only)
+    analyze(args.dataset, args.output or args.dataset / 'analysis', make_figures=not args.tables_only,
+            manuscript_table=args.manuscript_table)
 if __name__ == '__main__':
     main()

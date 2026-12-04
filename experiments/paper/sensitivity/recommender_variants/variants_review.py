@@ -238,7 +238,7 @@ def _write_matched_tables(output, matched, factorial):
         _export_table(output, "paired_vs_m9_summary.csv", rows_frame(summaries, MatchedContrast))
 
 
-def prepare(bundle, output, *, design="current"):
+def prepare(bundle, output, *, design="current", manuscript_table=False):
     """Authenticate local observations and preserve matched units and estimates."""
     bundle, output = Path(bundle).resolve(), Path(output).resolve()
     manifest = shared_bundle.read_bundle_manifest(bundle)
@@ -249,6 +249,8 @@ def prepare(bundle, output, *, design="current"):
     historical = design == "completed-20261120"
     if design not in ("current", "completed-20261120"):
         raise ValueError("unknown factorial design")
+    if manuscript_table and not historical:
+        raise ValueError("the manuscript endpoint table requires --design completed-20261120")
     if plan.schema == 6:
         cfg.validate_plan(plan)
         if not historical:
@@ -295,6 +297,13 @@ def prepare(bundle, output, *, design="current"):
         )
     output.mkdir(parents=True, exist_ok=True)
     _write_matched_tables(output, matched, factorial)
+    if manuscript_table:
+        from experiments.paper.sensitivity.recommender_variants.manuscript_table import write_endpoint_table
+
+        write_endpoint_table(matched, output, sources=dict(
+            bundle=str(bundle), bundle_manifest_sha256=sha(bundle / "data/manifest.json"),
+            plan_fingerprint=plan.plan_fingerprint,
+        ))
     data = ReviewPlotData(
         schema=1 if historical else SCHEMA,
         plan_fingerprint=plan.plan_fingerprint,
@@ -558,12 +567,15 @@ def main(argv=None):
         default="current",
         help="Explicit scientific design; historical observations retain their original cohort",
     )
+    prepare_parser.add_argument("--manuscript-table", action="store_true",
+                                help="Also export the complete historical nine-arm endpoint tabular")
     compose_parser = commands.add_parser("compose")
     compose_parser.add_argument("--directory", type=Path, required=True)
     compose_parser.add_argument("--output", type=Path, help="Separate output root; leave frozen inputs unchanged")
     args = parser.parse_args(argv)
     if args.command == "prepare":
-        print(json.dumps(to_wire(prepare(args.bundle, args.output, design=args.design))))
+        print(json.dumps(to_wire(prepare(args.bundle, args.output, design=args.design,
+                                        manuscript_table=args.manuscript_table))))
     else:
         compose(args.directory, output=args.output)
 

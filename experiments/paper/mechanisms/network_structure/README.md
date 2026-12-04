@@ -50,8 +50,20 @@ python -m experiments.paper.mechanisms.network_structure.closure_comparison \
 `--table-only` skips figures. With one history, the original `figures/f_replicate_zignani`
 basename is preserved. A multi-history selection renders separate figures with `_kh0`, `_kh3`,
 etc. suffixes (`_khunavailable` for missing history), rather than pooling histories.
-`summarize_statistics(rows)` and `write_table(summaries, output_tex_path)` expose the same
-grouped calculations and tabular writer for callers that already hold typed statistics.
+`summarize_statistics(rows)` exposes the grouped calculations; `table_rows(summaries)` and
+`TABLE_HEADERS` provide the study's cells to `common.io.latex.write_tabular`. All numeric
+formatting, escaping and atomic tabular writing belong to that shared module.
+
+The frozen 2026-12-01 comparison can be exported from its actual two statistics databases:
+
+```sh
+python -m experiments.paper.mechanisms.network_structure.closure_comparison \
+  --database /Volumes/Cache/ResearchData/ehk/supplement/20261201-v1/closure_comparison/statistics/stats-v3.sqlite \
+  --database /Volumes/Cache/ResearchData/ehk/supplement/20261201-v1/closure_comparison_kh0/statistics/stats-v3.sqlite \
+  --origin closure_comparison-seeded --origin closure_comparison_kh0-seeded \
+  --analysis-id c02a972764f1482777cbdc52e4e774543333c5de43ee77559efe383c40d50e8e \
+  --output /path/to/report --table-only
+```
 
 New runs derive treatment-independent initial-network and opinion seeds within each repeat. This is a prescribed matched-initialization design; preserve actual step-zero states when authenticating an executed pair. Existing unseeded or previously independently seeded records retain their original provenance. The historical saved statistics mode remains `replicate`; the generating CLI is `closure_comparison`.
 

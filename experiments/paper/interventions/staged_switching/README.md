@@ -4,6 +4,34 @@ This package owns the `staged` design, scheduling, analysis and manuscript figur
 
 Historical datasets, task IDs, seeds and per-arm executable provenance retain their recorded identity. Current new comparison plans use schema 4; supported schema-3 plans are read with their original recorded protocol. No historical plan is rewritten. Historical `campaign.order` metadata preserves frozen fingerprints; the current entry point controls scheduling order.
 
+## Manuscript sensitivity table
+
+`t_staged_sensitivity.tex` exports the five conditions at `alpha=q=.05,p=.1`,
+with 16 paired tasks per condition. The current manuscript uses the completed
+December 2 study, including its history-6 results. The November 19 observations
+are a different archived source and are never substituted automatically.
+Reaggregate the saved endpoints from the canonical analysis database:
+
+```bash
+python -m experiments.paper.interventions.staged_switching.manuscript_table \
+  --analysis /Volumes/Cache/ResearchData/ehk/supplement/20261201-v1/interventions/staged/analysis \
+  --output outputs/paper/manuscript_tables
+```
+
+The exporter reads only the committed `runs.csv.gz` table in `analysis.sqlite`,
+validates the 496 tasks and their 512-step branch windows, matches branch
+checkpoints, and averages treatment-minus-control endpoint separation.
+Switch contrasts use `switch-hold`; late insertion and repost hiding use
+`bridge-switch` and `hide_reposts-switch`. It launches no simulations and does not
+remeasure trajectories. To produce this tabular alongside a newly requested
+ordinary analysis export, add `--manuscript-table` to `staged_switching.plot`.
+
+There is no source search or fallback to an archived JSON summary or CSV. Missing
+canonical data fail directly. The command writes a bare booktabs tabular and a
+receipt with source identity and hashes. Display precision follows
+`common.io.latex.fixed`, without adjusting values at rounding boundaries.
+Captions and labels remain in the manuscript.
+
 ## Design
 
 The core design uses nine `(alpha,q)` cells: `(0.01,0.30)`, `(0.03,0.10)`, `(0.05,0.05)`, `(0.10,0.03)`, `(0.30,0.01)`, `(0.01,0.10)`, `(0.03,0.30)`, `(0.10,0.01)` and `(0.30,0.03)`. Each combines `p=0,0.1,0.25` with 16 independent initial states, giving 432 groups. The historical main scan used 12 repeats per setting. This design uses 500 nodes, expected initial out-degree 15, `epsilon=0.45`, ten recommendation slots and `k_h=0`. Arms within a group share the initial graph, opinions, posts and RNG state.

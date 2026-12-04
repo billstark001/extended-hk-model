@@ -111,6 +111,37 @@ The canonical per-path derivations use the shared `DocumentWriter`/`DocumentStor
 
 The output also includes PDF, 300 dpi PNG and SVG, captions and `render_manifest.json` with source, table and output hashes. The output must be separate from the preparation and metric inputs. Repeating the command reuses only matching SQLite receipts. There is no automatic JSON or CSV data fallback. The explicit `--import-json-cache LEGACY_RENDER_MANIFEST` operation can promote an initial cache from this renderer only after verifying that complete manifest, the canonical source generation, path identities and payload hashes; import provenance is committed to SQLite. Ordinary rendering does not read those JSON cache files.
 
+## Historical manuscript endpoint table
+
+The endpoint table `t_recommender_variants_endpoints.tex` belongs to the original
+nine-arm, fixed-2048-step study. It is not a summary of the current fourteen-arm
+long-run experiment. Export it directly from an explicitly selected saved analysis
+CSV, without a simulator, raw trajectories, or a manuscript checkout:
+
+```bash
+python -m experiments.paper.sensitivity.recommender_variants.manuscript_table \
+  --runs-csv outputs/paper/recommendation_manuscript/opinion_random_factorial_complete/data/tables/runs.csv.gz \
+  --output outputs/paper/manuscript_tables
+```
+
+This local original-observation bundle has plan fingerprint
+`62d3fc74502255e2ee65d4f94da546115d1290b8ffeb0096dfd906f2fe211767`;
+its `data/manifest.json` authenticates the saved plan, observations and CSVs.
+The exporter requires all 496 matched nine-arm tasks and their 16-repeat design,
+and rejects the current arm registry or a different horizon. Endpoint means and
+consensus counts use 432 core tasks per arm; PbS/SbP counts use the 48 core tasks
+at `alpha=q=.05`, pooling the three repost probabilities. It averages the saved
+endpoint measurements and counts the saved confidence-component/threshold-order
+labels; it does not recalculate either classification. The output is a bare
+booktabs tabular plus a source/hash receipt. Captions and labels belong to the
+manuscript. No input search or fallback is performed.
+
+For an already authenticated bundle accepted by `variants_review prepare`, add
+`--design completed-20261120 --manuscript-table` to that existing entry point to
+export the same table beside the matched analysis tables. A newly generated
+schema-6 cohort retains its own source identity and can produce different
+numerical results; it never acquires the original bundle's observations or hash.
+
 ## Short preparation check
 
 ```powershell

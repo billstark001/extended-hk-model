@@ -2,6 +2,34 @@
 
 Read-only full-scan threshold, historical-pilot and Figure 5 entry points and complete execution commands are documented in [AUDITS.md](AUDITS.md). Their paper-side copies have been removed; the paper retains compact evidence.
 
+## Render the frozen paper cutoff table
+
+`table` exports `tables/t_pathway_cutoffs.tex` from explicitly supplied scientific summary
+exports and their original provenance receipts. It selects the zero-history reference from
+the frozen data2/data3 analysis (12,285 runs), the complete 512-run diagnostic, and its four
+disjoint repost strata at `alpha=q` (32 runs per algorithm). The five displayed cutoffs are
+`.50,.55,.60,.65,.70`; no new KDE, trajectory integration or simulation runs. A new study's
+results are not substituted for this frozen paper comparison.
+
+```sh
+python -m experiments.paper.validation.pathway_metrics.table \
+  --reference-cutoffs /path/to/ehk_iw_threshold_20261128/cutoffs.csv \
+  --reference-provenance /path/to/ehk_iw_threshold_20261128/provenance.csv \
+  --diagnostic-thresholds /path/to/ehk_iw_threshold_20261128/complete512_thresholds.csv \
+  --diagnostic-provenance /path/to/ehk_iw_threshold_20261128/complete512_provenance.csv \
+  --output /path/to/report
+```
+
+All four inputs are required; there is no source discovery or alternate-data fallback. The
+reference analysis ID, diagnostic report and snapshot IDs, cohort sizes, unique cutoff rows,
+stratum coverage, and count/fraction consistency are checked before the shared
+`common.io.latex.write_tabular` writes the bare booktabs table. The manuscript owns the float,
+caption and label. These CSVs are display inputs, not continuation caches or extra observations.
+When re-exporting the original diagnostic SQLite with `report export`, explicitly supply its
+`thresholds.csv` and `provenance.csv` instead of the renamed paper exhibits; they retain the
+same frozen report identity. The original source commands are documented below and in
+[AUDITS.md](AUDITS.md).
+
 This experiment compares the recorded continuous `I_w` pathway tendency with independent P/E observations on the same saved trajectories. PbS/SbP are tendency labels; `I_w = 0.6` is a working split. P/E first-observed threshold order is a separate diagnostic, not classification ground truth.
 
 | Module | Responsibility |
