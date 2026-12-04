@@ -1025,6 +1025,7 @@ print('analyzed canonical SQLite without raw, CSV inputs or a runtime')
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
     means = pd.read_csv(output / "means.csv", float_precision="round_trip")
+    additional = pd.read_csv(output / "means_additional.csv", float_precision="round_trip")
     contrasts = pd.read_csv(output / "policy_contrasts.csv", float_precision="round_trip")
     assert set(means.metric) == set(contrasts.metric) == set(METRICS)
     assert len(means) == 2 * 3 * 4 * 4 == 96
@@ -1033,6 +1034,9 @@ print('analyzed canonical SQLite without raw, CSV inputs or a runtime')
     assert not contrasts.duplicated(["kh", "p", "metric"]).any()
     assert means.n_blocks.eq(6).all() and means.n_runs.eq(6).all()
     assert contrasts.n_blocks.eq(6).all()
+    assert len(additional) == 24 and set(additional.metric) == {"mean_rewire_step"}
+    assert not additional.duplicated(["policy", "kh", "p", "metric"]).any()
+    assert additional.n_blocks.eq(6).all() and additional.n_runs.eq(6).all()
     for metric, difference in offsets.items():
         selected = contrasts[contrasts.metric == metric]
         for field in ("mean_difference", "ci95_low", "ci95_high"):
@@ -1041,10 +1045,17 @@ print('analyzed canonical SQLite without raw, CSV inputs or a runtime')
     # The canonical derived SQLite tables and the public CSV exports agree exactly.
     with DocumentStore(output / "analysis.sqlite", readonly=True) as database:
         pd.testing.assert_frame_equal(read_document_table(database, "means"), means, check_dtype=False)
+        pd.testing.assert_frame_equal(read_document_table(database, "means_additional"), additional, check_dtype=False)
         pd.testing.assert_frame_equal(read_document_table(database, "policy_contrasts"), contrasts, check_dtype=False)
     receipt = json.loads((output / "analysis_receipt.json").read_bytes())
     assert receipt["completed_runs"] == 144 and receipt["independent_blocks"] == 6
     assert receipt["independent_unit"] == "initial-state seed block"
+    absolute = additional[(additional.policy == "StructureM9") & (additional.kh == 0) & (additional.p == 0)].iloc[0]
+    expected_absolute = 19500 * (0.125 + 2.5 / 128)
+    absolute_half_width = 19500 / 128 * 2.570581835636314 * (3.5 / 6) ** 0.5
+    assert absolute.n_blocks == 6 and absolute["mean"] == expected_absolute
+    assert absolute.ci95_low == pytest.approx(expected_absolute - absolute_half_width, rel=1e-12)
+    assert absolute.ci95_high == pytest.approx(expected_absolute + absolute_half_width, rel=1e-12)
 
     # Independent hand calculation: six replicate effects averaged across four p
     # conditions. Treating the 24 cell differences as independent gives a narrower CI.
@@ -1240,26 +1251,13 @@ def test_from_zero_full_figure_grid_uses_code_seeds_and_mock_observations_only(t
     )
     assert len(generated) == len(set(generated)) == 1728
     assert cli.main(["analyze", "--study", str(dataset), "--output", str(derived)]) == 0
-    assert (
-        cli.main(
-            [
-                "plot",
-                "--analysis",
-                str(derived),
-                "--output",
-                str(figures),
-                "--no-candidates",
-                "--layout",
-                "pairedheatmap",
-            ]
-        )
-        == 0
-    )
+    assert cli.main(["plot", "--analysis", str(derived), "--output", str(figures)]) == 0
     receipt = json.loads((figures / "plot_receipt.json").read_bytes())
-    assert receipt["selected"] == "pairedheatmap"
-    assert set(receipt["candidates"]) == {"pairedheatmap"}
+    assert receipt["schema"] == 2 and receipt["selected"] == "raw_means"
+    assert "candidates" not in receipt and "default_candidate" not in receipt
     assert receipt["design"]["total_trajectories"] == 1728
-    assert receipt["design"]["mean_rows"] == 96 and receipt["design"]["paired_contrast_rows"] == 48
+    assert receipt["figure"]["grid"] == [2, 3] and receipt["figure"]["metric_panels"] == 5
+    assert receipt["figure"]["legend_cell"] == [1, 2]
     assert not (figures / "candidates").exists()
     for suffix in (".pdf", ".png", "_caption.txt"):
         assert (figures / ("f_history_reposting" + suffix)).stat().st_size > 0

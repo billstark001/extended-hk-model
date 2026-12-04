@@ -19,6 +19,7 @@ from .store import HistoryStore
 
 INDEX = ["alpha", "q", "p", "replicate"]
 EXTRA = ("iw", "mean_rewire_step", "active_step")
+ADDITIONAL_MEAN_METRICS = ("mean_rewire_step",)
 
 
 def estimate(values):
@@ -109,7 +110,7 @@ def analyze(directory, output):
         raise ValueError("nonfinite mandatory observations")
     means = []
     for identity, block in runs.groupby(["policy", "kh", "p"]):
-        for metric in METRICS:
+        for metric in (*METRICS, *ADDITIONAL_MEAN_METRICS):
             independent = block.groupby("replicate")[metric].mean()
             e = estimate(independent)
             means.append(
@@ -159,7 +160,8 @@ def analyze(directory, output):
     )
     tables = {
         "runs": runs,
-        "means": pd.DataFrame(means),
+        "means": pd.DataFrame(means).loc[lambda frame: frame.metric.isin(METRICS)],
+        "means_additional": pd.DataFrame(means).loc[lambda frame: frame.metric.isin(ADDITIONAL_MEAN_METRICS)],
         "policy_contrasts": policy_contrasts[
             (policy_contrasts.scope == "per_p") & policy_contrasts.metric.isin(METRICS)
         ].drop(columns="scope"),

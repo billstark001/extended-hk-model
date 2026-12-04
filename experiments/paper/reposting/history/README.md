@@ -14,7 +14,7 @@ python -m experiments.paper.reposting.history prepare --study DATASET
 python -m experiments.paper.reposting.history run --study DATASET --micro-root SMP_SOURCE --concurrency 6
 python -m experiments.paper.reposting.history status --study DATASET
 python -m experiments.paper.reposting.history analyze --study DATASET --output ANALYSIS
-python -m experiments.paper.reposting.history plot --analysis ANALYSIS --output FIGURES --layout pairedheatmap
+python -m experiments.paper.reposting.history plot --analysis ANALYSIS --output FIGURES
 ```
 
 Choose external paths for `DATASET`, `ANALYSIS` and `FIGURES`. No generated observations, selection results, analysis tables or rendered figures belong in the model repository. The complete fresh-generation route above never calls the optional importer. Original selection evidence is archival paper material, not an input required to regenerate the fixed design.
@@ -50,13 +50,13 @@ The bounded `smoke` profile has 64 agents, one alpha/q point, `p=.5`, all six po
 
 ## Analysis and paper figure
 
-Four canonical observables are successful-rewiring count, mean event step divided by activity time, subjective-index AUC over normalized activity time `[0,1]`, and terminal directed transitive two-path closures. Activity time uses the existing `.98`/`.75` rule. Smaller normalized time need not mean earlier absolute events. All runs enter the comparisons without outcome-Iw filtering.
+The four canonical observables are successful-rewiring count, mean event step divided by activity time, subjective-index AUC over normalized activity time `[0,1]`, and terminal directed transitive two-path closures. The publication figure also displays absolute mean rewiring-event step so that relative and absolute timing can be compared directly. Activity time uses the existing `.98`/`.75` rule. Smaller normalized time need not mean earlier absolute events. All runs enter the comparisons without outcome-Iw filtering.
 
 `analyze` reads SQLite only, applying `common.statistics.student_t_mean_interval` to block means, and exports a portable SQLite document analysis plus authenticated CSV. Estimation and rendering have separate identities: `plot` reads authenticated tables only, requires neither Go nor raw trajectories, and performs no estimation. CI are unadjusted 95% Student intervals, unlike the older Figure 5 population-SD bars. The historical 5,183-run Opinion reference is not pooled into this current dataset; it remains separate historical evidence.
 
-Three candidates are placed under `figures/candidates`: four raw-mean point-line panels, grouped raw-mean bars, and four paired Op-minus-St heatmaps. The root contains only one selected `f_history_reposting.pdf` with PNG/caption. Candidate selection changes rendering, not estimators; the plot receipt binds exact tables, displayed numbers, axes and source identity. Manuscript placement is separate editorial integration.
+`plot` reads only authenticated `means.csv` (96 rows for the four canonical metrics), `means_additional.csv` (24 rows for absolute mean rewiring-event step), and their `analysis_receipt.json`. It writes the single publication figure `f_history_reposting.pdf`, its 300-dpi PNG, a standalone English caption and `plot_receipt.json`. It does not read policy-contrast tables or calculate estimates.
 
-The selected publication layout is the **paired difference heatmap**: columns are repost probabilities and rows are history lengths, with one panel for each observable. Each cell shows OpinionM9 minus StructureM9 and its six-block CI; red means a positive difference. Use `--layout rawline` or `--layout groupedbar` to select another candidate, or `--no-candidates` to render just the selected layout. Every default rerender selects the same publication heatmap.
+The figure has three columns and two rows: rewiring count, normalized occurrence time and absolute mean rewiring-event step above; subjective-index AUC, closed triads and the shared legend below. Repost probabilities `0,.1,.25,.5` use equally spaced categorical positions. Colors identify policy; markers and line styles identify history length. Points are raw means and error bars are six-block 95% confidence intervals. Absolute time uses a logarithmic axis when all its CI lower limits are positive; otherwise a symmetric-log axis preserves every limit, including negative values. The other axes are linear. The 11-by-6-inch layout uses the common serif/Computer Modern style. The receipt retains authenticated table hashes, displayed values and intervals, horizontal offsets, scales and axis limits. Manuscript placement is separate editorial integration.
 
 ## Validation
 

@@ -49,15 +49,13 @@ def main(argv=None):
     plotter = commands.add_parser("plot", help="Render authenticated portable tables; no raw or estimator access")
     plotter.add_argument("--analysis", type=Path, required=True)
     plotter.add_argument("--output", type=Path, required=True)
-    plotter.add_argument("--layout", choices=("pairedheatmap", "rawline", "groupedbar"), default="pairedheatmap")
-    plotter.add_argument("--no-candidates", action="store_true", help="Render only the selected publication layout")
     args = parser.parse_args(argv)
 
     def action():
         if args.action == "plot":
             from .figure import plot
 
-            receipt = plot(args.analysis, args.output, layout=args.layout, candidates=not args.no_candidates)
+            receipt = plot(args.analysis, args.output)
             return dict(
                 output=str(args.output.resolve()), selected=receipt["selected"], files=receipt["selected_files"]
             )
