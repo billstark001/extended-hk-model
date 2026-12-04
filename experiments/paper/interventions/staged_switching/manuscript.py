@@ -112,24 +112,32 @@ def panel_specifications(bundle) -> PanelSpecifications:
             panels[f"bridge_{index}_{metric}"] = BridgePanel(
                 title=f"α={influence:g}, q={rewiring:g}", metric=metric, rows=_effect_rows(selected)
             )
+    planned_tasks = {task.id for task in plan.tasks}
     for case in CASES:
-        if case.task_id not in records or case.stage not in records[case.task_id].stages:
-            raise ValueError(f"illustrative case unavailable: {case.task_id}/{case.stage}")
-        block = records[case.task_id].stages[case.stage]
+        record = records.get(case.task_id)
+        block = None if record is None else record.stages.get(case.stage)
+        unavailable = None
+        if case.task_id not in planned_tasks:
+            unavailable = "Case outside this design"
+            block = None
+        elif record is None:
+            unavailable = "Task not completed"
+        elif block is None:
+            unavailable = "Stage not reached"
         for metric in ("separation", "excess_concordance"):
             panels[f"case_{case.name}_{metric}"] = CasePanel(
-                title=case.title,
+                title=case.title if unavailable is None else case.title + "\n" + unavailable,
                 metric=metric,
                 task_id=case.task_id,
                 threshold=getattr(thresholds, metric),
-                checkpoint=block.checkpoint.step,
-                start_excess=block.checkpoint.pathway.excess_concordance,
+                checkpoint=None if block is None else block.checkpoint.step,
+                start_excess=None if block is None else block.checkpoint.pathway.excess_concordance,
                 arms={
                     arm: CaseCurve(
                         step=tuple(point.step for point in data.endpoints),
                         value=tuple(getattr(point.pathway, metric) for point in data.endpoints),
                     )
-                    for arm, data in block.arms.items()
+                    for arm, data in (() if block is None else block.arms.items())
                 },
             )
     return PanelSpecifications(
@@ -440,6 +448,16 @@ def _draw_panel(fig, ax, spec, style, *, compact=False):
         _decorate(ax)
     else:
         metric = spec.metric
+        if not spec.arms:
+            ax.text(
+                0.5,
+                0.5,
+                "No intervention trajectory\nfor this prespecified case/stage",
+                transform=ax.transAxes,
+                ha="center",
+                va="center",
+                fontsize=7,
+            )
         for arm in CASE_ARMS:
             if arm not in spec.arms:
                 continue
@@ -476,7 +494,7 @@ def _draw_panel(fig, ax, spec, style, *, compact=False):
                 linespacing=1.3,
                 bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1},
             )
-        if not compact:
+        if not compact and spec.arms:
             ax.legend(fontsize=7)
         _decorate(ax)
     ax.set_title(spec.title, fontsize=8)

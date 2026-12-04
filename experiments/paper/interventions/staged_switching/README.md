@@ -65,6 +65,8 @@ Optional native event-based per-slot recording uses `ViewPostsDetails=true`; thi
 
 ## Portable manuscript figures
 
+Fresh generation starts with `python -m experiments.paper.run staged --workspace WORKSPACE --smp-binary SMP`, using a workspace configured to an external dataset location, then the export/prepare/compose chain below. No historical bundle or paper checkout is required. The three illustrative task/stage choices are declared in model source. A newly generated task may never reach a selected stage; that panel then explicitly records `Stage not reached` rather than blocking the two ensemble-effect figures or substituting another result. Incomplete tasks and out-of-design cases are also shown explicitly. Existing reached cases retain their recorded trajectories.
+
 Shared bundle export validates and copies saved summaries and computes compressed CSV tables locally. The maintenance CLI selects the owning analyzer from the frozen profile; the reusable bundle library receives explicit callbacks. Export does not start simulations.
 
 ```sh
