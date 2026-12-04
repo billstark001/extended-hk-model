@@ -6,7 +6,7 @@ Experiments are grouped by scientific purpose. A theme can contain several relat
 |---|---|---|
 | `main_scan` | Full parameter scan, heatmaps and trajectories | [Main scan](main_scan/README.md) |
 | `mechanisms` | Pathway formation and process controls, network organization and closure comparison, force landscapes | [Mechanisms](mechanisms/README.md) |
-| `reposting` | Saved-run bridge dynamics and complete Figure 4 | [Reposting](reposting/README.md) |
+| `reposting` | Recommendation history × reposting; saved-run bridge dynamics and complete Figure 4 | [Reposting](reposting/README.md) |
 | `interventions` | Staged switching and state/fixed timing | [Interventions](interventions/README.md) |
 | `sensitivity` | Confidence-boundary selection and recommendation implementation comparisons | [Sensitivity](sensitivity/README.md) |
 | `validation` | Pathway diagnostics and alignment, KDE numerical measurement, three-version simulator comparison | [Validation](validation/README.md) |
