@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sqlite3
 from dataclasses import asdict
 from datetime import datetime, timezone
-import json
 from pathlib import Path
-import sqlite3
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,6 +15,7 @@ from scipy.signal import find_peaks
 from scipy.stats import beta
 
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.numerics.kde import get_kde_pdf
 from common.plotting import setup_paper_params
 from common.plotting.figures import save
@@ -262,10 +263,10 @@ def collect(dataset, output, archived_databases):
     np.savez_compressed(output/'sampled_histories.npz', **bundles)
     atomic_json(output/'verification.json', dict(
         state='complete', created_at_utc=datetime.now(timezone.utc).isoformat(), cell=CELL,
-        dataset=str(dataset), study_sha256=sha(dataset/'study.json'),
+        dataset=portable_path(dataset, base=output), study_sha256=sha(dataset/'study.json'),
         analysis_sha256=sha(dataset/'analysis.sqlite'), collector_sha256=sha(Path(__file__)),
         authenticated_runs=authenticated,
-        archived_statistics={str(p): sha(p) for p in archived_databases},
+        archived_statistics={portable_path(p, base=output): sha(p) for p in archived_databases},
         measurement_seeds=list(range(20)), independent_blocks=8,
         snapshot_cadence=500, history_plot_cadence=32,
         notes='All saved updates validated; each endpoint recomputed. No simulation or canonical source modified.'))
@@ -479,16 +480,17 @@ def main(argv=None):
     parser.add_argument('--archived-statistics', type=Path, action='append', default=[])
     parser.add_argument('--render-only', action='store_true', help='Authenticate an existing review and redraw its figures.')
     args = parser.parse_args(argv)
-    dataset, output = args.dataset.resolve(), args.output.resolve()
+    dataset, output = resolve_path(args.dataset, base=Path.cwd()), args.output.resolve()
     if args.render_only:
         verification = _read_json(output/'verification.json')
-        if str(dataset) != verification['dataset'] or sha(dataset/'analysis.sqlite') != verification['analysis_sha256']:
+        if (sha(dataset/'analysis.sqlite') != verification['analysis_sha256']
+                or sha(dataset/'study.json') != verification['study_sha256']):
             raise ValueError('the review belongs to another dataset')
         for name, expected in verification['outputs'].items():
             if sha(output/name) != expected:
                 raise ValueError(f'changed review output: {name}')
     else:
-        collect(dataset, output, [p.resolve() for p in args.archived_statistics])
+        collect(dataset, output, [resolve_path(p, base=Path.cwd()) for p in args.archived_statistics])
     render(output)
     write_report(output)
 

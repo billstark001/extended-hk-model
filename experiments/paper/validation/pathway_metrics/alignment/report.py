@@ -3,21 +3,23 @@
 import argparse
 import inspect
 import json
+import shutil
+import sys
+from dataclasses import fields
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from dataclasses import fields
-import shutil
-
 from common.experiments.artifacts import ArtifactCache
 from common.experiments.lifecycle import session_lock
 from common.experiments.plans import freeze_manifest
 from common.experiments.progress import Progress
-import sys
-from ehk.domain import TerminalResult, parse_dataclass, rows_frame, to_wire
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
+from common.statistics import student_t_mean_interval
+from ehk.analysis.storage import read_table, task_digest, write_table
+from ehk.domain import TerminalResult, parse_dataclass, rows_frame, to_wire
 from ehk.metrics.pathway import (
     EXCESS_THRESHOLD,
     OBSERVATION_INTERVAL,
@@ -26,15 +28,33 @@ from ehk.metrics.pathway import (
     first_passage,
 )
 from ehk.metrics.polarization import opinion_peak_count
-from common.statistics import student_t_mean_interval
-
-from experiments.paper.validation.pathway_metrics.alignment.core import (PATH_KEYS, POINT_KEYS, _arms, _authenticate_files, _bundle_layout, authenticate_preparation,
-                   endpoint_mode, validate_endpoint_column, load_contract)
-from experiments.paper.validation.pathway_metrics.alignment.contracts import (AlignedEvidence, ComparisonManifest, ReportManifest, PeakAudit, ReportInputs,
-    EndpointRequest, ArchivedPeak, EndpointFeature, PathKey, PathwayInput, ClassifiedPath, table_records)
-
-from ehk.analysis.storage import read_table, write_table, task_digest
 from experiments.paper.study_registry import study_reader
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
+    AlignedEvidence,
+    ArchivedPeak,
+    ClassifiedPath,
+    ComparisonManifest,
+    EndpointFeature,
+    EndpointRequest,
+    PathKey,
+    PathwayInput,
+    PeakAudit,
+    ReportInputs,
+    ReportManifest,
+    table_records,
+)
+from experiments.paper.validation.pathway_metrics.alignment.core import (
+    PATH_KEYS,
+    POINT_KEYS,
+    _arms,
+    _authenticate_files,
+    _bundle_layout,
+    authenticate_preparation,
+    endpoint_mode,
+    load_contract,
+    validate_endpoint_column,
+)
+from experiments.paper.validation.pathway_metrics.alignment.raw import stable_sources
 
 STATE_METRICS = ("separation", "I_p", "excess_concordance", "I_h", "I_s", "edge_concordance", "pair_concordance")
 LABELS = {"separation": "P", "I_p": "$I_p$", "excess_concordance": "E", "I_h": "$I_h$",
@@ -52,7 +72,7 @@ def _csv(path):
 
 def load_aligned(preparation, comparison, *, allow_partial=False):
     """Authenticate the input generation; no metric calculation occurs here."""
-    preparation, comparison = Path(preparation).resolve(), Path(comparison).resolve()
+    preparation, comparison = (resolve_path(value, base=Path.cwd()) for value in (preparation, comparison))
     manifest = authenticate_preparation(preparation)
     compared = load_contract(comparison / "comparison.json", ComparisonManifest)
     _authenticate_files(comparison, compared)
@@ -111,7 +131,7 @@ def endpoint_features(preparation, endpoints):
     source_sha = sha(Path(inspect.getfile(opinion_peak_count)))
     progress = Progress(len(endpoints), stream=sys.stderr)
     for source in manifest.sources:
-        layout = _bundle_layout(source.bundle)
+        layout = _bundle_layout(resolve_path(source.bundle, base=preparation))
         if sha(layout.manifest_path) != source.manifest_sha256:
             raise ValueError("endpoint summary manifest differs from the prepared generation")
         plan, profile = layout.plan, layout.plan.profile
@@ -159,7 +179,8 @@ def endpoint_features(preparation, endpoints):
                         raise ValueError("authenticated saved peak count is not a positive integer")
                 rows.append(EndpointFeature(profile, task.id, route.stage, route.name, end_step, count,
                     saved_count, count == saved_count if previous is not None else None, record_sha,
-                    str(layout.study / "analysis.sqlite"), source_sha, archived_table if previous is not None else ""))
+                    portable_path(layout.study / "analysis.sqlite", base=preparation), source_sha,
+                    portable_path(archived_table, base=preparation) if previous is not None else ""))
                 progress.event(key.label, "complete")
     features = rows_frame(rows, EndpointFeature)
     if len(features) != len(endpoints) or features.duplicated(PATH_KEYS).any():
@@ -514,11 +535,12 @@ def _produce_report(preparation, comparison, output, *, make_figures=True, allow
 
 def report(preparation, comparison, output, *, make_figures=True, allow_partial=False):
     """Resume an authenticated report generation using the common artifact cache."""
+    preparation, comparison = (resolve_path(value, base=Path.cwd()) for value in (preparation, comparison))
     output = Path(output).resolve()
     load_aligned(preparation, comparison, allow_partial=allow_partial)
     inputs = ReportInputs(sha(Path(preparation) / "preparation.json"), sha(Path(comparison) / "comparison.json"),
-        {str(Path(inspect.getfile(helper)).resolve()): sha(inspect.getfile(helper))
-         for helper in (report,opinion_peak_count,first_passage,student_t_mean_interval)},
+        stable_sources(inspect.getfile(helper)
+                       for helper in (report, opinion_peak_count, first_passage, student_t_mean_interval)),
         make_figures, allow_partial)
     if output.exists() and any(output.iterdir()) and not (output / "report_inputs.json").is_file():
         raise ValueError("report output already exists without matching inputs")

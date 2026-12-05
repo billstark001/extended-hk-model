@@ -121,10 +121,13 @@ class StatisticsStore:
         if protocol is not None and protocol.native_probe is not None and Path(protocol.native_probe.path).is_absolute():
             protocol = replace(protocol, native_probe=replace(protocol.native_probe,
                 path=portable_path(protocol.native_probe.path, base=self.documents.path.parent)))
+        invalidated = record.invalidated_by_source
+        if invalidated is not None and Path(invalidated.directory).is_absolute():
+            invalidated = replace(invalidated, directory=portable_path(invalidated.directory, base=self.documents.path.parent))
         document = replace(record, schema=3, analysis_id=analysis_id, mode=mode,
                            metadata=metadata if metadata is not None else record.metadata,
                            protocol=protocol,
-                           source=source)
+                           source=source, invalidated_by_source=invalidated)
         self.documents.put(self.namespace, self._key(record.name, record.origin, analysis_id), document)
 
     def records(self, *, origin=None, mode=None, analysis_id=None) -> list[ScenarioStatistics]:

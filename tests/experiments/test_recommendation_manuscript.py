@@ -126,7 +126,9 @@ def test_export_then_compose_without_source_bundle_or_panel_images(tmp_path, mon
             assert (output / "figures" / f"{figure}.{extension}").is_file()
     assert not (output / "panels").exists()
     manifest = json.loads((output / "figure_manifest.json").read_text())
-    assert manifest["plot_data"] == str(data_path.resolve())
+    from common.io.references import resolve_path
+
+    assert resolve_path(manifest["plot_data"], base=output) == data_path.resolve()
     assert manifest["plot_data_sha256"] == sha(data_path)
     specs = json.loads(data_path.read_text())
     assert specs["panels"]["policy_p00"]["rows"][0]["delta_separation"] == 0

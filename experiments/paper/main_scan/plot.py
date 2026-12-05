@@ -10,13 +10,14 @@ import numpy as np
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
 
-from experiments.paper.main_scan import design as cfg
+from common.io.references import portable_path
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
+from ehk.analysis.locations import resolve_statistics_databases
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, select_statistics
-from ehk.analysis.locations import resolve_statistics_databases
-from experiments.paper.paths import MAIN_SCAN_OUTPUT
+from experiments.paper.main_scan import design as cfg
 from experiments.paper.mechanisms.network_structure.grouped_summary import HISTORY_SCOPES, history_in_scope
+from experiments.paper.paths import MAIN_SCAN_OUTPUT
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +76,7 @@ class HeatmapCaption:
         lines = [
             "Original-scan heatmaps from the selected completed trajectories.",
             "analysis_ids: " + ", ".join(self.analysis_ids),
-            *[f"statistics_database: {database}" for database in self.databases],
+            *[f"statistics_database (caption-relative): {portable_path(database, base=path.parent)}" for database in self.databases],
             "origins: " + ", ".join(origin for origin, _ in self.origin_counts),
             f"Available completed trajectories in the selected snapshot: n={self.available_completed}.",
             *[f"source {origin}: snapshot n={count}; selected history scope n={dict(self.scope_origin_counts).get(origin, 0)}."

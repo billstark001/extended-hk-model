@@ -1,19 +1,22 @@
 """Collect saved metrics, align them and produce a report in one resumable run."""
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
 import json
-from pathlib import Path
 from dataclasses import replace
-
-from ehk.domain import to_wire
-from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest, CollectionSummary, PipelinePaths, PipelineStatus
+from pathlib import Path
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.io.json import atomic_json, sha
-
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+from ehk.domain import to_wire
 from experiments.paper.validation.pathway_metrics.alignment import core, raw, report
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
+    CollectionManifest,
+    CollectionSummary,
+    PipelinePaths,
+    PipelineStatus,
+)
 
 RETRYABLE_SOURCE_CHANGE = "raw source files changed during canonical metric calculation"
 
@@ -45,8 +48,8 @@ def run(preparation, output, *, collection=None, concurrency=6, attempts=2, make
     validate_concurrency(concurrency)
     if type(attempts) is not int or attempts < 1:
         raise ValueError("concurrency and attempts must be positive integers")
-    preparation, output = Path(preparation).expanduser().resolve(), Path(output).expanduser().resolve()
-    collection = Path(collection).expanduser().resolve() if collection is not None else output / "collection"
+    preparation, output = resolve_path(preparation, base=Path.cwd()), Path(output).expanduser().resolve()
+    collection = resolve_path(collection, base=Path.cwd()) if collection is not None else output / "collection"
     alignment, destination = output / "alignment", output / "report"
     if preparation == output or preparation in output.parents or output in preparation.parents:
         raise ValueError("pipeline output must be separate from the preparation")
@@ -58,8 +61,8 @@ def run(preparation, output, *, collection=None, concurrency=6, attempts=2, make
     status = PipelineStatus(schema=1, state="running", phase="preflight", attempt=0,
         concurrency=concurrency, attempts=attempts, make_figures=make_figures,
         endpoint_complement=endpoint_complement, runner_sha256=sha(Path(__file__)),
-        paths=PipelinePaths(str(preparation), str(output), str(collection), str(alignment),
-                            str(destination), str(collection / "progress.json")))
+        paths=PipelinePaths(*(portable_path(path, base=output) for path in
+            (preparation, output, collection, alignment, destination, collection / "progress.json"))))
 
     def publish(phase, state, **details):
         nonlocal status

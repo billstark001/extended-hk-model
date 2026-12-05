@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import setup_paper_params
 from common.statistics import student_t_mean_interval
 from ehk.analysis import arms as shared_analysis
@@ -240,7 +241,8 @@ def _write_matched_tables(output, matched, factorial):
 
 def prepare(bundle, output, *, design="current", manuscript_table=False):
     """Authenticate local observations and preserve matched units and estimates."""
-    bundle, output = Path(bundle).resolve(), Path(output).resolve()
+    bundle = resolve_path(bundle, base=Path.cwd())
+    output = Path(output).resolve()
     manifest = shared_bundle.read_bundle_manifest(bundle)
     plan = read_plan(bundle / "data/study/plan.json")
     if plan.profile != "recommender_variants":
@@ -300,10 +302,15 @@ def prepare(bundle, output, *, design="current", manuscript_table=False):
     if manuscript_table:
         from experiments.paper.sensitivity.recommender_variants.manuscript_table import write_endpoint_table
 
-        write_endpoint_table(matched, output, sources=dict(
-            bundle=str(bundle), bundle_manifest_sha256=sha(bundle / "data/manifest.json"),
-            plan_fingerprint=plan.plan_fingerprint,
-        ))
+        write_endpoint_table(
+            matched,
+            output,
+            sources=dict(
+                bundle=str(bundle),
+                bundle_manifest_sha256=sha(bundle / "data/manifest.json"),
+                plan_fingerprint=plan.plan_fingerprint,
+            ),
+        )
     data = ReviewPlotData(
         schema=1 if historical else SCHEMA,
         plan_fingerprint=plan.plan_fingerprint,
@@ -504,7 +511,7 @@ def _cells(scope, layout, destination):
 
 def compose(directory, *, output=None):
     """Render only saved plotting observations and the editable layout."""
-    directory = Path(directory).resolve()
+    directory = resolve_path(directory, base=Path.cwd())
     output = directory if output is None else Path(output).resolve()
     data_path, data_wire = read_plot_data(directory)
     layout_wire = json.loads((directory / "layout.json").read_text(encoding="utf-8"))
@@ -540,8 +547,9 @@ def compose(directory, *, output=None):
         {
             "schema": data.schema,
             "cohort": data.cohort,
-            "plot_data": str(data_path.resolve()),
-            "layout": str((directory / "layout.json").resolve()),
+            "path_schema": 2,
+            "plot_data": portable_path(data_path, base=output),
+            "layout": portable_path(directory / "layout.json", base=output),
             "plot_data_sha256": sha(data_path),
             "layout_sha256": sha(directory / "layout.json"),
             "renderer_sha256": sha(Path(__file__)),
@@ -567,15 +575,19 @@ def main(argv=None):
         default="current",
         help="Explicit scientific design; historical observations retain their original cohort",
     )
-    prepare_parser.add_argument("--manuscript-table", action="store_true",
-                                help="Also export the complete historical nine-arm endpoint tabular")
+    prepare_parser.add_argument(
+        "--manuscript-table", action="store_true", help="Also export the complete historical nine-arm endpoint tabular"
+    )
     compose_parser = commands.add_parser("compose")
     compose_parser.add_argument("--directory", type=Path, required=True)
     compose_parser.add_argument("--output", type=Path, help="Separate output root; leave frozen inputs unchanged")
     args = parser.parse_args(argv)
     if args.command == "prepare":
-        print(json.dumps(to_wire(prepare(args.bundle, args.output, design=args.design,
-                                        manuscript_table=args.manuscript_table))))
+        print(
+            json.dumps(
+                to_wire(prepare(args.bundle, args.output, design=args.design, manuscript_table=args.manuscript_table))
+            )
+        )
     else:
         compose(args.directory, output=args.output)
 

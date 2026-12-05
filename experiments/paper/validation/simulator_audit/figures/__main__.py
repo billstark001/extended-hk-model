@@ -2,19 +2,20 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import asdict
 from datetime import datetime, timezone
 from itertools import combinations
-import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
 import numpy as np
 import pandas as pd
+from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import setup_paper_params
 from common.plotting.figures import save
 from common.statistics import student_t_mean_interval
@@ -63,7 +64,7 @@ def _forest(summary, metrics, output, stem):
         for divider in (3.5, 7.5):
             ax.axhline(divider, color='0.85', lw=.7)
         ax.set(title=title, xlabel='Right minus left', yticks=range(len(order)),
-               yticklabels=[f'{s.title()} | {NAMES[l]} → {NAMES[r]}' for l, r, s in order])
+               yticklabels=[f'{setting.title()} | {NAMES[left]} → {NAMES[right]}' for left, right, setting in order])
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.ticklabel_format(axis='x', style='sci', scilimits=(-3, 4), useMathText=True)
         ax.spines[['top', 'right']].set_visible(False)
@@ -225,7 +226,7 @@ def _trajectories(frame, output):
 
 
 def render(dataset, output):
-    dataset, output = Path(dataset).resolve(), Path(output).resolve()
+    dataset, output = resolve_path(dataset, base=Path.cwd()), Path(output).resolve()
     if dataset == output or output in dataset.parents:
         raise ValueError('use a separate figure directory')
     receipt = json.loads((dataset/'verification.json').read_text())
@@ -287,7 +288,7 @@ def render(dataset, output):
     )
     (output/'README.md').write_text(notes, encoding='utf-8', newline='\n')
     result = dict(state='complete', created_at_utc=datetime.now(timezone.utc).isoformat(),
-                  source_dataset=str(dataset), source_analysis_sha256=database_sha,
+                  source_dataset=portable_path(dataset, base=output), source_analysis_sha256=database_sha,
                   source_study_sha256=sha(dataset/'study.json'), renderer_sha256=sha(Path(__file__)),
                   trajectories=len(runs), independent_seed_blocks=8, confidence=.95,
                   interval_unit='seed-block mean across the fixed cells',

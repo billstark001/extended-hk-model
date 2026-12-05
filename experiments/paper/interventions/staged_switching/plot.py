@@ -1,18 +1,32 @@
 """Write checkpoint switching intervention tables and figures."""
 import argparse
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from dataclasses import replace
+
 import numpy as np
 import pandas as pd
+
 from common.io.json import atomic_json
-from ehk.domain import parse_binding, rows_frame, to_wire
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
+from ehk.analysis.storage import write_table
+from ehk.domain import parse_binding, rows_frame, to_wire
 from ehk.plotting import effects as shared_plot
-from experiments.paper.interventions.staged_switching.labels import label
 from experiments.paper.interventions.staged_switching import design as cfg
-from experiments.paper.interventions.staged_switching.analysis import completed_cell_task_ids, completed_task_ids, contrast_table, coverage_by_setting, read_study, reference_tables, stage_gate, stage_interactions, study_tables
+from experiments.paper.interventions.staged_switching.analysis import (
+    completed_cell_task_ids,
+    completed_task_ids,
+    contrast_table,
+    coverage_by_setting,
+    read_study,
+    reference_tables,
+    stage_gate,
+    stage_interactions,
+    study_tables,
+)
+from experiments.paper.interventions.staged_switching.labels import label
+
 
 def plot_staged_trajectories(trajectories, output, *, title=None, control='hold', arms=('switch',), stem='stage_trajectories'):
     fig, axes = plt_figure(n_col=2, hw_ratio=0.7)
@@ -124,8 +138,6 @@ def _plot_scope(study, sample, trajectories, contrasts, references, selections, 
     plot_late_exposure(sample, destination, title=title, all_slots=True)
     shared_plot.plot_categories(sample[sample['stage'] == 'late'], destination, ('hold', 'switch', 'bridge', 'hide_reposts'), stem='late_outcomes', title=title, label=label)
     plot_references(references, selections, destination, title=title)
-from ehk.analysis.storage import write_table
-
 def analyze(directory: Path, output: Path, *, make_figures=True, manuscript_table=False):
     created_at = datetime.now(timezone.utc).isoformat()
     plan, records = read_study(directory)
@@ -151,7 +163,8 @@ def analyze(directory: Path, output: Path, *, make_figures=True, manuscript_tabl
     for name, table in (('runs', runs), ('trajectories', trajectories), ('contrasts', contrasts), ('coverage', coverage), ('complete_cell_contrasts', complete_contrasts)):
         write_table(output, f'{name}.csv.gz', table)
         table.to_csv(output / f'{name}.csv', index=False)
-    report = shared_plot.analysis_report(directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at)
+    report = shared_plot.analysis_report(directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed,
+                                         created_at, output=output)
     if make_figures:
         setup_paper_params()
         shared_plot.plot_coverage(coverage, output)
@@ -167,7 +180,8 @@ def analyze(directory: Path, output: Path, *, make_figures=True, manuscript_tabl
     selections.to_csv(output / 'stage_selection.csv', index=False)
     if manuscript_table:
         from experiments.paper.interventions.staged_switching.manuscript_table import (
-            sensitivity_from_runs, write_sensitivity_table,
+            sensitivity_from_runs,
+            write_sensitivity_table,
         )
 
         write_sensitivity_table(sensitivity_from_runs(runs), output, sources=dict(

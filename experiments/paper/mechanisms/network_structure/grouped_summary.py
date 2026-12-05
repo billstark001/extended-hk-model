@@ -10,11 +10,12 @@ import numpy as np
 import pandas as pd
 
 from common.io.json import atomic_json
+from common.io.references import portable_path
+from ehk.analysis.locations import resolve_statistics_databases
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, recorded_endpoint_complement, source_counts
-from ehk.analysis.locations import resolve_statistics_databases
-from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 from ehk.analysis.trajectories import piecewise_linear_integral_trapz
+from experiments.paper.paths import NETWORK_STRUCTURE_OUTPUT
 
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
 HISTORY_SCOPES = ("zero", "original-design")
@@ -165,7 +166,7 @@ def analyze(database, output, *, cutoff, origin=None, origins=None, analysis_id=
         output / "grouped_summary_receipt.json",
         {
             "schema": 3,
-            "databases": [str(path) for path in databases],
+            "databases": [portable_path(path, base=output) for path in databases],
             "analysis_ids": sorted({row.analysis_id for row in rows}),
             "origins": source_counts(rows),
             "selected_origins": data.groupby("origin").size().to_dict(),

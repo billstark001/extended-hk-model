@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from common.io.json import sha
+from common.io.references import resolve_path
 from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from ehk.domain import Binding, FullResult, Plan, PolicyChange, parse_binding, to_wire
 from ehk.micro import paired as runtime
@@ -93,7 +94,7 @@ def _cache_valid(task, result, plan, binding):
 
 def run_study(directory, binary, concurrency, *, design="current"):
     validate_concurrency(concurrency)
-    directory, binary = Path(directory).resolve(), Path(binary).resolve()
+    directory, binary = (resolve_path(value, base=Path.cwd()) for value in (directory, binary))
 
     def binding(plan, path, binary_sha):
         result = _binding(plan, path, binary_sha)

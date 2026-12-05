@@ -1,22 +1,41 @@
 """Three native simulator versions, shared fixtures and original per-run timings."""
 from __future__ import annotations
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
+import platform
+import time
 from dataclasses import asdict
 from itertools import combinations
-import platform
 from pathlib import Path
-import time
 
 from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import TaskJournal, session_lock
 from common.experiments.plans import freeze_manifest
-from common.io.json import atomic_json, fingerprint, read_json, sha
 from common.io.atomic import atomic_path
+from common.io.json import atomic_json, canonical, fingerprint, read_json, sha
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from common.storage.tables import RowTables
 from experiments.paper.validation.simulator_audit import analysis, design, runtime
+
+
+def study_identity(manifest):
+    """Compare declared study science without build execution locations."""
+    result = dict(manifest)
+    result["builds"] = {name: {key: (runtime.build_identity(value) if key == "inputs" else value)
+        for key, value in build.items() if key != "binary"}
+        for name, build in manifest["builds"].items()}
+    return result
+
+
+def freeze_study(path, candidate):
+    if path.exists():
+        saved = read_json(path)
+        if canonical(study_identity(saved)) != canonical(study_identity(candidate)):
+            raise ValueError("study binding or scientific configuration changed; use a new run")
+        return saved
+    freeze_manifest(path, candidate)
+    return candidate
 
 
 def run(output, sources, *, concurrency=1, replicates=8, max_steps=20000, points=design.POINTS,
@@ -34,7 +53,10 @@ def run(output, sources, *, concurrency=1, replicates=8, max_steps=20000, points
             freeze_manifest(output/'fixtures'/f'r{repeat:02}.json', fixture)
         measurement = dict(analysis.measurement_binding(),native_pathway_binary_sha256=bindings['current']['binary_sha256'])
         manifest = dict(schema=2, scope=scope, tasks=[asdict(t) for t in selected],
-            builds=bindings, measurement=measurement,
+            builds={name: dict(binding, binary=portable_path(binding["binary"], base=output),
+                inputs=dict(binding["inputs"], source=portable_path(resolve_path(binding["inputs"]["source"],
+                    base=output/"runtime"/name), base=output))) for name, binding in bindings.items()},
+            measurement=measurement,
             study_sources={p.name: sha(p) for p in sorted(Path(__file__).parent.glob('*.py'))},
             fixtures={str(r): fingerprint(f) for r, f in fixtures.items()},
             recording='every-update float64 opinions and exact successful rewiring ledger',
@@ -44,7 +66,7 @@ def run(output, sources, *, concurrency=1, replicates=8, max_steps=20000, points
             timing=dict(concurrency=concurrency, native_gomaxprocs=1, mode='serial_execution' if concurrency==1 else 'concurrent_campaign_execution',
                         platform=platform.platform(), machine=platform.machine(), processor=platform.processor(),
                         interpretation='run timings; no prespecified scientific equivalence or speedup threshold'))
-        freeze_manifest(output/'study.json', manifest)
+        manifest = freeze_study(output/'study.json', manifest)
         journal = TaskJournal(output/'runtime')
         jobs = [(task, name) for task in selected for name in design.BUILDS]
 

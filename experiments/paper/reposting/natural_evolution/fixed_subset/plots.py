@@ -22,6 +22,7 @@ import numpy as np
 from matplotlib.lines import Line2D
 
 from common.io.json import atomic_json, read_json, sha
+from common.io.references import portable_path, resolve_path
 from common.io.tables import write_csv
 from common.plotting.files import save_figure
 from common.storage.tables import write_tables
@@ -185,7 +186,7 @@ def _save(fig, output, stem, files):
             bbox_inches="tight",
             metadata={"CreationDate": None, "ModDate": None} if extension == "pdf" else None,
         )
-        files.append(dict(path=str(path.resolve()), sha256=sha(path), bytes=path.stat().st_size))
+        files.append(dict(path=path.name, sha256=sha(path), bytes=path.stat().st_size))
     plt.close(fig)
 
 
@@ -574,7 +575,8 @@ def render_scan(
         raise ValueError("invalid plotting bins or estimator")
     if not channels or any(channel not in CHANNELS for channel in channels) or len(set(channels)) != len(channels):
         raise ValueError("channels must be unique U/O/P/S values")
-    scan, output = Path(scan).resolve(), Path(output).resolve()
+    scan = resolve_path(scan, base=Path.cwd())
+    output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     tables, context = scan_tables(
         scan,
@@ -619,7 +621,8 @@ def render_scan(
                     )
     receipt = dict(
         status="rendered_pending_visual_QA",
-        scan=str(scan),
+        scan=portable_path(scan, base=output),
+        path_schema=2,
         figures=len(files) // 2,
         files=files,
         channels=context["channels"],

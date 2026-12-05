@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
 from common.io.json import fingerprint, read_json, sha
+from common.io.references import portable_path, resolve_path
 from common.runtime.failures import ProtocolError
 from ehk.metrics.protocol import METRIC_PROTOCOL
 
@@ -155,7 +157,7 @@ def merge_measurement_contracts(contracts):
 
 def source_cases(source, plan):
     """Map normalized formal tasks to the two original immutable producer studies."""
-    source = Path(source).resolve()
+    source = resolve_path(source, base=Path.cwd())
     campaign = read_json(source / "campaign.json")
     cases, studies = {}, {}
     for policy in plan["parameters"]["policies"]:
@@ -245,7 +247,7 @@ def source_cases(source, plan):
 
 def authenticated_source(case, *, verify_raw=False, include_payload=False):
     """Validate small files and the producer's raw identity; optionally rehash gzip."""
-    folder = Path(case["directory"])
+    folder = resolve_path(case["directory"], base=Path.cwd())
     receipt = read_json(folder / "receipt.json")
     if receipt.get("binding_sha256") != case["producer"]["original_task_binding"]:
         raise ProtocolError("legacy receipt belongs to another producer/task")
@@ -282,7 +284,14 @@ def authenticated_source(case, *, verify_raw=False, include_payload=False):
     return identity, payload
 
 
-def import_record(case, task, plan, *, verify_raw=False):
+def source_identity_content(identity):
+    """Separate authenticated producer bytes from its historical machine location."""
+    content = deepcopy(identity)
+    content.get("producer", {}).pop("study_path", None)
+    return content
+
+
+def import_record(case, task, plan, *, verify_raw=False, destination=None):
     identity, payload = authenticated_source(case, verify_raw=verify_raw, include_payload=True)
     request, measured = payload["request.json"], payload["measurements.json"]
     if request != design.request(plan, task):
@@ -306,13 +315,21 @@ def import_record(case, task, plan, *, verify_raw=False):
     degrees = degree_values.astype(np.int64)
     if len(degrees) != plan["parameters"]["nodes"]:
         raise ProtocolError("legacy population size changed")
+    raw_path = resolve_path(case["directory"], base=Path.cwd()) / "history.jsonl.gz"
+    if destination is not None:
+        identity = deepcopy(identity)
+        producer = identity["producer"]
+        producer["study_path"] = portable_path(
+            resolve_path(producer["study_path"], base=Path.cwd()), base=Path(destination)
+        )
     return dict(
         summary=summary,
         indices=indices,
         degrees=degrees,
         raw=dict(
             format="smp-history-jsonl-gzip-v1",
-            path=str(Path(case["directory"]) / "history.jsonl.gz"),
+            path=str(raw_path) if destination is None else portable_path(raw_path, base=Path(destination)),
+            **({} if destination is None else {"path_base": "dataset"}),
             sha256=identity["files"]["history.jsonl.gz"],
             bytes=identity["raw_size_bytes"],
         ),

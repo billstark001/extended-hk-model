@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from common.io.json import fingerprint
+from common.io.references import resolve_path
 from common.runtime.failures import ProtocolError
 from common.storage.documents import DocumentStore, DocumentWrite, DocumentWriter, encode_document
 
@@ -77,7 +78,7 @@ class HistoryStore:
     """One SQLite owner; run and completion documents commit in one transaction."""
 
     def __init__(self, directory, readonly=False):
-        self.directory = Path(directory).resolve()
+        self.directory = resolve_path(directory, base=Path.cwd())
         self.path = self.directory / DATABASE
         self.documents = DocumentStore(self.path, readonly=True) if readonly else DocumentWriter(self.path)
         self._plan_fingerprint = None

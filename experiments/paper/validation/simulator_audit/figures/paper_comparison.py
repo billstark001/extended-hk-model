@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import asdict
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -13,12 +13,12 @@ import pandas as pd
 from matplotlib.ticker import MaxNLocator
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.numerics.kde import get_kde_pdf
 from common.plotting import setup_paper_params
 from common.statistics import student_t_mean_interval
 from common.storage.tables import RowTables
 from ehk.metrics.polarization import opinion_peak_count
-from experiments.paper.validation.simulator_audit import design
 
 VERSIONS = ('march', 'current')
 SETTINGS = ('st0', 'op0', 'op2', 'op6')
@@ -147,7 +147,8 @@ def _figure(tables, runs, curves, opinions, output):
             bounds = (1e3, 2e5)
             if ((values[list(VERSIONS)] < bounds[0]) | (values[list(VERSIONS)] > bounds[1])).any().any():
                 raise ValueError('triad cell means exceed the main-paper display range')
-            ax.set_xscale('log'); ax.set_yscale('log')
+            ax.set_xscale('log')
+            ax.set_yscale('log')
         else:
             lower = min(0., float(values[list(VERSIONS)].min().min()))
             upper = max(1., float(values[list(VERSIONS)].max().max()))
@@ -160,7 +161,8 @@ def _figure(tables, runs, curves, opinions, output):
         ax.set(xlabel='March reconstruction', ylabel='Current', title=title, xlim=bounds, ylim=bounds)
         ax.set_aspect('equal', adjustable='box')
         if metric != 'triads':
-            ax.xaxis.set_major_locator(MaxNLocator(4)); ax.yaxis.set_major_locator(MaxNLocator(4))
+            ax.xaxis.set_major_locator(MaxNLocator(4))
+            ax.yaxis.set_major_locator(MaxNLocator(4))
         if metric == 'ip':
             point = _select(values, {k: CASE[k] for k in KEYS}).iloc[0]
             ax.annotate('Case in (e–f)', xy=(point.march, point.current), xytext=(.18, .43),
@@ -199,7 +201,7 @@ def _figure(tables, runs, curves, opinions, output):
 
 
 def render(dataset, case_review, output):
-    dataset, case_review, output = (p.resolve() for p in (dataset, case_review, output))
+    dataset, case_review, output = (resolve_path(p, base=Path.cwd()) for p in (dataset, case_review, output))
     if output in (dataset, case_review) or output in dataset.parents or output in case_review.parents:
         raise ValueError('use a separate output directory')
     runs, curves, opinions, verified, study, receipt = _read(dataset, case_review)
@@ -213,10 +215,10 @@ def render(dataset, case_review, output):
     _table(output, 'largest_pathway_differences', largest)
     _figure(tables, runs, curves, opinions, output)
     result = dict(state='complete', created_at_utc=datetime.now(timezone.utc).isoformat(),
-        source_dataset=str(dataset), analysis_sha256=verified['analysis_sha256'], study_sha256=sha(dataset/'study.json'),
+        source_dataset=portable_path(dataset, base=output), analysis_sha256=verified['analysis_sha256'], study_sha256=sha(dataset/'study.json'),
         selected_versions={key: dict(git_head=study['builds'][key]['inputs']['git_head'],
                                      binary_sha256=study['builds'][key]['binary_sha256']) for key in VERSIONS},
-        case_review=str(case_review), case_table_sha256=receipt['outputs']['summary.sqlite'], selected_case=CASE,
+        case_review=portable_path(case_review, base=output), case_table_sha256=receipt['outputs']['summary.sqlite'], selected_case=CASE,
         renderer_sha256=sha(Path(__file__)), plot_style='common.plotting.setup_paper_params, serif/CM, 12-inch width',
         conditions=768, trajectories=1536, cells=96, independent_seed_blocks=8,
         interval_unit='mean within replicate across all 96 declared cells, then t interval over eight replicates',

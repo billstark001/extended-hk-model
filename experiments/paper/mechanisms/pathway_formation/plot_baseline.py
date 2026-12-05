@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,8 +18,10 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path
 from common.plotting import setup_paper_params
 from common.storage.documents import DocumentStore, DocumentWrite
+from ehk.analysis.statistics import analysis_protocol, source_identity
 from ehk.domain import ScenarioMetadata
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.protocol import metric_protocol
@@ -27,7 +29,6 @@ from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.trajectory import pathway_index
 from ehk.micro.observables import calc_active_step
 from ehk.micro.simulation import SimulationAdapter
-from ehk.analysis.statistics import analysis_protocol, source_identity
 from experiments.paper.mechanisms.pathway_formation.figure1_design import SNAPSHOT_TIMES, figure1_tasks
 from experiments.paper.paths import PATHWAY_FORMATION_OUTPUT
 from experiments.workspaces import workspace_dir
@@ -365,10 +366,16 @@ def render_figure(cases: tuple[CaseData, CaseData]) -> Figure:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, help="Raw run root; defaults to the local_mech workspace.")
-    parser.add_argument("--output", type=Path, help="Figure directory; defaults to EHK_PATHWAY_FORMATION_OUTPUT_DIR/figures.")
+    parser.add_argument(
+        "--output", type=Path, help="Figure directory; defaults to EHK_PATHWAY_FORMATION_OUTPUT_DIR/figures."
+    )
     args = parser.parse_args(argv)
     root = args.workspace.expanduser().resolve() if args.workspace is not None else workspace_dir("local_mech")
-    output = args.output.expanduser().resolve() if args.output is not None else PATHWAY_FORMATION_OUTPUT.resolve() / "figures"
+    output = (
+        args.output.expanduser().resolve()
+        if args.output is not None
+        else PATHWAY_FORMATION_OUTPUT.resolve() / "figures"
+    )
     from smp_bindings import RawSimulationRecord
 
     tasks = figure1_tasks()
@@ -389,12 +396,17 @@ def main(argv=None) -> int:
     output.mkdir(parents=True, exist_ok=True)
     implementation = {
         "experiments/paper/mechanisms/pathway_formation/plot_baseline.py": sha(__file__),
-        "experiments/paper/mechanisms/pathway_formation/figure1_design.py": sha(Path(__file__).with_name("figure1_design.py")),
+        "experiments/paper/mechanisms/pathway_formation/figure1_design.py": sha(
+            Path(__file__).with_name("figure1_design.py")
+        ),
         "src/common/plotting/core.py": sha(Path(__file__).resolve().parents[4] / "src/common/plotting/core.py"),
     }
     protocol = analysis_protocol()
-    key = fingerprint({"sources": sources, "analysis": protocol, "figure": implementation})
+    key = fingerprint(
+        {"sources": [source.fingerprint for source in sources], "analysis": protocol, "figure": implementation}
+    )
     database = output.parent / "derived" / "analysis.sqlite"
+    sources = [replace(source, directory=portable_path(source.directory, base=database.parent)) for source in sources]
     case_keys = {case.name: fingerprint((key, case.name)) for case in pair}
     with DocumentStore(database) as store:
         store.put_many(
@@ -415,7 +427,8 @@ def main(argv=None) -> int:
         plt.close(figure)
     provenance = {
         "figure": "EHK Figure 1",
-        "database": str(database),
+        "path_schema": 2,
+        "database": portable_path(database, base=output),
         "analysis_key": key,
         "implementation_sha256": implementation,
         "metric_protocol": metric_protocol(),

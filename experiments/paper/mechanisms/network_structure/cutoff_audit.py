@@ -17,6 +17,9 @@ from collections import Counter
 from pathlib import Path
 
 import matplotlib
+
+from common.io.references import portable_path
+
 matplotlib.use("Agg")
 import numpy as np
 import pandas as pd
@@ -106,8 +109,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
         return float(comparison(key, cutoff)["relative_percent"])
     def pair(key):
         return " / ".join(f"{pct(key, c):+.2f}%" for c in CUTOFFS)
-    database_options = " ".join(f'--database "{path.resolve().as_posix()}"' for path in databases)
-    database_labels = ", ".join(f"`{path.resolve().as_posix()}`" for path in databases)
+    database_options = " ".join(f'--database "{portable_path(path, base=destination)}"' for path in databases)
+    database_labels = ", ".join(f"`{portable_path(path, base=destination)}`" for path in databases)
     command = (f"{MODEL_ROOT.as_posix()}/.venv/Scripts/python.exe -m experiments.paper.mechanisms.network_structure.cutoff_audit "
                f'--history-scope {history_scope} {database_options} --output "{destination.resolve().as_posix()}"')
     design_text = (
@@ -143,7 +146,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
     for dimension, category, label in (("policy", "StructureM9", "St"), ("policy", "OpinionM9", "Op"),
                                        ("reposting", "off", "!R"), ("reposting", "on", "R")):
         ns = [count_index[c, dimension, category, group] for c in CUTOFFS for group in ("low", "high")]
-        if dimension == "policy": moved += ns[1]-ns[3]
+        if dimension == "policy":
+            moved += ns[1]-ns[3]
         lines.append(f"| {label} | {ns[0]:,} | {ns[1]:,} | {ns[2]:,} | {ns[3]:,} | {ns[1]-ns[3]:,} |")
     lines += ["", f"共 {moved:,} 条（{moved/len(records):.2%}）位于 `[0.6,0.7)`，提高分界后从高组进入低组。分组在运行结束后形成，条件间参数和 kh 组成不同；以下是设计集合的描述性均值比较，不是同初态／同种子的配对干预效应。", "",
               "## 主要均值比较", ""]
@@ -178,7 +182,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
     lines.append(f"{len(changes)} 项标准比较中，0.6 与 0.7 间有 {len(reversed_rows)} 项百分比符号变化：")
     for row in reversed_rows:
         lines.append(f"- `{row['comparison']}`，`{row['category'] or row['group']}`，`{row['metric']}`：{row['relative_percent_at_0_6']:+.4f}% → {row['relative_percent_at_0_7']:+.4f}%。")
-    if not reversed_rows: lines.append("- 无。")
+    if not reversed_rows:
+        lines.append("- 无。")
     lines += ["", "接近零的数值符号或排序变化不作统计效应解读；标准比较详见 `threshold_changes.csv`。高低组差距大小的算法排序另列于 `group_gap_comparison.csv`。较大 AUC 仅描述该运行归一化活动时钟内的局部模板相似度，不自动代表物理时间更早。旧文低组“稳定”也需要明确指标与描述尺度，不能仅凭柱形相近断言。", "",
               "## 图形与文件", "",
               "八面板顺序保持原 Figure 5：上排按算法，下排按转发；列为换边数、归一化换边时刻、Is AUC、闭合三元组。沿用 common.plotting 字体和线宽，输出矢量 PDF、300-dpi PNG 及外置 caption。两阈值共用论文固定纵轴：换边数1e3–1e4（对数）、时刻0–0.4、AUC 0.3–0.8、三元组1e3–2e5（对数）。坐标范围外的均值和SD端点仅在图中截断，数值表保留原值；负的时刻SD下界不代表负的时刻观测。", "",
@@ -209,9 +214,12 @@ def main():
     parser.add_argument("--expected-runs", type=int, help="Optional explicit override of the scope's frozen cohort check")
     args = parser.parse_args()
     from ehk.analysis.locations import resolve_statistics_databases
-    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
     from ehk.analysis.records import ScenarioStatistics
     from experiments.paper.mechanisms.network_structure.grouped_summary import history_in_scope, summarize
+    from experiments.paper.validation.pathway_metrics.primary_sources import (
+        PRIMARY_READER_SOURCES,
+        statistics_documents,
+    )
 
     source_hash = hashlib.sha256()
     records = []
@@ -308,7 +316,7 @@ def main():
                     "experiments/paper/mechanisms/network_structure/grouped_summary.py",
                     "src/ehk/analysis/trajectories.py", "src/common/plotting/core.py",
                     *PRIMARY_READER_SOURCES)
-    provenance = dict(databases=[str(path.resolve()) for path in databases], analysis_id=ANALYSIS, origins=["original-data2", "original-data3"],
+    provenance = dict(databases=[portable_path(path, base=args.output) for path in databases], analysis_id=ANALYSIS, origins=["original-data2", "original-data3"],
                       formal_all_history_runs=formal_n, selected_runs=len(records), history_scope=args.history_scope,
                       policy_histories={"StructureM9": [0], "OpinionM9": [0] if args.history_scope == "zero" else [0, 2, 6]},
                       selected_document_snapshot_sha256=source_hash.hexdigest(), snapshot_max_updated_ns=max(timestamps),

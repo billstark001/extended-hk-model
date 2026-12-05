@@ -3,14 +3,14 @@
 import json
 import subprocess
 from dataclasses import replace
-from ehk.domain import to_wire
-from tests.experiments import numerical_fixtures as f
-from experiments.paper.validation.pathway_metrics.alignment.contracts import PathStatus,PipelineStatus,PipelinePaths
+from pathlib import Path
 
 import pytest
 
 from common.experiments.lifecycle import session_lock
 from experiments.paper.validation.pathway_metrics.alignment import run as runner
+from experiments.paper.validation.pathway_metrics.alignment.contracts import PathStatus, PipelinePaths, PipelineStatus
+from tests.experiments import numerical_fixtures as f
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +69,9 @@ def test_complete_collection_automatically_aligns_and_reports(tmp_path, monkeypa
     ]
     assert result.state == "complete" and result.phase == "report"
     assert result.collection.completed_paths == 2
-    assert result.paths.collection == str(selected)
+    from common.io.references import resolve_path
+    assert resolve_path(result.paths.collection, base=output) == selected
+    assert not Path(result.paths.collection).is_absolute()
     assert runner.core.load_contract(output / "run_status.json",PipelineStatus) == result
     assert len(result.runner_sha256) == 64
 

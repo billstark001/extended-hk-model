@@ -106,7 +106,11 @@ def observe_persistent(
     if job_path.exists():
         # Preserve old job bytes. The native adapter normalizes the old job and
         # snapshot in memory using the same explicit root map.
-        saved = parse_dataclass(PersistentJob, json.loads(job_path.read_text()))
+        wire = json.loads(job_path.read_text())
+        if "summary_path" in wire:
+            from common.runtime.failures import ProtocolError
+            raise ProtocolError("binding or manifest changed; explicit job output-protocol migration is required")
+        saved = parse_dataclass(PersistentJob, wire)
         old_base = resolve_path(saved.base_path, base=job_path.parent)
         old_run = old_base / name
         old_trace = (resolve_path(saved.exposure_trace, base=old_run)

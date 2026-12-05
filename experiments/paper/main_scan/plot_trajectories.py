@@ -1,6 +1,6 @@
 import argparse
-from typing import Dict, Iterable, List, Sequence, Tuple
 from pathlib import Path
+from typing import Dict, Iterable, List, Sequence, Tuple
 
 import numpy as np
 from matplotlib import cm, colormaps
@@ -8,11 +8,12 @@ from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from sklearn.cluster import KMeans
 
-from experiments.paper.main_scan import design as cfg
+from common.io.references import portable_path
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
+from ehk.analysis.locations import resolve_statistics_databases
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.selection import read_statistics, select_statistics, source_counts
-from ehk.analysis.locations import resolve_statistics_databases
+from experiments.paper.main_scan import design as cfg
 from experiments.paper.paths import MAIN_SCAN_OUTPUT
 
 retweet_groups: List[float] = list(cfg.REPOST_AXIS)
@@ -249,7 +250,7 @@ def write_trajectory_caption(
     selected = select_statistics(session, lambda row: row.name.startswith("s_grad"))
     groups = _group_data(selected)
     lines = [
-        *[f"statistics_database: {database}" for database in databases],
+        *[f"statistics_database (caption-relative): {portable_path(database, base=stem.parent)}" for database in databases],
         f"Available completed trajectories: n={len(session)}.",
         "Panels pool rewiring/influence settings; each n counts valid trajectories in that repost/policy/history group.",
         "Density uses saved adaptive samples; cluster backbones are medians after resampling to a shared point-index grid.",

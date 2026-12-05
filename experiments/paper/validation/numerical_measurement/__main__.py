@@ -1,30 +1,30 @@
 """Audit binned KDE against explicit exact references on a completed canonical cohort."""
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
 import json
-from pathlib import Path
 from dataclasses import replace
-from ehk.domain import to_wire
-from experiments.paper.validation.numerical_measurement.contracts import RunStatus, RunPaths
+from pathlib import Path
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.io.json import atomic_json, sha
-
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+from ehk.domain import to_wire
 from experiments.paper.validation.numerical_measurement import collector, report
+from experiments.paper.validation.numerical_measurement.contracts import RunPaths, RunStatus
 
 
 def run(preparation, baseline, output, *, bins=collector.DEFAULT_BINS, concurrency=4, max_tasks=32, full=False,
         benchmark_states=64, repeats=3, make_figures=True, endpoint_complement=True):
     validate_concurrency(concurrency)
-    preparation, baseline, output = (Path(path).expanduser().resolve() for path in (preparation, baseline, output))
+    preparation, baseline, output = (resolve_path(path, base=Path.cwd()) for path in (preparation, baseline, output))
     if any(output == source or output in source.parents or source in output.parents for source in (preparation, baseline)):
         raise ValueError("experiment output must be separate from frozen evidence")
     if (output/"report").exists() and not (output/"report/report_inputs.json").is_file():
         raise ValueError("experiment report already exists without matching inputs")
     status = RunStatus(1,"running","collect",sha(Path(__file__)),endpoint_complement,
-        RunPaths(str(preparation),str(baseline),str(output/"collection"),str(output/"report")))
+        RunPaths(*(portable_path(path, base=output) for path in
+            (preparation, baseline, output/"collection", output/"report"))))
     with session_lock(output / "runtime"), interruptible():
         try:
             atomic_json(output / "run_status.json", status)

@@ -9,6 +9,7 @@ from pathlib import Path
 from common.io.atomic import atomic_path
 from common.io.json import atomic_json, read_json, sha
 from common.io.paths import reject_output_overlap
+from common.io.references import portable_path, resolve_path
 
 SOURCES = Path(__file__).with_name("certificate_sources.json")
 MODEL = Path(__file__).resolve().parents[5]
@@ -21,7 +22,8 @@ def export(source_root, output, *, layout="bundle"):
     accepts an archive root retaining the original artifact-relative paths.
     Neither layout requires an installed manuscript checkout or executable.
     """
-    source_root, output = Path(source_root).resolve(), Path(output).resolve()
+    source_root = resolve_path(source_root, base=Path.cwd())
+    output = Path(output).resolve()
     if layout not in ("bundle", "archive"):
         raise ValueError("unknown certificate source layout")
     reject_output_overlap(output, [source_root, MODEL])
@@ -63,7 +65,8 @@ def export(source_root, output, *, layout="bundle"):
     receipt = dict(
         provenance,
         export=dict(
-            source_root=str(source_root),
+            source_root=portable_path(source_root, base=output),
+            path_base="manifest",
             source_layout=layout,
             source_provenance_sha256=sha(SOURCES),
             exporter_sha256=sha(__file__),

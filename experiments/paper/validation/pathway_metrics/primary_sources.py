@@ -6,9 +6,10 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from common.io.references import portable_path
 from common.storage.documents import DocumentStore, decode_document
-from ehk.analysis.records import StatisticsStore
 from ehk.analysis.locations import resolve_statistics_databases
+from ehk.analysis.records import StatisticsStore
 
 PRIMARY_READER_SOURCES = (
     "experiments/paper/validation/pathway_metrics/primary_sources.py",
@@ -27,9 +28,12 @@ class SavedStatisticsDocument:
     document: dict
 
 
-def primary_database_paths(database):
+def primary_database_paths(database, *, base=None):
     """Record every primary source in read order, including a single input."""
-    return tuple(str(path.resolve()) for path in resolve_statistics_databases(database))
+    return tuple(
+        portable_path(path, base=base) if base is not None else str(path.resolve())
+        for path in resolve_statistics_databases(database)
+    )
 
 
 def statistics_documents(database, *, analysis_id=None, origins=None):

@@ -5,31 +5,32 @@ quartiles. The bars describe a fixed-design distribution, not uncertainty of
 the median. Pooling policies gives each policy/parameter-cell stratum equal
 weight; it never averages policy quantiles or pools individual episodes.
 """
+
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from itertools import product
 import json
 import math
+from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
 from matplotlib.layout_engine import ConstrainedLayoutEngine
+from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, LogLocator, MaxNLocator, NullLocator
-import numpy as np
 
 from common.io.paths import reject_output_overlap
+from common.io.references import resolve_path
 from common.plotting import setup_paper_params
 from common.plotting.figures import numeric_log_ticks
 from common.statistics import box_summary
-
 from experiments.paper.reposting.natural_evolution.analysis import AnalysisTables
 from experiments.paper.reposting.natural_evolution.design import DESIGNS, POINTS
-from experiments.paper.reposting.natural_evolution.figure_style import CHANNELS, CHANNEL_COLORS, POLICIES, P_VALUES
+from experiments.paper.reposting.natural_evolution.figure_style import CHANNEL_COLORS, CHANNELS, P_VALUES, POLICIES
 
 METRICS = ("mean_count", "loss_intensity", "regeneration_intensity", "rmst")
 CELLS = tuple(f"a{alpha:g}_q{q:g}" for alpha, q in POINTS)
@@ -44,17 +45,34 @@ def _finite(value: Any) -> bool:
 
 def _compact(row: Mapping[str, Any], *, strata: int, missing: Sequence[str] = ()) -> dict[str, Any]:
     """Use one scalar-only schema for pooled and already exported policy rows."""
-    return dict(policy=row["policy"], p=row["p"], channel=row["channel"], metric=row["metric"],
-                median=row.get("median"), q1=row.get("q1"), q3=row.get("q3"), mean=row.get("mean"),
-                selected_n=row["selected_n"], valid_n=row["valid_n"], na_n=row["na_n"],
-                strata_expected=strata, strata_supported=strata-len(missing),
-                missing_strata=json.dumps(list(missing)), status=row["status"],
-                quantile_method="weighted_empirical_left", na_reasons=row.get("na_reasons", "{}"))
+    return dict(
+        policy=row["policy"],
+        p=row["p"],
+        channel=row["channel"],
+        metric=row["metric"],
+        median=row.get("median"),
+        q1=row.get("q1"),
+        q3=row.get("q3"),
+        mean=row.get("mean"),
+        selected_n=row["selected_n"],
+        valid_n=row["valid_n"],
+        na_n=row["na_n"],
+        strata_expected=strata,
+        strata_supported=strata - len(missing),
+        missing_strata=json.dumps(list(missing)),
+        status=row["status"],
+        quantile_method="weighted_empirical_left",
+        na_reasons=row.get("na_reasons", "{}"),
+    )
 
 
-def summarize_pooled(points: Iterable[Mapping[str, Any]], *,
-                     cells: Sequence[str] = CELLS, policies: Sequence[str] = POLICIES,
-                     p_values: Sequence[float] = P_VALUES) -> list[dict[str, Any]]:
+def summarize_pooled(
+    points: Iterable[Mapping[str, Any]],
+    *,
+    cells: Sequence[str] = CELLS,
+    policies: Sequence[str] = POLICIES,
+    p_values: Sequence[float] = P_VALUES,
+) -> list[dict[str, Any]]:
     """Equal-stratum mixtures of per-simulation summaries, with explicit NA.
 
     Each supported cell/policy gets one unit of mixture mass and its finite
@@ -63,7 +81,7 @@ def summarize_pooled(points: Iterable[Mapping[str, Any]], *,
     a supported stratum is retained in the counts, as in the existing analysis.
     """
     expected = set(product(policies, cells))
-    if not expected or len(expected) != len(policies)*len(cells):
+    if not expected or len(expected) != len(policies) * len(cells):
         raise ValueError("unique, nonempty policy and parameter-cell strata required")
     groups: dict[tuple[Any, ...], list[Mapping[str, Any]]] = defaultdict(list)
     seen: set[tuple[Any, ...]] = set()
@@ -90,20 +108,29 @@ def summarize_pooled(points: Iterable[Mapping[str, Any]], *,
         block = groups[p, channel, metric]
         valid = [row for row in block if _finite(row.get("value"))]
         counts = Counter((row["policy"], row["parameter_cell"]) for row in valid)
-        missing = sorted(f"{policy}:{cell}" for policy, cell in expected-counts.keys())
-        weights = [1/counts[row["policy"], row["parameter_cell"]] for row in valid]
+        missing = sorted(f"{policy}:{cell}" for policy, cell in expected - counts.keys())
+        weights = [1 / counts[row["policy"], row["parameter_cell"]] for row in valid]
         stats = box_summary([row["value"] for row in valid], weights=weights) if not missing else box_summary([])
         reasons = Counter(str(row.get("status")) for row in block if not _finite(row.get("value")))
-        combined = dict(policy="pooled", p=p, channel=channel, metric=metric, **stats,
-                        selected_n=len(block), valid_n=len(valid), na_n=len(block)-len(valid),
-                        status="missing_cell_support" if missing else "estimated",
-                        na_reasons=json.dumps(dict(reasons), sort_keys=True))
+        combined = dict(
+            policy="pooled",
+            p=p,
+            channel=channel,
+            metric=metric,
+            **stats,
+            selected_n=len(block),
+            valid_n=len(valid),
+            na_n=len(block) - len(valid),
+            status="missing_cell_support" if missing else "estimated",
+            na_reasons=json.dumps(dict(reasons), sort_keys=True),
+        )
         result.append(_compact(combined, strata=len(expected), missing=missing))
     return result
 
 
-def load_line_data(analysis_directory, output_directory, *, horizon=128, tau=16,
-                   window_kind="epoch_age") -> dict[str, Any]:
+def load_line_data(
+    analysis_directory, output_directory, *, horizon=128, tau=16, window_kind="epoch_age"
+) -> dict[str, Any]:
     """Authenticate once and select the small main-window plotted slice.
 
     The original native inputs and all paths protected by the published
@@ -111,7 +138,7 @@ def load_line_data(analysis_directory, output_directory, *, horizon=128, tau=16,
     No source simulations, native collection databases or survival estimators
     are opened by this operation.
     """
-    analysis_directory = Path(analysis_directory).resolve()
+    analysis_directory = resolve_path(analysis_directory, base=Path.cwd())
     reject_output_overlap(output_directory, (analysis_directory,))
     with AnalysisTables(analysis_directory) as tables:
         reject_output_overlap(output_directory, (row["path"] for row in tables.binding["protected_inputs"]))
@@ -134,7 +161,7 @@ def load_line_data(analysis_directory, output_directory, *, horizon=128, tau=16,
     identities = {row["id"] for row in points}
     if identities != {row["task_id"] for row in binding["source_snapshot"]}:
         raise ValueError("plotted bridge slice does not cover the frozen selected simulations")
-    if len(points) != len(identities)*len(CHANNELS)*len(METRICS):
+    if len(points) != len(identities) * len(CHANNELS) * len(METRICS):
         raise ValueError("incomplete bridge simulation grid in plotted slice")
     summaries = summarize_pooled(points, p_values=p_values)
     by_policy = {}
@@ -152,8 +179,15 @@ def load_line_data(analysis_directory, output_directory, *, horizon=128, tau=16,
     if by_policy.keys() != expected_keys:
         raise ValueError("incomplete exported policy summary grid in plotted slice")
     summaries.extend(by_policy[key] for key in sorted(by_policy))
-    return dict(summaries=summaries, receipt=receipt, binding=binding, horizon=horizon,
-                tau=tau, window_kind=window_kind, p_values=list(p_values))
+    return dict(
+        summaries=summaries,
+        receipt=receipt,
+        binding=binding,
+        horizon=horizon,
+        tau=tau,
+        window_kind=window_kind,
+        p_values=list(p_values),
+    )
 
 
 def _stock_axis(ax: Axes, summaries: Sequence[Mapping[str, Any]]) -> None:
@@ -162,20 +196,24 @@ def _stock_axis(ax: Axes, summaries: Sequence[Mapping[str, Any]]) -> None:
     Positive stocks use a padded log range rather than a zero baseline. The
     same records can be supplied to multiple axes for a fair shared range.
     """
-    values = [row[field] for row in summaries if row.get("metric") == "mean_count"
-              and row.get("status") == "estimated"
-              and all(_finite(row.get(key)) for key in ("q1", "median", "q3"))
-              for field in ("q1", "q3")]
+    values = [
+        row[field]
+        for row in summaries
+        if row.get("metric") == "mean_count"
+        and row.get("status") == "estimated"
+        and all(_finite(row.get(key)) for key in ("q1", "median", "q3"))
+        for field in ("q1", "q3")
+    ]
     if any(value < 0 for value in values):
         raise ValueError("bridge stock quartiles must be nonnegative")
-    low, high = (min(values), max(values)) if values else (0., 0.)
+    low, high = (min(values), max(values)) if values else (0.0, 0.0)
     if low > 0:
-        padding = max(.12*math.log(high/low), math.log(1.12))
-        limits = low*math.exp(-padding), high*math.exp(padding)
+        padding = max(0.12 * math.log(high / low), math.log(1.12))
+        limits = low * math.exp(-padding), high * math.exp(padding)
         ax.set_yscale("log")
         ax.set_ylim(*limits)
         numeric_log_ticks(ax)
-        if limits[1]/limits[0] < 10:
+        if limits[1] / limits[0] < 10:
             candidates = LogLocator(base=10, subs=(1, 1.5, 2, 3, 4, 6, 8), numticks=16).tick_values(*limits)
             ticks = candidates[(candidates >= limits[0]) & (candidates <= limits[1])]
             if len(ticks) < 3:
@@ -184,12 +222,19 @@ def _stock_axis(ax: Axes, summaries: Sequence[Mapping[str, Any]]) -> None:
             ax.yaxis.set_major_locator(FixedLocator(ticks))
             ax.yaxis.set_minor_locator(NullLocator())
     else:
-        ax.set_yscale("symlog", linthresh=min(1., high) if high > 0 else 1., linscale=.6)
-        ax.set_ylim(0, high*1.15 if high > 0 else 1.)
+        ax.set_yscale("symlog", linthresh=min(1.0, high) if high > 0 else 1.0, linscale=0.6)
+        ax.set_ylim(0, high * 1.15 if high > 0 else 1.0)
 
 
-def draw_line_panels(axes: Sequence[Axes], summaries: Sequence[Mapping[str, Any]], *,
-                     policy="pooled", tau=16, labels=("d", "e", "f"), show_legends=True) -> None:
+def draw_line_panels(
+    axes: Sequence[Axes],
+    summaries: Sequence[Mapping[str, Any]],
+    *,
+    policy="pooled",
+    tau=16,
+    labels=("d", "e", "f"),
+    show_legends=True,
+) -> None:
     """Draw median/IQR curves, breaking lines at NA rather than inventing zero."""
     if len(axes) != 3 or len(labels) != 3:
         raise ValueError("three bridge axes and labels required")
@@ -201,38 +246,63 @@ def draw_line_panels(axes: Sequence[Axes], summaries: Sequence[Mapping[str, Any]
     for panel, (ax, metrics, title, label) in enumerate(zip(axes, PANEL_METRICS, TITLES, labels)):
         for metric, channel in product(metrics, CHANNELS):
             records = [lookup.get((p, channel, metric)) for p in p_values]
-            available = [row is not None and row.get("status") == "estimated"
-                         and all(_finite(row.get(field)) for field in ("median", "q1", "q3")) for row in records]
+            available = [
+                row is not None
+                and row.get("status") == "estimated"
+                and all(_finite(row.get(field)) for field in ("median", "q1", "q3"))
+                for row in records
+            ]
             centers = np.array([row["median"] if valid and row else np.nan for row, valid in zip(records, available)])
             low = np.array([row["q1"] if valid and row else np.nan for row, valid in zip(records, available)])
             high = np.array([row["q3"] if valid and row else np.nan for row, valid in zip(records, available)])
             if np.any(low > centers) or np.any(high < centers):
                 raise ValueError("bridge quartiles do not bracket their median")
-            ax.errorbar(p_values, centers, yerr=np.array([centers-low, high-centers]),
-                        color=CHANNEL_COLORS[channel], linestyle=EVENT_STYLES.get(metric, "-"),
-                        linewidth=1.4, marker=None, elinewidth=.75, capsize=2.4, capthick=.75)
+            ax.errorbar(
+                p_values,
+                centers,
+                yerr=np.array([centers - low, high - centers]),
+                color=CHANNEL_COLORS[channel],
+                linestyle=EVENT_STYLES.get(metric, "-"),
+                linewidth=1.4,
+                marker=None,
+                elinewidth=0.75,
+                capsize=2.4,
+                capthick=0.75,
+            )
         ax.set_title(f"({label}) {title}", loc="left")
         ax.set_xlabel(r"Repost probability $p$")
         ax.set_xticks(p_values, [f"{p:g}" for p in p_values])
-        ax.set_xlim(-.025, .525)
+        ax.set_xlim(-0.025, 0.525)
         if panel == 2:
             ax.set_ylabel(rf"RMST$_{{{tau:g}}}$ (native rounds)")
-            ax.set_ylim(0, tau*1.04)
+            ax.set_ylim(0, tau * 1.04)
         elif panel == 1:
-            ax.set_yscale("symlog", linthresh=1, linscale=.6)
+            ax.set_yscale("symlog", linthresh=1, linscale=0.6)
             ax.set_ylim(bottom=0)
             ax.set_ylabel("Events / 1,000 at-risk\nholder-rounds")
         else:
             _stock_axis(ax, chosen)
             ax.set_ylabel("Time-averaged bridge holders")
-        ax.grid(True, alpha=.3)
+        ax.grid(True, alpha=0.3)
         ax.set_axisbelow(True)
     if show_legends:
-        axes[0].legend(handles=[Line2D([], [], color=CHANNEL_COLORS[c], label=c) for c in CHANNELS],
-                       loc="lower left", ncol=3, fontsize=8, handlelength=1.7, columnspacing=.9)
-        axes[1].legend(handles=[Line2D([], [], color=".3", linestyle=style, label=label)
-                               for style, label in (("-", "Loss"), ("--", "Regeneration"))],
-                       loc="lower right", fontsize=8, handlelength=2.2)
+        axes[0].legend(
+            handles=[Line2D([], [], color=CHANNEL_COLORS[c], label=c) for c in CHANNELS],
+            loc="lower left",
+            ncol=3,
+            fontsize=8,
+            handlelength=1.7,
+            columnspacing=0.9,
+        )
+        axes[1].legend(
+            handles=[
+                Line2D([], [], color=".3", linestyle=style, label=label)
+                for style, label in (("-", "Loss"), ("--", "Regeneration"))
+            ],
+            loc="lower right",
+            fontsize=8,
+            handlelength=2.2,
+        )
 
 
 def line_caption(data: Mapping[str, Any], *, policy_split=False) -> str:
@@ -240,11 +310,13 @@ def line_caption(data: Mapping[str, Any], *, policy_split=False) -> str:
     qualifier = "SMOKE; " if receipt.get("study_profile") == "smoke" else ""
     qualifier += "PRELIMINARY; " if receipt.get("preliminary") else ""
     weighting = "Equal cell weights within each policy" if policy_split else "Equal policy × parameter-cell weights"
-    return (f"{qualifier}Bridge sample: {receipt.get('measured_runs')}/{receipt.get('selected_runs')} measured; "
-            f"{receipt.get('unavailable_runs', 0)} source unavailable. "
-            "Lines: median; bars: interquartile range (not confidence intervals).\n"
-            f"{weighting}; first union epoch, H={data['horizon']}; "
-            "continuous durations retain the recorded censoring rules.")
+    return (
+        f"{qualifier}Bridge sample: {receipt.get('measured_runs')}/{receipt.get('selected_runs')} measured; "
+        f"{receipt.get('unavailable_runs', 0)} source unavailable. "
+        "Lines: median; bars: interquartile range (not confidence intervals).\n"
+        f"{weighting}; first union epoch, H={data['horizon']}; "
+        "continuous durations retain the recorded censoring rules."
+    )
 
 
 def render_policy_supplement(data: Mapping[str, Any]) -> Figure:
@@ -253,9 +325,9 @@ def render_policy_supplement(data: Mapping[str, Any]) -> Figure:
     fig, axes = plt.subplots(2, 3, figsize=(13.8, 7.5), layout="constrained")
     engine = fig.get_layout_engine()
     if isinstance(engine, ConstrainedLayoutEngine):
-        engine.set(w_pad=.07, h_pad=.10, wspace=.06, hspace=.13)
+        engine.set(w_pad=0.07, h_pad=0.10, wspace=0.06, hspace=0.13)
     for row, (policy, name) in enumerate(zip(POLICIES, ("Opinion", "Structure"))):
-        labels = tuple("abcdef"[3*row:3*row+3])
+        labels = tuple("abcdef"[3 * row : 3 * row + 3])
         draw_line_panels(axes[row], data["summaries"], policy=policy, tau=data["tau"], labels=labels)
         axes[row, 0].set_title(f"({labels[0]}) {name} · Bridge stock", loc="left")
     policy_summaries = [row for row in data["summaries"] if row["policy"] in POLICIES]

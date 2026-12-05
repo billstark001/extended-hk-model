@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import setup_paper_params
 from ehk.analysis.bundle import read_bundle_manifest
 from ehk.analysis.storage import read_table, table_fingerprint, write_table
@@ -167,6 +168,7 @@ def _render(runs, contrasts, factorial, coverage, complete_contrasts, complete_f
 
 
 def analyze(directory: Path, output: Path, *, make_figures=True):
+    directory = resolve_path(directory, base=Path.cwd())
     created_at = datetime.now(timezone.utc).isoformat()
     plan, records = read_study(directory)
     if not records:
@@ -207,7 +209,7 @@ def analyze(directory: Path, output: Path, *, make_figures=True):
         write_table(output, f"{name}.csv.gz", table)
         table.to_csv(output / f"{name}.csv", index=False)
     report = shared_plot.analysis_report(
-        directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at
+        directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at, output=output
     )
     report.arms = tuple(
         (
@@ -229,7 +231,8 @@ def analyze(directory: Path, output: Path, *, make_figures=True):
 
 def render_bundle(bundle, output):
     """Render authenticated prepared tables without redecoding every raw observation."""
-    bundle, output = Path(bundle).resolve(), Path(output).resolve()
+    bundle = resolve_path(bundle, base=Path.cwd())
+    output = Path(output).resolve()
     data = bundle / "data"
     if output == bundle or output == data or data in output.parents or output in bundle.parents:
         raise ValueError("figure output must be separate from frozen bundle data")
@@ -254,7 +257,11 @@ def render_bundle(bundle, output):
         if any(table_fingerprint(output, name + ".csv.gz") != digest for name, digest in table_hashes.items()):
             raise ValueError("existing analysis tables differ from the selected bundle")
     output.mkdir(parents=True, exist_ok=True)
-    report = replace(report, source_directory=str(Path(manifest.observation_dataset).resolve()))
+    report = replace(
+        report,
+        source_directory=portable_path(resolve_path(manifest.observation_dataset, base=data), base=output),
+        raw_root=portable_path(resolve_path(report.raw_root, base=tables), base=output),
+    )
     atomic_json(output / "coverage.json", to_wire(report))
     runs, contrasts, factorial, coverage, complete_contrasts, complete_factorial = frames
     files = _render(

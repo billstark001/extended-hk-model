@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import TaskJournal, interruptible, session_lock
 from common.experiments.plans import coverage, freeze_manifest, freeze_plan, read_plan
 from common.io.json import atomic_json, fingerprint, read_json, sha
+from common.io.references import portable_path, resolve_path
 from common.runtime.environment import runtime_environment
 from common.runtime.failures import ProtocolError
 from common.runtime.process import run_isolated
@@ -20,7 +22,7 @@ from .store import META, HistoryStore
 
 
 def prepare(directory, *, profile="formal", policies=None):
-    directory = Path(directory).resolve()
+    directory = resolve_path(directory, base=Path.cwd())
     directory.mkdir(parents=True, exist_ok=True)
     plan = freeze_plan(directory / "plan.json", design.make_plan(profile, policies))
     with HistoryStore(directory) as store:
@@ -36,7 +38,7 @@ def prepare(directory, *, profile="formal", policies=None):
 
 
 def status(directory):
-    directory = Path(directory).resolve()
+    directory = resolve_path(directory, base=Path.cwd())
     plan = read_plan(directory / "plan.json")
     with HistoryStore(directory, readonly=True) as store:
         store.bind(plan)
@@ -47,7 +49,7 @@ def status(directory):
 
 
 def import_legacy(source_campaign, destination, *, concurrency=1, verify_raw=False, limit=None, profile="formal"):
-    destination = Path(destination).resolve()
+    destination = resolve_path(destination, base=Path.cwd())
     with session_lock(destination / "runtime"), interruptible():
         plan = (
             read_plan(destination / "plan.json")
@@ -83,12 +85,16 @@ def import_legacy(source_campaign, destination, *, concurrency=1, verify_raw=Fal
                 if saved is None:
                     return False
                 identity, _ = legacy.authenticated_source(cases[task["id"]], verify_raw=verify_raw)
-                if saved["provenance"].get("source_identity") != identity:
+                if legacy.source_identity_content(
+                    saved["provenance"].get("source_identity", {})
+                ) != legacy.source_identity_content(identity):
                     raise ProtocolError("adopted source changed after its authenticated import")
                 return True
 
             def compute(task):
-                return legacy.import_record(cases[task["id"]], task, plan, verify_raw=verify_raw)
+                return legacy.import_record(
+                    cases[task["id"]], task, plan, verify_raw=verify_raw, destination=destination
+                )
 
             def save(task, result):
                 store.put(task, plan, result)
@@ -115,7 +121,8 @@ def import_legacy(source_campaign, destination, *, concurrency=1, verify_raw=Fal
             destination / "import_receipt.json",
             dict(
                 **result,
-                source=str(Path(source_campaign).resolve()),
+                source=portable_path(resolve_path(source_campaign, base=Path.cwd()), base=destination),
+                path_base="manifest",
                 raw_rehashed=verify_raw,
                 plan_fingerprint=plan["plan_fingerprint"],
                 policy="Explicit adoption of an exploratory pilot; original producer identities retained",
@@ -150,16 +157,26 @@ def _compute_run(job):
     started = time.perf_counter()
     measured = measure_history(raw, request, binding["binary"])
     measured["summary"].update(wall_seconds=wall, measurement_seconds=time.perf_counter() - started)
+    producer = deepcopy(binding)
+    producer["binary"] = portable_path(binding["binary"], base=directory)
+    if "source" in producer.get("inputs", {}):
+        producer["inputs"]["source"] = portable_path(producer["inputs"]["source"], base=directory)
     return dict(
         summary=measured["summary"],
         indices=np.asarray(
             [[r["step"], r["ip"], r["is_index"], r["ih"]] for r in measured["trajectories"]], dtype=np.float64
         ),
         degrees=np.asarray([[r["node"], r["indegree"], r["outdegree"]] for r in measured["degrees"]], dtype=np.int64),
-        raw=dict(format="smp-history-jsonl-gzip-v1", path=str(raw), sha256=sha(raw), bytes=raw.stat().st_size),
+        raw=dict(
+            format="smp-history-jsonl-gzip-v1",
+            path=portable_path(raw, base=directory),
+            path_base="dataset",
+            sha256=sha(raw),
+            bytes=raw.stat().st_size,
+        ),
         provenance=dict(
             kind="formal-native-execution",
-            binding=binding,
+            binding=producer,
             measurement=history_measurement_protocol(),
             request_sha256=sha(folder / "request.json"),
             task_binding=task_binding,
@@ -269,7 +286,7 @@ def _bind_measurement_contract(directory, store, contract):
 
 
 def run(directory, *, micro_root, concurrency=4, policies=None, limit=None):
-    directory = Path(directory).resolve()
+    directory = resolve_path(directory, base=Path.cwd())
     with session_lock(directory / "runtime"), interruptible():
         plan = read_plan(directory / "plan.json")
         selected = set(policies or plan["parameters"]["policies"])

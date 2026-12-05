@@ -1,29 +1,29 @@
 """Small persistent runs verify paired histories and campaign lifecycle gates."""
-from experiments.paper.interventions.timing import study as timing_study, design as timing_design, analysis as timing_analysis
-
-
 import gzip
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
-from common.experiments.lifecycle import RunStatus
 from smp_bindings.model_state import load_snapshot
 from smp_bindings.trajectory import TrajectoryReader
 
-from ehk.domain import (freeze_plan,read_plan,Task,FullResult,StagedResult,Plan,Rng,StageGate,to_wire)
-from dataclasses import replace
-from tests.experiments import recommendation_fixtures as fixtures
+from common.experiments.lifecycle import RunStatus
 from common.io.json import sha
+from common.storage.documents import DocumentStore
+from ehk.analysis.storage import TASKS, StudyStore
+from ehk.domain import FullResult, Plan, Rng, StageGate, Task, freeze_plan, read_plan, to_wire
+from ehk.micro import paired as runtime
 from ehk.micro.scenarios import create_scenario_metadata
 from experiments.paper.interventions.staged_switching import analysis, design, study
-from ehk.micro import paired as runtime
-from ehk.analysis.storage import StudyStore, TASKS
-from common.storage.documents import DocumentStore
+from experiments.paper.interventions.timing import analysis as timing_analysis
+from experiments.paper.interventions.timing import design as timing_design
+from experiments.paper.interventions.timing import study as timing_study
 from experiments.paper.sensitivity.recommender_variants import design as variants_design
 from experiments.paper.sensitivity.recommender_variants import study as variants_study
+from tests.experiments import recommendation_fixtures as fixtures
 
 
 @pytest.fixture(scope="module")
@@ -264,9 +264,9 @@ def test_plan_only_lists_all_designs_without_starting_processes(small_design, mo
 
 
 def test_explicit_job_migration_preserves_full_checkpoint(smp_binary, tmp_path, small_design):
-    from tools.paper_records.migrate_jobs import migrate_jobs
     from common.io.json import atomic_json
     from common.runtime.failures import ProtocolError
+    from tools.paper_records.migrate_jobs import migrate_jobs
 
     first = runtime.observe(smp_binary, tmp_path, small_design, "full", "hold", [0, 16], checkpoints=[0, 16])
     raw = tmp_path / first.raw_record
@@ -275,6 +275,10 @@ def test_explicit_job_migration_preserves_full_checkpoint(smp_binary, tmp_path, 
     for path in jobs:
         old = json.loads(path.read_text())
         old.pop("result_protocol")
+        # The retired output protocol predates portable job anchors. Recreate
+        # its actual absolute-path representation, not a mixed new/old schema.
+        old.pop("path_base", None)
+        old["base_path"] = str(raw.parent)
         old["summary_path"] = str(raw / "observations.json")
         atomic_json(path, old)
     with pytest.raises(ProtocolError):

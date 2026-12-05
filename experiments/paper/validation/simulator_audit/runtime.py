@@ -4,13 +4,14 @@ from __future__ import annotations
 import gzip
 import json
 import os
-from pathlib import Path
 import subprocess
 import time
+from pathlib import Path
 
 from common.experiments.plans import freeze_manifest
 from common.io.atomic import atomic_path
 from common.io.json import fingerprint, read_json, sha
+from common.io.references import portable_path, resolve_path
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
 from common.runtime.native import build_executable, executable_path
@@ -26,15 +27,20 @@ def _compile(command, *, cwd, env, log):
         raise RuntimeError(f'native audit build failed with {result.returncode}; inspect {log}')
 
 
+def build_identity(inputs):
+    """Native content, patches, compiler and flags identify a build, not its mount."""
+    return {key: value for key, value in inputs.items() if key != "source"}
+
+
 def build(source, destination, *, march=False):
-    source, destination = Path(source).resolve(), Path(destination).resolve()
+    source, destination = resolve_path(source, base=Path.cwd()), Path(destination).resolve()
     if march and not any((source/'cmd/repro-audit').glob('*.go')):
         raise ValueError(
             f'March source {source} lacks cmd/repro-audit; select the '
             'repro/202603-58f8a49-deterministic branch in that worktree')
     destination.mkdir(parents=True, exist_ok=True)
     native = Path(__file__).parent / 'native'
-    inputs = dict(source=str(source), source_files=source_manifest(source),
+    inputs = dict(source=portable_path(source, base=destination), source_files=source_manifest(source),
         git_head=subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip(),
         tracked_patch_sha256=fingerprint(subprocess.check_output(['git', '-C', str(source), 'diff', 'HEAD'], text=True)),
         adapter={} if march else {p.name: sha(p) for p in (native/'modern').glob('*.go') if not p.name.endswith('_test.go')},
@@ -45,9 +51,9 @@ def build(source, destination, *, march=False):
     manifest = destination / 'build.json'
     if manifest.exists():
         saved = read_json(manifest)
-        if saved['inputs'] != inputs or not target.is_file() or sha(target) != saved['binary_sha256']:
+        if build_identity(saved['inputs']) != build_identity(inputs) or not target.is_file() or sha(target) != saved['binary_sha256']:
             raise ValueError('Native source or executable changed; use a new study directory')
-        return saved
+        return dict(saved, binary=str(target))
     env = runtime_environment()
     log = destination/'build.log'
     started = time.perf_counter()
@@ -65,10 +71,10 @@ def build(source, destination, *, march=False):
     if source_manifest(source) != inputs['source_files'] or (not march and inputs['adapter'] != {
             p.name:sha(p) for p in (native/'modern').glob('*.go') if not p.name.endswith('_test.go')}):
         raise ValueError('Native sources changed during compilation')
-    result = dict(inputs=inputs, binary=str(target), binary_sha256=sha(target), build_seconds=seconds,
+    result = dict(inputs=inputs, binary=portable_path(target, base=destination), binary_sha256=sha(target), build_seconds=seconds,
         build_info=subprocess.check_output(['go', 'version', '-m', str(target)], text=True))
     freeze_manifest(manifest, result)
-    return result
+    return dict(result, binary=str(target))
 
 
 def execute(binary, request, output):

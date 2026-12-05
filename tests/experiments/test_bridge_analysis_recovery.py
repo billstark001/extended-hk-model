@@ -1,14 +1,16 @@
 """Recover only complete, compatible raw statistics; never repeat estimation."""
-from contextlib import closing, redirect_stderr, redirect_stdout
+
 import io
 import json
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 from common.io.json import sha
+from common.io.references import resolve_path
 from common.storage.tables import RowTables
 from experiments.paper.reposting.natural_evolution import analysis
 from experiments.paper.reposting.natural_evolution.__main__ import main
@@ -40,8 +42,10 @@ class AnalysisRecoveryTests(unittest.TestCase):
         return study, source
 
     def recover(self, study, source, output, **kwargs):
-        with mock.patch("ehk.bridges.Reader", side_effect=AssertionError("must not read native episodes")), \
-                mock.patch.object(analysis, "_measure_task", side_effect=AssertionError("must not recompute statistics")):
+        with (
+            mock.patch("ehk.bridges.Reader", side_effect=AssertionError("must not read native episodes")),
+            mock.patch.object(analysis, "_measure_task", side_effect=AssertionError("must not recompute statistics")),
+        ):
             return analysis.analyze(study, output, reuse_statistics=source, **kwargs)
 
     def edit_binding(self, source, change):
@@ -68,16 +72,19 @@ class AnalysisRecoveryTests(unittest.TestCase):
         self.assertEqual(provenance["sqlite_sha256"], original_db)
         binding = json.loads((output / "analysis_manifest.json").read_text())
         self.assertEqual(binding["raw_statistics_version"], 1)
-        self.assertIn(str(source.resolve()), {row["path"] for row in binding["protected_inputs"]})
+        self.assertIn(source.resolve(), {resolve_path(row["path"], base=output) for row in binding["protected_inputs"]})
+        self.assertTrue(all(not Path(row["path"]).is_absolute() for row in binding["protected_inputs"]))
         rows, _ = analysis.read_export(output, "run_metrics")
         self.assertTrue(rows)
 
     def test_legacy_source_requires_the_published_producer_and_unchanged_numerical_dependencies(self):
         study, source = self.failed_source()
         producer_key = "experiments/paper/reposting/natural_evolution/analysis.py"
+
         def legacy(value):
             value.pop("raw_statistics_version")
             value["source_sha256"][producer_key] = next(iter(analysis.LEGACY_RAW_PRODUCERS))
+
         self.edit_binding(source, legacy)
         receipt = self.recover(study, source, self.root / "allowed")
         self.assertTrue(receipt["reused_statistics"]["legacy_producer"])
@@ -87,7 +94,9 @@ class AnalysisRecoveryTests(unittest.TestCase):
 
     def test_changed_dependency_and_unknown_contract_refuse_before_output_creation(self):
         study, source = self.failed_source()
-        self.edit_binding(source, lambda value: value["source_sha256"].update({analysis.RAW_DEPENDENCIES[0]: "changed"}))
+        self.edit_binding(
+            source, lambda value: value["source_sha256"].update({analysis.RAW_DEPENDENCIES[0]: "changed"})
+        )
         output = self.root / "changed"
         with self.assertRaisesRegex(ValueError, "numerical generator dependencies"):
             self.recover(study, source, output)
@@ -126,15 +135,27 @@ class AnalysisRecoveryTests(unittest.TestCase):
                         if mutation == "missing":
                             connection.execute("DELETE FROM run_metrics WHERE _row_id=1")
                         elif mutation == "duplicate":
-                            columns = [row[1] for row in connection.execute("PRAGMA table_info(run_metrics)") if row[1] != "_row_id"]
+                            columns = [
+                                row[1]
+                                for row in connection.execute("PRAGMA table_info(run_metrics)")
+                                if row[1] != "_row_id"
+                            ]
                             fields = ",".join('"' + field + '"' for field in columns)
-                            connection.execute("INSERT INTO run_metrics (" + fields + ") SELECT " + fields + " FROM run_metrics LIMIT 1")
+                            connection.execute(
+                                "INSERT INTO run_metrics ("
+                                + fields
+                                + ") SELECT "
+                                + fields
+                                + " FROM run_metrics LIMIT 1"
+                            )
                         elif mutation == "unknown":
                             connection.execute("UPDATE run_metrics SET id='not-selected' WHERE _row_id=1")
                         else:
                             connection.execute("UPDATE run_metrics SET pathway='wrong' WHERE _row_id=1")
                         connection.commit()
-                    with self.assertRaisesRegex(ValueError, "incomplete grid|duplicate grid|unknown task|identity differs"):
+                    with self.assertRaisesRegex(
+                        ValueError, "incomplete grid|duplicate grid|unknown task|identity differs"
+                    ):
                         self.recover(study, source, self.root / "rejected")
                 finally:
                     self.root = root
@@ -182,10 +203,12 @@ class AnalysisRecoveryTests(unittest.TestCase):
     def test_source_changed_during_backup_prevents_publication(self):
         study, source = self.failed_source()
         backup = RowTables.backup
+
         def changed(store, destination):
             backup(store, destination)
             path = source / "analysis_manifest.json"
             path.write_bytes(path.read_bytes() + b"\n")
+
         output = self.root / "rejected"
         with mock.patch.object(RowTables, "backup", changed), self.assertRaisesRegex(ValueError, "changed during"):
             self.recover(study, source, output)
@@ -195,7 +218,9 @@ class AnalysisRecoveryTests(unittest.TestCase):
         selected = task("one", "A")
         scopes, channels = ("union", "pair", "side0", "side1"), ("U", "O", "P", "S")
         rows = analysis._empty_rows(selected, "no_core_pair", channels, (64, 128, 256), (8, 16, 32), scopes=scopes)
-        groups = analysis._validate_metric_run(iter(rows), selected, "complete", channels, (64, 128, 256), (8, 16, 32), scopes)
+        groups = analysis._validate_metric_run(
+            iter(rows), selected, "complete", channels, (64, 128, 256), (8, 16, 32), scopes
+        )
         self.assertEqual(len(rows), 1920)
         self.assertEqual(len(groups), 1920)
 
@@ -214,10 +239,14 @@ class AnalysisRecoveryTests(unittest.TestCase):
 
     def test_cli_forwards_the_explicit_reuse_directory(self):
         receipt = dict(status="passed", statistics_reused=True)
-        with mock.patch.object(analysis, "analyze", return_value=receipt) as call, redirect_stdout(io.StringIO()) as stdout:
+        with (
+            mock.patch.object(analysis, "analyze", return_value=receipt) as call,
+            redirect_stdout(io.StringIO()) as stdout,
+        ):
             self.assertEqual(main(["analyze", "--study", "study", "--output", "new", "--reuse-statistics", "old"]), 0)
-        call.assert_called_once_with(Path("study"), Path("new"), preliminary=False, allow_unavailable=False,
-                                     reuse_statistics=Path("old"))
+        call.assert_called_once_with(
+            Path("study"), Path("new"), preliminary=False, allow_unavailable=False, reuse_statistics=Path("old")
+        )
         self.assertEqual(json.loads(stdout.getvalue()), receipt)
 
 

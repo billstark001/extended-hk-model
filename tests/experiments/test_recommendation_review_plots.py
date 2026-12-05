@@ -14,9 +14,9 @@ def test_bridge_review_keeps_one_influential_repeat_visible(tmp_path, monkeypatc
     monkeypatch.setattr(review_plots, "plt_save_and_close", lambda fig, path: figures.append(fig))
     rows = []
     for replicate, difference in enumerate((0, -0.892, 0)):
-        for arm, value in (("switch", 0), ("bridge", difference)):
+        for arm_name, value in (("switch", 0), ("bridge", difference)):
             rows.append({"task_id": str(replicate), "stage": "late", "influence": 0.1,
-                         "rewiring": 0.01, "repost": 0.1, "arm": arm,
+                         "rewiring": 0.01, "repost": 0.1, "arm": arm_name,
                          "epsilon": 0.45, "history": 0,
                          "separation_change": value, "excess_change": value})
     review_plots.plot_bridge_replicates(pd.DataFrame(rows), tmp_path, [(0.1, 0.01)])
@@ -87,4 +87,4 @@ def test_tables_only_cli_disables_full_parameter_figure_rendering(tmp_path, monk
     calls = []
     monkeypatch.setattr(plot, "analyze", lambda source, output, **options: calls.append((source, output, options)))
     plot.main([str(tmp_path / "source"), "--output", str(tmp_path / "tables"), "--tables-only"])
-    assert calls == [(tmp_path / "source", tmp_path / "tables", {"make_figures": False})]
+    assert calls == [(tmp_path / "source", tmp_path / "tables", {"make_figures": False, "manuscript_table": False})]

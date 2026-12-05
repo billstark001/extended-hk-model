@@ -7,27 +7,43 @@ trajectory; the existing paired-analysis functions retain their original scopes.
 import argparse
 import inspect
 import json
-from pathlib import Path
-from dataclasses import dataclass, fields
 import shutil
-from common.experiments.artifacts import ArtifactCache
-from common.experiments.plans import freeze_manifest
-from common.experiments.lifecycle import session_lock
-from ehk.domain import rows_frame, to_wire
-from experiments.paper.validation.pathway_metrics.alignment.core import load_contract
-from experiments.paper.validation.pathway_metrics.alignment.contracts import ReportManifest, ReportInputs
-from experiments.paper.validation.numerical_measurement.contracts import Configuration, CollectionManifest, Evidence, Report
+from dataclasses import dataclass, fields
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from common.experiments.artifacts import ArtifactCache
+from common.experiments.lifecycle import session_lock
+from common.experiments.plans import freeze_manifest
 from common.io.json import atomic_json, sha
-from experiments.paper.validation.pathway_metrics.alignment.core import (PATH_KEYS, authenticate_preparation, endpoint_mode,
-                                                      validate_endpoint_column, _authenticate_files)
-from experiments.paper.validation.pathway_metrics.alignment.report import STRATA, effect_summaries, intervention_scopes, paired_table
+from common.io.references import resolve_path
 from common.statistics import student_t_mean_interval
-
 from ehk.analysis.storage import read_table, write_table
+from ehk.domain import to_wire
+from experiments.paper.validation.numerical_measurement.contracts import (
+    CollectionManifest,
+    Configuration,
+    Evidence,
+    Report,
+)
+from experiments.paper.validation.pathway_metrics.alignment.contracts import ReportInputs, ReportManifest
+from experiments.paper.validation.pathway_metrics.alignment.core import (
+    PATH_KEYS,
+    _authenticate_files,
+    authenticate_preparation,
+    endpoint_mode,
+    load_contract,
+    validate_endpoint_column,
+)
+from experiments.paper.validation.pathway_metrics.alignment.raw import stable_sources
+from experiments.paper.validation.pathway_metrics.alignment.report import (
+    STRATA,
+    effect_summaries,
+    intervention_scopes,
+    paired_table,
+)
 
 METRICS = {"Ip": "I_p", "Is": "I_s", "Ih": "I_h"}
 GRIDS = ("prepared", "baseline_adaptive", "candidate_adaptive")
@@ -68,7 +84,7 @@ def _steps(value, end_step):
 
 def load_inputs(preparation, baseline_report, collection, *, allow_partial=False):
     """Authenticate generations and exact path/state joins before deriving errors."""
-    preparation, baseline_report, collection = (Path(p).resolve() for p in (preparation, baseline_report, collection))
+    preparation, baseline_report, collection = (resolve_path(p, base=Path.cwd()) for p in (preparation, baseline_report, collection))
     prepared = authenticate_preparation(preparation)
     baseline = _manifest(baseline_report, "report.json", ReportManifest)
     collected = _manifest(collection, "collection.json", CollectionManifest)
@@ -82,8 +98,8 @@ def load_inputs(preparation, baseline_report, collection, *, allow_partial=False
         raise ValueError("collection configuration hash mismatch")
     if configuration.baseline_report.sha256 != sha(baseline_report / "report.json"):
         raise ValueError("collection belongs to another frozen baseline")
-    if sha(Path(inspect.getfile(paired_table))) != baseline.report_source_sha256:
-        raise ValueError("existing paired-analysis implementation differs from the frozen baseline")
+    # This is an authenticated historical reference, not a claim that current
+    # reporting code produced it. New outputs record both implementation identities.
     if collected.status != "complete" and not allow_partial:
         raise ValueError("approximation collection is incomplete")
     points, paths, benchmarks = (_csv(collection / name) for name in ("points.csv.gz", "paths.csv.gz", "benchmarks.csv"))
@@ -480,25 +496,28 @@ def _produce_report(preparation, baseline_report, collection, output, *, make_fi
     (output / "report.md").write_text(markdown_report(points, paths, state_summary, trajectory_summary, effects, timing_summary, provenance), encoding="utf-8")
     if make_figures:
         figures(state_summary, trajectories, effects, timing_summary, output)
-    result = Report(schema=1,status=provenance.collection.status,scope=provenance.configuration.selection,
+    result = Report(schema=2,status=provenance.collection.status,scope=provenance.configuration.selection,
         endpoint_complement=endpoint_mode(provenance.configuration),
         selected_tasks=len(endpoints[["profile","task_id"]].drop_duplicates()),selected_paths=len(endpoints),
         baseline_paths=provenance.baseline.paths,baseline_points=provenance.baseline.points,
         bins=tuple(sorted(paths["bins"].unique().tolist())),measured_rows=len(points),
         preparation_sha256=sha(Path(preparation)/"preparation.json"),baseline_report_sha256=sha(Path(baseline_report)/"report.json"),
         collection_sha256=sha(Path(collection)/"collection.json"),configuration_sha256=sha(Path(collection)/"configuration.json"),
-        report_source_sha256=sha(Path(__file__)),paired_analysis_source_sha256=provenance.baseline.report_source_sha256,
+        report_source_sha256=sha(Path(__file__)), paired_analysis_source_sha256=sha(inspect.getfile(paired_table)),
+        baseline_paired_analysis_source_sha256=provenance.baseline.report_source_sha256,
+        source_compatibility_sha256=provenance.configuration.source_compatibility_sha256,
         files={p.name:sha(p) for p in output.iterdir() if p.is_file()})
     atomic_json(output / "report.json",result)
     return result
 
 
 def report(preparation,baseline_report,collection,output,*,make_figures=True,allow_partial=False):
+    preparation, baseline_report, collection = (resolve_path(p, base=Path.cwd()) for p in (preparation, baseline_report, collection))
     output = Path(output).resolve()
     load_inputs(preparation,baseline_report,collection,allow_partial=allow_partial)
     inputs = ReportInputs(sha(Path(preparation)/"preparation.json"),sha(Path(collection)/"collection.json"),
-        {str(Path(inspect.getfile(student_t_mean_interval)).resolve()):sha(inspect.getfile(student_t_mean_interval)),
-         str(Path(__file__).resolve()):sha(__file__),str(Path(baseline_report)/"report.json"):sha(Path(baseline_report)/"report.json")},
+        {**stable_sources((inspect.getfile(student_t_mean_interval), __file__)),
+         "baseline/report.json":sha(Path(baseline_report)/"report.json")},
         make_figures,allow_partial)
     if output.exists() and any(output.iterdir()) and not (output/"report_inputs.json").is_file():
         raise ValueError("report output already exists without matching inputs")

@@ -1,17 +1,19 @@
 """Frozen preparation and receipt-based recovery, without scientific execution."""
 
 import json
+import os
+import shutil
 from dataclasses import asdict, replace
-from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from common.storage.documents import DocumentStore
 from common.io.json import atomic_json, fingerprint, sha
-from experiments.paper.validation.pathway_metrics import study
-from experiments.paper.validation.pathway_metrics import collection as core
+from common.storage.documents import DocumentStore
 from ehk.micro.scenarios import create_scenario_metadata
+from experiments.paper.validation.pathway_metrics import collection as core
+from experiments.paper.validation.pathway_metrics import study
 
 
 @pytest.fixture
@@ -32,9 +34,22 @@ def prepared(tmp_path, monkeypatch):
         pass
     identity = core.RunIdentity("batch", "one")
     reference = core.PrimaryReference(
-        identity, "analysis", str(primary), core.source_identity(raw).fingerprint,
-        str(raw), create_scenario_metadata("one"), "fixture", "unavailable", 16,
-        .5, True, core.METRIC_REVISION, .8, .9, .7, 2,
+        identity,
+        "analysis",
+        str(primary),
+        core.source_identity(raw).fingerprint,
+        str(raw),
+        create_scenario_metadata("one"),
+        "fixture",
+        "unavailable",
+        16,
+        0.5,
+        True,
+        core.METRIC_REVISION,
+        0.8,
+        0.9,
+        0.7,
+        2,
     )
     current = [reference]
     monkeypatch.setattr(core, "load_primary", lambda *args, **kwargs: list(current))
@@ -42,8 +57,16 @@ def prepared(tmp_path, monkeypatch):
     selection.write_text(json.dumps({"schema": 1, "tasks": [{"origin": "batch", "name": "one"}]}))
     directory, database = tmp_path / "study", tmp_path / "comparison.sqlite"
     study.prepare(directory, primary, "analysis", selection, database, probe, expected_runs=1)
-    return SimpleNamespace(directory=directory, database=database, primary=primary, selection=selection, reference=reference,
-                           current=current, raw=raw, probe=probe)
+    return SimpleNamespace(
+        directory=directory,
+        database=database,
+        primary=primary,
+        selection=selection,
+        reference=reference,
+        current=current,
+        raw=raw,
+        probe=probe,
+    )
 
 
 def test_prepared_study_freezes_every_primary_database_and_passes_them_to_collection(prepared, monkeypatch):
@@ -51,10 +74,17 @@ def test_prepared_study_freezes_every_primary_database_and_passes_them_to_collec
     with DocumentStore(additional):
         pass
     directory = prepared.directory.parent / "multi-study"
-    study.prepare(directory, [prepared.primary, additional], "analysis", prepared.selection,
-                  prepared.database, prepared.probe, expected_runs=1)
+    study.prepare(
+        directory,
+        [prepared.primary, additional],
+        "analysis",
+        prepared.selection,
+        prepared.database,
+        prepared.probe,
+        expected_runs=1,
+    )
     manifest = study.load_manifest(directory)
-    expected = (str(prepared.primary.resolve()), str(additional.resolve()))
+    expected = ("../primary.sqlite", "../additional.sqlite")
     assert manifest.primary_databases == expected
     assert json.loads((directory / "study.json").read_text())["primary_databases"] == list(expected)
     calls = []
@@ -68,19 +98,28 @@ def test_comparison_output_cannot_overlap_any_primary_database(prepared):
     with DocumentStore(additional):
         pass
     with pytest.raises(ValueError, match="separate from primary"):
-        study.prepare(prepared.directory.parent / "overlap", [prepared.primary, additional],
-                      "analysis", prepared.selection, additional, prepared.probe, expected_runs=1)
+        study.prepare(
+            prepared.directory.parent / "overlap",
+            [prepared.primary, additional],
+            "analysis",
+            prepared.selection,
+            additional,
+            prepared.probe,
+            expected_runs=1,
+        )
 
 
-def test_old_single_database_manifest_schema_is_explicitly_rejected(prepared):
+def test_old_single_database_manifest_schema_is_read_without_rewriting(prepared):
     path = prepared.directory / "study.json"
     value = json.loads(path.read_text())
     value["schema"] = 1
     value["primary_database"] = value.pop("primary_databases")[0]
     value["manifest_sha256"] = fingerprint({key: item for key, item in value.items() if key != "manifest_sha256"})
     atomic_json(path, value)
-    with pytest.raises(ValueError, match="unsupported comparison study schema"):
-        study.load_manifest(prepared.directory)
+    before = path.read_bytes()
+    loaded = study.load_manifest(prepared.directory)
+    assert loaded.schema == 1 and loaded.primary_databases == (value["primary_database"],)
+    assert path.read_bytes() == before
 
 
 def commit_receipt(prepared, *, protocol_id=None, reference=None):
@@ -88,15 +127,21 @@ def commit_receipt(prepared, *, protocol_id=None, reference=None):
     protocol_id = protocol_id or manifest.protocol_id
     reference = reference or prepared.reference
     document = core.ComparisonResult(
-        1, "complete", protocol_id, reference,
-        (core.Observation(0, .2, 0., .4, .4), core.Observation(16, .8, .2, .6, .4)),
-        "simultaneous", 16, 16, .1, verified_graph_snapshots=(0, 16),
-        event_reader=core.EventReaderEvidence({"events": "fixture", "rewiring_events": "fixture"}, 0, 0, 0, 0., 0.),
+        1,
+        "complete",
+        protocol_id,
+        reference,
+        (core.Observation(0, 0.2, 0.0, 0.4, 0.4), core.Observation(16, 0.8, 0.2, 0.6, 0.4)),
+        "simultaneous",
+        16,
+        16,
+        0.1,
+        verified_graph_snapshots=(0, 16),
+        event_reader=core.EventReaderEvidence({"events": "fixture", "rewiring_events": "fixture"}, 0, 0, 0, 0.0, 0.0),
     )
     with DocumentStore(prepared.database) as store:
         store.put(core.NAMESPACE, core.result_key(protocol_id, reference), document)
-        store.put(core.PLAN_NAMESPACE, manifest.plan_id + ":status",
-                  {"state": "failed", "completed": 0, "failed": 1})
+        store.put(core.PLAN_NAMESPACE, manifest.plan_id + ":status", {"state": "failed", "completed": 0, "failed": 1})
 
 
 def test_actual_receipt_overrides_interrupted_or_stale_status(prepared):
@@ -104,6 +149,92 @@ def test_actual_receipt_overrides_interrupted_or_stale_status(prepared):
     actual = study.status(prepared.directory)
     assert (actual["complete"], actual["missing"], actual["failed"], actual["observations"]) == (1, 0, 0, 2)
     assert study.collect(prepared.directory, plan_only=True)["would_measure"] == 0
+
+
+def test_copied_study_resolves_shared_database_and_raw_from_new_root(prepared, monkeypatch):
+    commit_receipt(prepared)
+    root = prepared.directory.parent
+    destination = root.parent / (root.name + "-moved")
+    shutil.copytree(root, destination)
+    mapping = root.parent / (root.name + "-map.json")
+    mapping.write_text(json.dumps({"schema": 1, "roots": [{"from": str(root), "to": destination.name}]}))
+    before = sha(prepared.directory / "study.json")
+    monkeypatch.setenv("EHK_PATH_MAP", str(mapping))
+    monkeypatch.chdir(destination / "raw")
+    actual = study.status(destination / "study", verify_sources=True)
+    assert actual["complete"] == 1 and actual["observations"] == 2
+    assert study.collect(destination / "study", plan_only=True)["would_measure"] == 0
+    assert sha(prepared.directory / "study.json") == sha(destination / "study/study.json") == before
+    (destination / "comparison.sqlite").unlink()
+    # The original source remains available. Explicit relocation must not fall
+    # back to that database or silently report the original batch as complete.
+    assert study.status(destination / "study")["missing"] == 1
+
+
+def test_new_reference_and_protocol_identity_exclude_only_locations(prepared):
+    left = replace(prepared.reference, reference_schema=2)
+    right = replace(left, database="renamed/stats.sqlite", raw_directory="different/raw")
+    assert core.result_key("protocol", left) == core.result_key("protocol", right)
+    assert core.primary_digest(left) != core.primary_digest(replace(right, I_w=0.7))
+    protocol = study.load_manifest(prepared.directory).protocol
+    assert core.protocol_digest(protocol) == core.protocol_digest(
+        replace(protocol, probe_binary="new/location/probe.exe")
+    )
+    assert core.protocol_digest(protocol) != core.protocol_digest(replace(protocol, probe_sha256="different-producer"))
+
+
+def test_new_primary_reference_authenticates_raw_after_copy_without_preserving_times(tmp_path, monkeypatch):
+    from ehk.analysis.models import AnalysisOptions
+    from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+    from ehk.analysis.statistics import analysis_protocol
+
+    root = tmp_path / "source"
+    raw = root / "raw/one"
+    raw.mkdir(parents=True)
+    (raw / "metadata.json").write_bytes(b'{"content":"original"}')
+    source = core.source_identity(raw)
+    metadata = create_scenario_metadata("one")
+    row = ScenarioStatistics(
+        name="one",
+        origin="batch",
+        complete=True,
+        metric_revision=core.METRIC_REVISION,
+        endpoint_complement=True,
+        step=16,
+        pathway_integral=0.5,
+        p_index=np.array([0.7]),
+        g_index=np.array([0.8]),
+        h_index=np.array([0.9]),
+        last_opinion_peak_count=2,
+    )
+    with StatisticsStore(root / "primary.sqlite") as store:
+        store.put(
+            row,
+            analysis_id="analysis",
+            mode="gradation",
+            metadata=metadata,
+            protocol=analysis_protocol(AnalysisOptions(endpoint_complement=True)),
+            source=source,
+        )
+    left = core.load_primary(
+        root / "primary.sqlite", "analysis", [core.RunIdentity("batch", "one")], base=root, reference_schema=2
+    )[0]
+    moved = tmp_path / "renamed"
+    shutil.copytree(root, moved)
+    changed = moved / "raw/one/metadata.json"
+    os.utime(changed, ns=(1_000_000_000, 1_000_000_000))
+    monkeypatch.chdir(tmp_path)
+    right = core.load_primary(
+        "primary.sqlite", "analysis", [core.RunIdentity("batch", "one")], base=moved, reference_schema=2
+    )[0]
+    assert left.database == right.database == "primary.sqlite"
+    assert left.raw_directory == right.raw_directory == "raw/one"
+    assert core.primary_digest(left) == core.primary_digest(right)
+    changed.write_bytes(b'{"content":"modified"}')
+    with pytest.raises(ValueError, match="SHA256|content"):
+        core.load_primary(
+            "primary.sqlite", "analysis", [core.RunIdentity("batch", "one")], base=moved, reference_schema=2
+        )
 
 
 def test_another_protocol_is_not_counted_as_completed(prepared):
@@ -129,7 +260,7 @@ def test_changed_bindings_refuse_resume_before_computation(prepared, changed):
     elif changed == "raw":
         (prepared.raw / "graph-16.msgpack").write_bytes(b"different graph")
     elif changed == "primary":
-        prepared.current[0] = replace(prepared.reference, I_w=.7)
+        prepared.current[0] = replace(prepared.reference, I_w=0.7)
     else:
         path = prepared.directory / "study.json"
         value = json.loads(path.read_text())
@@ -166,8 +297,8 @@ def test_batch_is_previewed_then_frozen_without_replacing_full_design(prepared, 
 
 
 def previous_collector_protocol(protocol):
-    current_path = str(__import__("pathlib").Path(core.__file__).resolve())
-    previous_path = str(Path(current_path).parents[4] / "experiments/paper/pathway_index/cutoff_validation.py")
+    current_path = "model/experiments/paper/validation/pathway_metrics/collection.py"
+    previous_path = "model/experiments/paper/pathway_index/cutoff_validation.py"
     sources = dict(protocol.source_sha256)
     sources[previous_path] = sources.pop(current_path)
     return replace(protocol, source_sha256=sources)
@@ -187,30 +318,52 @@ def test_relocation_rejects_scientific_or_source_changes(prepared):
 
 
 @pytest.mark.parametrize("completed,pending", [(1, 1), (120, 392)])
-def test_explicit_relocation_retains_measurements_and_collects_only_unfinished_tasks(prepared, monkeypatch, completed, pending):
+def test_explicit_relocation_retains_measurements_and_collects_only_unfinished_tasks(
+    prepared, monkeypatch, completed, pending
+):
     current = study.load_manifest(prepared.directory)
     previous_protocol = previous_collector_protocol(current.protocol)
-    previous_id = fingerprint(previous_protocol)
+    previous_id = core.protocol_digest(previous_protocol)
     for index in range(1, completed + pending):
         name = f"run-{index}"
         raw = prepared.raw.parent / name
         raw.mkdir()
         for step in (0, 16):
             (raw / f"graph-{step}.msgpack").write_bytes(f"fixed graph {index}".encode())
-        prepared.current.append(replace(prepared.reference, identity=core.RunIdentity("batch", name), raw_directory=str(raw),
-                                        source_fingerprint=core.source_identity(raw).fingerprint,
-                                        metadata=replace(prepared.reference.metadata, UniqueName=name)))
+        prepared.current.append(
+            replace(
+                prepared.reference,
+                identity=core.RunIdentity("batch", name),
+                raw_directory=str(raw),
+                source_fingerprint=core.source_identity(raw).fingerprint,
+                metadata=replace(prepared.reference.metadata, UniqueName=name),
+            )
+        )
     previous_tasks = []
     for reference in prepared.current:
-        previous_tasks.append(study.PreparedTask(
-            reference.identity, core.result_key(previous_id, reference), fingerprint(reference),
-            reference.source_fingerprint, reference.raw_directory, 16, 2, (0, 16)))
+        previous_tasks.append(
+            study.PreparedTask(
+                reference.identity,
+                core.result_key(previous_id, reference),
+                fingerprint(reference),
+                reference.source_fingerprint,
+                reference.raw_directory,
+                16,
+                2,
+                (0, 16),
+            )
+        )
     source = prepared.directory.parent / "source-study"
     source.mkdir()
     atomic_json(source / "selection.json", {"schema": 1, "tasks": [asdict(item.identity) for item in previous_tasks]})
     value = json.loads((prepared.directory / "study.json").read_text())
-    value.update(study_id="source-study", protocol_id=previous_id, protocol=asdict(previous_protocol),
-                 selection_sha256=sha(source / "selection.json"), tasks=[asdict(item) for item in previous_tasks])
+    value.update(
+        study_id="source-study",
+        protocol_id=previous_id,
+        protocol=asdict(previous_protocol),
+        selection_sha256=sha(source / "selection.json"),
+        tasks=[asdict(item) for item in previous_tasks],
+    )
     value["manifest_sha256"] = fingerprint({key: item for key, item in value.items() if key != "manifest_sha256"})
     atomic_json(source / "study.json", value)
     for reference in prepared.current[:completed]:

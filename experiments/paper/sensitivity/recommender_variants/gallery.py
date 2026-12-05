@@ -1,150 +1,189 @@
 """Package completed sensitivity figures and original downloads in one offline HTML."""
+
 from __future__ import annotations
 
 import argparse
 import base64
-from datetime import datetime, timezone, timedelta
 import hashlib
 import json
-from pathlib import Path
 import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from common.io.atomic import atomic_path
 from common.io.json import sha
-
+from common.io.references import portable_path, resolve_path
 
 KINDS = {
-    'coverage': '任务覆盖', 'outcomes': '终点与曝光',
-    'differences_from_m9': '与 M9 比较', 'differences_from_random': '与 Random 比较',
-    'opinion_minus_structure': 'Opinion − Structure', 'ranked_noise_controls': '排序噪声对照',
-    'factor_effects': '因素效应', 'summary': '因素汇总', 'cells': '因素分格汇总',
+    "coverage": "任务覆盖",
+    "outcomes": "终点与曝光",
+    "differences_from_m9": "与 M9 比较",
+    "differences_from_random": "与 Random 比较",
+    "opinion_minus_structure": "Opinion − Structure",
+    "ranked_noise_controls": "排序噪声对照",
+    "factor_effects": "因素效应",
+    "summary": "因素汇总",
+    "cells": "因素分格汇总",
 }
 SCOPES = {
-    'core_e45_kh0': '核心网格 · ε=.45 · history=0',
-    'epsilon_e35_kh0': 'ε 敏感性 · ε=.35 · history=0',
-    'epsilon_e55_kh0': 'ε 敏感性 · ε=.55 · history=0',
-    'history_e45_kh2': '历史敏感性 · ε=.45 · history=2',
-    'history_e45_kh6': '历史敏感性 · ε=.45 · history=6',
+    "core_e45_kh0": "核心网格 · ε=.45 · history=0",
+    "epsilon_e35_kh0": "ε 敏感性 · ε=.35 · history=0",
+    "epsilon_e55_kh0": "ε 敏感性 · ε=.55 · history=0",
+    "history_e45_kh2": "历史敏感性 · ε=.45 · history=2",
+    "history_e45_kh6": "历史敏感性 · ε=.45 · history=6",
 }
-MIMES = {'png': 'image/png', 'pdf': 'application/pdf', 'svg': 'image/svg+xml'}
+MIMES = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
 
 def _json(path):
-    return json.loads(path.read_text(encoding='utf-8'))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _labels(source, relative):
     path = Path(relative)
-    if source == 'review':
-        scope, kind = path.stem.rsplit('_', 1)
-        category = '便携汇总'
-    elif source == 'metrics':
-        scope, kind, category = 'canonical', path.stem, '规范四指标'
+    if source == "review":
+        scope, kind = path.stem.rsplit("_", 1)
+        category = "便携汇总"
+    elif source == "metrics":
+        scope, kind, category = "canonical", path.stem, "规范四指标"
     else:
-        scope = path.parts[0] if len(path.parts) > 1 else 'all'
+        scope = path.parts[0] if len(path.parts) > 1 else "all"
         kind = path.stem
-        category = '覆盖' if scope == 'all' else ('合并对照' if path.parent.name == 'complete_cells' else '逐格点')
-    scope_label = SCOPES.get(scope, {'all': '全实验', 'canonical': '规范四指标'}.get(scope, scope))
-    context = ''
-    match = re.fullmatch(r'al(\d+)_q(\d+)_e(\d+)_kh(\d+)_p(\d+)', path.parent.name)
+        category = "覆盖" if scope == "all" else ("合并对照" if path.parent.name == "complete_cells" else "逐格点")
+    scope_label = SCOPES.get(scope, {"all": "全实验", "canonical": "规范四指标"}.get(scope, scope))
+    context = ""
+    match = re.fullmatch(r"al(\d+)_q(\d+)_e(\d+)_kh(\d+)_p(\d+)", path.parent.name)
     if match:
         alpha, q, epsilon, history, repost = map(int, match.groups())
-        context = f'α={alpha/100:g} · q={q/100:g} · p={repost/100:g} · ε={epsilon/100:g} · history={history}'
+        context = f"α={alpha / 100:g} · q={q / 100:g} · p={repost / 100:g} · ε={epsilon / 100:g} · history={history}"
     return dict(scope=scope_label, category=category, kind=KINDS.get(kind, kind), context=context)
 
 
 def package(analysis, review, output, *, metrics=None):
-    analysis, review, output = (p.resolve() for p in (analysis, review, output))
-    if output.suffix.lower() != '.html':
-        raise ValueError('output must be an HTML file')
+    analysis, review = (resolve_path(p, base=Path.cwd()) for p in (analysis, review))
+    output = Path(output).resolve()
+    if output.suffix.lower() != ".html":
+        raise ValueError("output must be an HTML file")
     assets, figures, inputs = {}, [], []
 
     def collect(root, image_root, manifest_path, source, *, require_complete=False):
         manifest = _json(manifest_path)
-        if require_complete and manifest.get('state') != 'complete':
-            raise ValueError('full sensitivity rendering is not complete')
-        files = manifest['files']
-        expected_png = {name for name in files if Path(name).suffix == '.png'}
-        actual_png = {p.relative_to(image_root).as_posix() for p in image_root.rglob('*.png')}
+        if require_complete and manifest.get("state") != "complete":
+            raise ValueError("full sensitivity rendering is not complete")
+        files = manifest["files"]
+        expected_png = {name for name in files if Path(name).suffix == ".png"}
+        actual_png = {p.relative_to(image_root).as_posix() for p in image_root.rglob("*.png")}
         if not expected_png or actual_png != expected_png:
-            raise ValueError(f'PNG inventory differs from the published manifest: {root}')
+            raise ValueError(f"PNG inventory differs from the published manifest: {root}")
         for name, expected in files.items():
-            path = (image_root/name).resolve()
+            path = (image_root / name).resolve()
             if not path.is_relative_to(image_root):
-                raise ValueError('figure path escapes the selected source')
+                raise ValueError("figure path escapes the selected source")
             if sha(path) != expected:
-                raise ValueError(f'changed figure: {path}')
-        inputs.append(dict(source=source, directory=str(root), manifest_sha256=sha(manifest_path)))
+                raise ValueError(f"changed figure: {path}")
+        inputs.append(
+            dict(
+                source=source,
+                directory=portable_path(root, base=output.parent),
+                path_base="manifest",
+                manifest_sha256=sha(manifest_path),
+            )
+        )
         for name in sorted(expected_png):
             path = Path(name)
             card = dict(id=len(figures), source=source, relative=name, **_labels(source, name), formats={})
             for ext, mime in MIMES.items():
-                relative = path.with_suffix('.'+ext).as_posix()
+                relative = path.with_suffix("." + ext).as_posix()
                 if relative not in files:
-                    if ext == 'pdf':
-                        raise ValueError(f'missing original PDF: {relative}')
+                    if ext == "pdf":
+                        raise ValueError(f"missing original PDF: {relative}")
                     continue
-                raw = (image_root/relative).read_bytes()
+                raw = (image_root / relative).read_bytes()
                 digest = hashlib.sha256(raw).hexdigest()
                 if digest != files[relative]:
-                    raise ValueError('source figure changed during packaging')
+                    raise ValueError("source figure changed during packaging")
                 if digest not in assets:
-                    assets[digest] = dict(mime=mime, bytes=len(raw), data=base64.b64encode(raw).decode('ascii'))
-                card['formats'][ext] = dict(sha256=digest, filename=source+'__'+relative.replace('/', '__'))
+                    assets[digest] = dict(mime=mime, bytes=len(raw), data=base64.b64encode(raw).decode("ascii"))
+                card["formats"][ext] = dict(sha256=digest, filename=source + "__" + relative.replace("/", "__"))
             figures.append(card)
 
-    collect(review, review/'figures', review/'figure_manifest.json', 'review')
-    collect(analysis, analysis, analysis/'render_manifest.json', 'analysis', require_complete=True)
+    collect(review, review / "figures", review / "figure_manifest.json", "review")
+    collect(analysis, analysis, analysis / "render_manifest.json", "analysis", require_complete=True)
     status, progress = {}, {}
     if metrics is not None:
-        metrics = metrics.resolve()
-        if (metrics/'run_status.json').is_file():
-            status = _json(metrics/'run_status.json')
-        if (metrics/'collection/progress.json').is_file():
-            progress = _json(metrics/'collection/progress.json')
+        metrics = resolve_path(metrics, base=Path.cwd())
+        if (metrics / "run_status.json").is_file():
+            status = _json(metrics / "run_status.json")
+        if (metrics / "collection/progress.json").is_file():
+            progress = _json(metrics / "collection/progress.json")
         # A completed canonical report is a separate product; incomplete report figures are not mixed in.
-        if status.get('state') == 'complete':
-            report = metrics/'report'
-            receipt = _json(report/'report.json')
-            if receipt.get('status') != 'complete':
-                raise ValueError('canonical metric report lacks a complete receipt')
-            files = {p.relative_to(report).as_posix(): sha(p) for p in report.rglob('*')
-                     if p.suffix.lstrip('.') in MIMES}
-            for name in sorted(name for name in files if name.endswith('.png')):
-                card = dict(id=len(figures), source='metrics', relative=name,
-                            **_labels('metrics', name), formats={})
+        if status.get("state") == "complete":
+            report = metrics / "report"
+            receipt = _json(report / "report.json")
+            if receipt.get("status") != "complete":
+                raise ValueError("canonical metric report lacks a complete receipt")
+            files = {
+                p.relative_to(report).as_posix(): sha(p) for p in report.rglob("*") if p.suffix.lstrip(".") in MIMES
+            }
+            for name in sorted(name for name in files if name.endswith(".png")):
+                card = dict(id=len(figures), source="metrics", relative=name, **_labels("metrics", name), formats={})
                 for ext, mime in MIMES.items():
-                    relative = Path(name).with_suffix('.'+ext).as_posix()
+                    relative = Path(name).with_suffix("." + ext).as_posix()
                     if relative in files:
-                        raw = (report/relative).read_bytes()
+                        raw = (report / relative).read_bytes()
                         digest = hashlib.sha256(raw).hexdigest()
                         if digest != files[relative]:
-                            raise ValueError('canonical report changed during packaging')
-                        assets.setdefault(digest, dict(mime=mime, bytes=len(raw), data=base64.b64encode(raw).decode('ascii')))
-                        card['formats'][ext] = dict(sha256=digest, filename='metrics__'+relative.replace('/', '__'))
+                            raise ValueError("canonical report changed during packaging")
+                        assets.setdefault(
+                            digest, dict(mime=mime, bytes=len(raw), data=base64.b64encode(raw).decode("ascii"))
+                        )
+                        card["formats"][ext] = dict(sha256=digest, filename="metrics__" + relative.replace("/", "__"))
                 figures.append(card)
-            inputs.append(dict(source='metrics', directory=str(report), report_sha256=sha(report/'report.json'),
-                               figure_hashes='snapshot hashes calculated at packaging'))
+            inputs.append(
+                dict(
+                    source="metrics",
+                    directory=str(report),
+                    report_sha256=sha(report / "report.json"),
+                    figure_hashes="snapshot hashes calculated at packaging",
+                )
+            )
     if not figures:
-        raise ValueError('no completed figures to package')
-    created = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=9))).isoformat(timespec='seconds')
-    payload = dict(metadata=dict(created_at_jst=created, inputs=inputs, packager_sha256=sha(Path(__file__)),
-                   figures=len(figures), downloads=sum(len(f['formats']) for f in figures),
-                   unique_resources=len(assets), original_bytes=sum(a['bytes'] for a in assets.values()),
-                   canonical_state=status.get('state', 'unknown'), canonical_phase=status.get('phase'),
-                   canonical_completed=progress.get('completed_paths'), canonical_total=progress.get('planned_paths')),
-                   figures=figures, assets=assets)
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False).replace('<', '\\u003c')
-    document = TEMPLATE.replace('@@PAYLOAD@@', encoded)
+        raise ValueError("no completed figures to package")
+    created = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=9))).isoformat(timespec="seconds")
+    payload = dict(
+        metadata=dict(
+            created_at_jst=created,
+            inputs=inputs,
+            packager_sha256=sha(Path(__file__)),
+            figures=len(figures),
+            downloads=sum(len(f["formats"]) for f in figures),
+            unique_resources=len(assets),
+            original_bytes=sum(a["bytes"] for a in assets.values()),
+            canonical_state=status.get("state", "unknown"),
+            canonical_phase=status.get("phase"),
+            canonical_completed=progress.get("completed_paths"),
+            canonical_total=progress.get("planned_paths"),
+        ),
+        figures=figures,
+        assets=assets,
+    )
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+    document = TEMPLATE.replace("@@PAYLOAD@@", encoded)
     output.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(output) as temporary:
-        temporary.write_text(document, encoding='utf-8', newline='\n')
-    return dict(output=str(output), figure_groups=len(figures), downloads=payload['metadata']['downloads'],
-                unique_resources=len(assets), bytes=output.stat().st_size, sha256=sha(output),
-                canonical_state=payload['metadata']['canonical_state'])
+        temporary.write_text(document, encoding="utf-8", newline="\n")
+    return dict(
+        output=str(output),
+        figure_groups=len(figures),
+        downloads=payload["metadata"]["downloads"],
+        unique_resources=len(assets),
+        bytes=output.stat().st_size,
+        sha256=sha(output),
+        canonical_state=payload["metadata"]["canonical_state"],
+    )
 
 
-TEMPLATE = r'''<!doctype html>
+TEMPLATE = r"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src blob:; base-uri 'none'">
 <title>推荐敏感性分析 · 单文件图册</title>
@@ -191,18 +230,18 @@ $('provenance').textContent=JSON.stringify({created_at_jst:meta.created_at_jst,p
 $('manifest').addEventListener('click',()=>save(new Blob([JSON.stringify(inventory,null,2)],{type:'application/json'}),'sensitivity-figure-inventory.json'));
 render();window.offlineGallery={figures:data.figures.length,downloads:meta.downloads,filter,resourceURL};
 </script></body></html>
-'''
+"""
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--analysis', type=Path, required=True)
-    parser.add_argument('--review', type=Path, required=True)
-    parser.add_argument('--metrics', type=Path, help='Canonical metric status/report snapshot, when available')
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument("--analysis", type=Path, required=True)
+    parser.add_argument("--review", type=Path, required=True)
+    parser.add_argument("--metrics", type=Path, help="Canonical metric status/report snapshot, when available")
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     print(json.dumps(package(args.analysis, args.review, args.output, metrics=args.metrics), indent=2))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

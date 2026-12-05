@@ -1,11 +1,22 @@
 """Typed contracts for the numerical KDE study; dictionaries are homogeneous maps."""
 from __future__ import annotations
+
 from dataclasses import dataclass
 from pathlib import Path
+
 from ehk.metrics.protocol import MetricProtocol
-from experiments.paper.validation.pathway_metrics.alignment.contracts import (ArtifactManifest, SourceConfiguration, CollectionReceipt,
-    PreparedPath, PreparedPoint, PathKey, ReportManifest, PreparationManifest)
 from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
+    ArtifactManifest,
+    CollectionReceipt,
+    PathKey,
+    PreparationManifest,
+    PreparedPath,
+    PreparedPoint,
+    ReportManifest,
+    SourceConfiguration,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class AdaptiveConfiguration:
@@ -45,6 +56,7 @@ class BaselineEvidence:
     collection_configuration_fingerprint: str
     comparison_sha256: str
     baseline_report: ReportIdentity
+    source_compatibility_sha256: str | None = None
 
 @dataclass(frozen=True, slots=True)
 class Selection:
@@ -86,6 +98,7 @@ class Configuration:
     metrics: NumericalSources
     metric_protocol: MetricProtocol
     exact_reference: str
+    source_compatibility_sha256: str | None = None
 
 @dataclass(frozen=True, slots=True)
 class DiagnosticObservation:
@@ -239,6 +252,8 @@ class Report(ArtifactManifest):
     configuration_sha256: str
     report_source_sha256: str
     paired_analysis_source_sha256: str
+    baseline_paired_analysis_source_sha256: str | None = None
+    source_compatibility_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

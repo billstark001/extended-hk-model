@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+from pathlib import PureWindowsPath
 
 import pytest
 
@@ -18,6 +19,7 @@ def test_catalog_moves_without_changing_references_and_rejects_changed_content(t
     monkeypatch.setenv("EHK_CATALOG", str(original / "catalog.json"))
     reference = portable_path(payload, base=original / "study")
     assert reference == "dataset:observations-1/raw/input.txt"
+    assert resolve_path(PureWindowsPath(reference), base=tmp_path) == payload
     expected = sha(payload)
     moved = tmp_path / "renamed"
     shutil.copytree(original, moved)

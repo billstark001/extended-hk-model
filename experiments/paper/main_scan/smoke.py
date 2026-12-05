@@ -1,15 +1,15 @@
 """Run an explicit bounded main-scan cohort through generation and rendering."""
 from __future__ import annotations
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
 from dataclasses import replace
 from pathlib import Path
 
 from common.experiments.plans import freeze_manifest
 from common.io.json import atomic_json
-from ehk.domain import OriginalProtocol, Plan, RANKED_TIE_RULE
+from common.io.references import portable_path
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
+from ehk.domain import RANKED_TIE_RULE, OriginalProtocol, Plan
 from ehk.micro.original import run_simulations
 from experiments.paper.main_scan import design
 
@@ -54,8 +54,8 @@ def run(directory, binary, *, concurrency=4, horizon=2048):
     trajectories(options)
     receipt = dict(schema=1, state='complete', scope='bounded workflow verification',
         runs=len(plan.tasks), horizon=horizon, analysis_id=measured.analysis_id,
-        primary_database=str(directory / 'statistics/stats-v3.sqlite'), origin='main-scan-smoke-20261201',
-        raw_root=str(directory / 'raw'), figures=sorted(str(p.relative_to(directory))
+        primary_database=portable_path(directory / 'statistics/stats-v3.sqlite', base=directory), origin='main-scan-smoke-20261201',
+        raw_root='raw', figures=sorted(p.relative_to(directory).as_posix()
             for p in (directory / 'rendered').rglob('*') if p.suffix in ('.pdf', '.png', '.svg')))
     if not receipt['figures']:
         raise RuntimeError('main-scan renderers produced no figures')

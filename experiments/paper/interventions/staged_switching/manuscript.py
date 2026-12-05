@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,6 +11,7 @@ from matplotlib.colors import TwoSlopeNorm
 from matplotlib.lines import Line2D
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import setup_paper_params
 from ehk.analysis import arms as shared_analysis
 from ehk.analysis import bundle as shared_bundle
@@ -504,6 +506,8 @@ def prepare(bundle, output):
     """Save self-contained plot data and an editable layout, without panel images."""
     bundle, output = Path(bundle), Path(output)
     specs = panel_specifications(bundle)
+    specs = replace(specs, source_dataset=portable_path(
+        resolve_path(specs.source_dataset, base=bundle / "data"), base=output))
     output.mkdir(parents=True, exist_ok=True)
     atomic_json(output / "plot_data.json", to_wire(specs))
     layout_path = output / "layout.json"
@@ -638,13 +642,13 @@ def compose(directory, *, output=None):
             "completed": specs.completed,
             "planned": specs.planned,
             "data_manifest_sha256": specs.data_manifest_sha256,
-            "plot_data": str(data_path.resolve()),
+            "plot_data": portable_path(data_path, base=output),
             "plot_data_sha256": sha(data_path),
-            "layout": str((directory / "layout.json").resolve()),
+            "layout": portable_path(directory / "layout.json", base=output),
             "panel_specifications_sha256": sha(data_path),
             "layout_sha256": sha(directory / "layout.json"),
             "renderer_sha256": sha(__file__),
-            "source_dataset": specs.source_dataset,
+            "source_dataset": portable_path(resolve_path(specs.source_dataset, base=directory), base=output),
             "plan_fingerprint": specs.plan_fingerprint,
             "files": {
                 p.name: sha(p) for p in sorted((output / "figures").iterdir()) if p.suffix in (".svg", ".pdf", ".png")

@@ -1,7 +1,5 @@
 """Paper statistics modes and input selection; formulas and persistence live in ehk.analysis."""
 
-from common.runtime.concurrency import validate_concurrency
-
 import os
 from dataclasses import dataclass, replace
 from functools import partial
@@ -9,18 +7,20 @@ from pathlib import Path
 from typing import Callable
 
 from common.experiments.registry import TaskRegistry
-from ehk.domain import ScenarioMetadata
+from common.runtime.concurrency import validate_concurrency
+from ehk.analysis.locations import statistics_database
 from ehk.analysis.models import AnalysisOptions, FirstPassage, PlanSummary
-from ehk.analysis.tasks import AnalysisConfig, get_statistics, statistics_complete, statistics_with_peaks_complete
 from ehk.analysis.records import ScenarioStatistics
 from ehk.analysis.statistics import analyze_statistics
-from ehk.analysis.locations import statistics_database
+from ehk.analysis.tasks import AnalysisConfig, get_statistics, statistics_complete, statistics_with_peaks_complete
+from ehk.domain import ScenarioMetadata
 from ehk.metrics.pathway import EXCESS_THRESHOLD, OBSERVATION_INTERVAL, SEPARATION_THRESHOLD
 from ehk.metrics.protocol import METRIC_REVISION
 from ehk.micro.observables import c
-from experiments.paths import SMP_PROBE_BINARY
-from experiments.workspaces import instance_name as resolve_instance_name, workspace_dir
 from experiments.paper import protocols as cfg
+from experiments.paths import SMP_PROBE_BINARY
+from experiments.workspaces import instance_name as resolve_instance_name
+from experiments.workspaces import workspace_dir
 
 # These 3 lists control which common statistics are present for each mode.
 EPS_COMMON_STATS = [
@@ -207,11 +207,13 @@ def run_mode(
                            include_pathway_probe, endpoint_complement, metadata_source, tuple(scenarios),
                            design=design, opinion_peak_distance=opinion_peak_distance, leiden_seed=leiden_seed)
 
+    if raw_root is not None and not origin:
+        raise ValueError("an explicit stable origin is required with raw_root; filesystem paths are not batch identities")
     return analyze_statistics(
         get_statistics,
         scenario_base_path,
         stats_db_path,
-        origin or (str(Path(scenario_base_path).resolve()) if raw_root else resolve_instance_name(instance_name)),
+        origin or resolve_instance_name(instance_name),
         scenarios,
         mode=mode,
         protocol=AnalysisOptions(

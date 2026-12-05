@@ -1,19 +1,28 @@
 """Independent exact-tie diagnostic for the two modern runtime sources."""
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 from common.experiments.plans import freeze_manifest
-from common.io.json import fingerprint, read_json, sha
+from common.io.json import canonical, fingerprint, read_json, sha
+from common.io.references import portable_path
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
+
 
 def permutation_audit(source, output, *, corrected):
     source, output = Path(source).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     native = Path(__file__).parent / 'native'
-    inputs = dict(source=str(source), source_sha256=fingerprint(source_manifest(source)),
+    inputs = dict(source=portable_path(source, base=output), source_sha256=fingerprint(source_manifest(source)),
                   test_sha256=sha(native / 'permutation_test.go'), corrected=corrected)
-    freeze_manifest(output / 'inputs.json', inputs)
+    manifest = output / 'inputs.json'
+    if manifest.exists():
+        saved = read_json(manifest)
+        if canonical({k:v for k,v in saved.items() if k != 'source'}) != canonical({k:v for k,v in inputs.items() if k != 'source'}):
+            raise ValueError('ID permutation audit inputs changed; use a new output')
+    else:
+        freeze_manifest(manifest, inputs)
     modfile = output / 'go.mod'
     modfile.write_text((native / 'go.mod').read_text() + '\nreplace smp => ' + json.dumps(str(source)) + '\n')
     env = runtime_environment()

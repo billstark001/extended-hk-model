@@ -16,18 +16,39 @@ from common.experiments.lifecycle import session_lock
 from common.experiments.plans import freeze_manifest
 from common.experiments.progress import Progress
 from common.io.json import atomic_json, canonical, fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.storage.documents import DocumentWriter
-from ehk.domain import (
-    ArmObservation, Binding, BundleManifest, FullResult, Plan, RecommendationProtocol,
-    RecommenderParams, StagedResult, Task, parse_binding, parse_dataclass, read_plan, rows_frame,
-)
 from ehk.analysis.bundle import read_bundle_manifest
 from ehk.analysis.storage import StudyStore, read_table, table_fingerprint, write_table
-
+from ehk.domain import (
+    ArmObservation,
+    Binding,
+    BundleManifest,
+    FullResult,
+    Plan,
+    RecommendationProtocol,
+    RecommenderParams,
+    StagedResult,
+    Task,
+    parse_binding,
+    parse_dataclass,
+    read_plan,
+    rows_frame,
+)
 from experiments.paper.validation.pathway_metrics.alignment.contracts import (
-    ArtifactManifest, ComparisonManifest, Coverage, PathProvenance, PreparedPath, PreparedPoint,
-    PreparationInput, PreparationInputs, PreparationManifest, PreparationSource,
-    PreparedTaskCheckpoint, PreparedTaskRow, Weighting,
+    ArtifactManifest,
+    ComparisonManifest,
+    Coverage,
+    PathProvenance,
+    PreparationInput,
+    PreparationInputs,
+    PreparationManifest,
+    PreparationSource,
+    PreparedPath,
+    PreparedPoint,
+    PreparedTaskCheckpoint,
+    PreparedTaskRow,
+    Weighting,
 )
 
 SCHEMA = 1
@@ -48,7 +69,14 @@ PATH_FIELDS = [*PATH_KEYS, *PROVENANCE, "source_dataset", "raw_directory", "star
 
 def load_contract(path, contract):
     """Parse a JSON document immediately at the file boundary."""
-    return parse_dataclass(contract, json.loads(Path(path).read_text(encoding="utf-8")))
+    wire = json.loads(Path(path).read_text(encoding="utf-8"))
+    # Historical execution metadata used workers; this rename does not change
+    # scientific inputs, and the authenticated source JSON stays untouched.
+    if ("workers" in wire and "concurrency" not in wire
+            and "concurrency" in getattr(contract, "__dataclass_fields__", {})):
+        wire = dict(wire, concurrency=wire["workers"])
+        del wire["workers"]
+    return parse_dataclass(contract, wire)
 
 
 def endpoint_mode(record) -> bool:
@@ -92,7 +120,7 @@ def _authenticate_files(root: Path, manifest: ArtifactManifest | BundleManifest)
 
 
 def authenticate_preparation(preparation) -> PreparationManifest:
-    preparation = Path(preparation).resolve()
+    preparation = resolve_path(preparation, base=Path.cwd())
     manifest = load_contract(preparation / "preparation.json", PreparationManifest)
     _authenticate_files(preparation, manifest)
     return manifest
@@ -111,7 +139,7 @@ class BundleLayout:
 
 
 def _bundle_layout(bundle, raw_root=None) -> BundleLayout:
-    bundle = Path(bundle).resolve()
+    bundle = resolve_path(bundle, base=Path.cwd())
     manifest = read_bundle_manifest(bundle)
     data, study = bundle / "data", bundle / "data/study"
     required = {"study/plan.json", "study/runtime/binding.json", "study/analysis.sqlite"}
@@ -124,7 +152,7 @@ def _bundle_layout(bundle, raw_root=None) -> BundleLayout:
         raise ValueError("portable bundle and frozen plan identity disagree")
     binding = parse_binding(json.loads((study / "runtime/binding.json").read_text()))
     return BundleLayout(bundle, data, study, data / "manifest.json", manifest, plan, binding,
-                        Path(raw_root or manifest.source_dataset).expanduser().resolve())
+                        resolve_path(raw_root, base=Path.cwd()) if raw_root is not None else resolve_path(manifest.source_dataset, base=data))
 
 
 def _binary(binding: Binding, name: str, arm: ArmObservation) -> str:
@@ -155,10 +183,11 @@ def _arms(result: StagedResult | FullResult):
 
 
 def _prepare_task(layout: BundleLayout, task: Task, result: StagedResult | FullResult,
-                  input_fingerprint: str) -> PreparedTaskCheckpoint:
+                  input_fingerprint: str, *, output: Path | None = None) -> PreparedTaskCheckpoint:
     from experiments.paper.validation.pathway_metrics.alignment.raw import _required_files
 
     metadata, profile = task.metadata, layout.plan.profile
+    anchor = output if output is not None else layout.raw_root
     task_row = PreparedTaskRow(profile, task.id, layout.plan.plan_fingerprint, fingerprint(task), canonical(metadata))
     points, paths = [], []
     for route in _arms(result):
@@ -193,7 +222,7 @@ def _prepare_task(layout: BundleLayout, task: Task, result: StagedResult | FullR
             raise ValueError("prepared recommendation task lacks its actual seed or coordinates")
         paths.append(PreparedPath(
             identity.profile, identity.task_id, identity.stage, identity.arm, identity.plan_fingerprint,
-            identity.binary_sha256, identity.raw_record, str(layout.raw_root), str(raw), steps[0], steps[-1],
+            identity.binary_sha256, identity.raw_record, portable_path(layout.raw_root, base=anchor), portable_path(raw, base=anchor), steps[0], steps[-1],
             True, route.prefix, hk.Tolerance, metadata.PostRetainCount, hk.Influence, hk.RewiringRate,
             hk.RepostRate, task.sensitivity, task.replicate, str(metadata.RNG.Seed1), str(metadata.RNG.Seed2),
             not missing, canonical(metadata), canonical(metadata.RNG), canonical(parameters), canonical(missing),
@@ -221,12 +250,14 @@ def _export_frame(output, name, frame, *, writer=None):
 
 def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
     """Resume per-task extraction; no raw trajectory or metric calculation runs."""
-    from ehk.analysis import storage
-    import ehk.domain
     import smp_bindings.domain
 
+    import ehk.domain
+    from ehk.analysis import storage
+    from experiments.paper.validation.pathway_metrics.alignment.raw import stable_sources
+
     output = Path(output).expanduser().resolve()
-    roots = {profile: str(Path(root).expanduser().resolve()) for profile, root in (raw_roots or {}).items()}
+    roots = {profile: str(resolve_path(root, base=Path.cwd())) for profile, root in (raw_roots or {}).items()}
     layouts = []
     verification = Progress(len(bundles), stream=sys.stderr)
     for source in bundles:
@@ -240,9 +271,10 @@ def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
     identities = [(layout.plan.profile, task.id) for layout in layouts for task in layout.plan.tasks]
     if len(identities) != len(set(identities)):
         raise ValueError("duplicate task across bundles; choose one generation per study")
-    inputs = PreparationInputs(1, tuple(PreparationInput(str(item.bundle), sha(item.manifest_path), item.plan.plan_fingerprint)
-                                       for item in layouts), roots, sha(__file__),
-        {str(Path(module.__file__).resolve()): sha(module.__file__) for module in (storage,ehk.domain,smp_bindings.domain)})
+    # Locations are published in preparation.json, never in extraction/cache identity.
+    inputs = PreparationInputs(2, tuple(PreparationInput("", sha(item.manifest_path), item.plan.plan_fingerprint)
+                                       for item in layouts), {}, sha(__file__),
+        stable_sources(module.__file__ for module in (storage, ehk.domain, smp_bindings.domain)))
     if output.exists() and any(output.iterdir()) and not (output / "preparation_inputs.json").is_file():
         raise ValueError("output already exists without matching preparation inputs; select a new destination")
     output.mkdir(parents=True, exist_ok=True)
@@ -267,10 +299,10 @@ def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
                         task_row = PreparedTaskRow(layout.plan.profile, task.id, layout.plan.plan_fingerprint,
                                                    fingerprint(task), canonical(task.metadata))
                         extracted = (PreparedTaskCheckpoint(fingerprint(inputs), fingerprint(task), False, task_row, (), ())
-                                     if saved is None else _prepare_task(layout, task, saved.result, fingerprint(inputs)))
+                                     if saved is None else _prepare_task(layout, task, saved.result, fingerprint(inputs), output=output))
                         writer.put("metric_comparison.prepare_tasks", key, extracted)
                     from experiments.paper.validation.pathway_metrics.alignment.raw import _required_files
-                    refreshed = tuple(replace(path,available=not (missing_files := _required_files(Path(path.raw_directory))),
+                    refreshed = tuple(replace(path,available=not (missing_files := _required_files(resolve_path(path.raw_directory, base=output))),
                         missing_files=canonical(missing_files)) for path in extracted.paths)
                     if refreshed != extracted.paths:
                         extracted=replace(extracted,paths=refreshed)
@@ -286,9 +318,9 @@ def prepare(bundles, output, *, raw_roots=None) -> PreparationManifest:
                     if not extracted.available:
                         missing.append(task.id)
                     progress.event(label, "cached" if cached else "complete")
-            sources.append(PreparationSource(str(layout.bundle), str(layout.manifest_path), sha(layout.manifest_path),
+            sources.append(PreparationSource(portable_path(layout.bundle, base=output), portable_path(layout.manifest_path, base=output), sha(layout.manifest_path),
                            layout.plan.plan_fingerprint, layout.plan.profile, len(layout.plan.tasks), available,
-                           tuple(missing), str(layout.raw_root), layout.binding))
+                           tuple(missing), portable_path(layout.raw_root, base=output), layout.binding))
         previous_path=output/"preparation.json"
         if not extraction_changed and previous_path.is_file():
             previous=load_contract(previous_path,PreparationManifest)
@@ -357,7 +389,7 @@ class ComparisonInputs:
 
 
 def compare(preparation, collection, output) -> ComparisonManifest:
-    preparation, collection, output = (Path(path).resolve() for path in (preparation, collection, output))
+    preparation, collection, output = (resolve_path(path, base=Path.cwd()) for path in (preparation, collection, output))
     authenticate_preparation(preparation)
     from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest
     source = load_contract(collection / "collection.json", CollectionManifest)

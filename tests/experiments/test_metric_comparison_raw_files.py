@@ -1,15 +1,16 @@
 """Saved-file inventory follows real graph names and excludes SQLite lock state."""
 
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
-from ehk.domain import freeze_plan
-from dataclasses import replace
-from tests.experiments import recommendation_fixtures as fixtures
-from common.io.json import atomic_json, fingerprint, save_result, sha
-from experiments.paper.validation.pathway_metrics.alignment import core, raw
-from experiments.paper.interventions.timing.design import generate_tasks
+from common.io.json import atomic_json, sha
 from ehk.analysis.storage import StudyStore
+from ehk.domain import freeze_plan
+from experiments.paper.interventions.timing.design import generate_tasks
+from experiments.paper.validation.pathway_metrics.alignment import core, raw
+from tests.experiments import recommendation_fixtures as fixtures
 
 
 def _raw_files(directory, graph_name="graph-0.msgpack.lz4"):
@@ -75,13 +76,19 @@ def test_preparation_uses_same_graph_inventory_as_raw_collection(tmp_path, graph
     assert pd.read_csv(output / "paths.csv").iloc[0]["available"]
 
 def test_source_identity_binds_the_metadata_and_history_decoders():
-    import ehk.domain
+    from pathlib import Path
+
     import smp_bindings.domain
     import smp_bindings.events_db
     import smp_bindings.model_state
     import smp_bindings.trajectory
-    from pathlib import Path
+
+    import ehk.domain
     source=raw._source_configuration()
     for module in (ehk.domain,smp_bindings.domain,smp_bindings.events_db,smp_bindings.model_state,smp_bindings.trajectory):
         path=Path(module.__file__).resolve()
-        assert source.source_sha256[str(path)]==sha(path)
+        expected = raw.stable_sources((path,))
+        assert len(expected) == 1
+        key = next(iter(expected))
+        assert source.source_sha256[key] == sha(path)
+        assert not Path(key).is_absolute()

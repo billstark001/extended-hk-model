@@ -12,8 +12,8 @@ from typing import TypeVar
 
 import pandas as pd
 
-from ehk.metrics.protocol import MetricProtocol
 from ehk.domain import Binding
+from ehk.metrics.protocol import MetricProtocol
 
 T = TypeVar("T")
 
@@ -156,6 +156,7 @@ class CollectionJob:
     configuration_fingerprint: str
     endpoint_complement: bool
     paths: tuple[PathJob, ...]
+    preparation: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)

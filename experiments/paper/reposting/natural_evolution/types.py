@@ -1,6 +1,9 @@
 """Frozen identities and protocols for the bridge dynamics study."""
+
 from __future__ import annotations
+
 from typing import Any, TypedDict
+
 from typing_extensions import NotRequired
 
 
@@ -46,3 +49,4 @@ class StudyManifest(TypedDict):
     source_sha256: dict[str, str]
     manifest_sha256: str
     source_selection: NotRequired[SourceSelection]
+    path_schema: NotRequired[int]

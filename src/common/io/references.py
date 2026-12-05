@@ -212,6 +212,9 @@ class ReferenceResolver:
                 raise ValueError("reference escapes its declared root")
         else:
             text = str(value)
+            if text.startswith(("dataset:", "repository:")):
+                # argparse Path values on Windows normalize URI separators.
+                text = text.replace("\\", "/")
             if text.startswith("repository:"):
                 identifier, _, relative = text[len("repository:"):].lstrip("/").partition("/")
                 root = self._repository(identifier)

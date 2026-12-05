@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ import pandas as pd
 from common.experiments.plans import read_plan
 from common.io.atomic import atomic_path
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.statistics import student_t_mean_interval
 from common.storage.documents import DocumentStore, encode_document
 from common.storage.tables import write_document_table
@@ -20,6 +22,19 @@ from .store import HistoryStore
 INDEX = ["alpha", "q", "p", "replicate"]
 EXTRA = ("iw", "mean_rewire_step", "active_step")
 ADDITIONAL_MEAN_METRICS = ("mean_rewire_step",)
+
+
+def _record_content(record):
+    """Identity of measurements and producer content, independent of mounts."""
+    value = deepcopy(record)
+    value.get("raw", {}).pop("path", None)
+    value.get("raw", {}).pop("path_base", None)
+    source = value.get("provenance", {}).get("source_identity", {})
+    source.get("producer", {}).pop("study_path", None)
+    binding = value.get("provenance", {}).get("binding", {})
+    binding.pop("binary", None)
+    binding.get("inputs", {}).pop("source", None)
+    return value
 
 
 def estimate(values):
@@ -79,7 +94,8 @@ def _summarize_contrasts(blocks):
 
 def analyze(directory, output):
     """Export a portable SQLite analysis and authenticated CSV; no raw/runtime access."""
-    directory, output = Path(directory).resolve(), Path(output).resolve()
+    directory = resolve_path(directory, base=Path.cwd())
+    output = Path(output).resolve()
     plan = read_plan(directory / "plan.json")
     with HistoryStore(directory, readonly=True) as store:
         store.bind(plan)
@@ -144,11 +160,13 @@ def analyze(directory, output):
     ).groupby(["policy", "kh", "p", "metric"]):
         e = estimate(block.difference)
         p_effects.append(dict(zip(["policy", "kh", "p", "metric"], identity), mean_difference=e.pop("mean"), **e))
+    # Container bytes remain authenticated by HistoryStore. A raw locator is
+    # deliberately excluded only from this derived scientific identity.
     source_identity = fingerprint(
-        [dict(task=row["task"], record=fingerprint(encode_document(row["record"]))) for row in saved]
+        [dict(task=row["task"], record=fingerprint(encode_document(_record_content(row["record"])))) for row in saved]
     )
     binding = dict(
-        schema=1,
+        schema=2,
         plan_fingerprint=plan["plan_fingerprint"],
         source_documents=source_identity,
         estimator_sha256=sha(Path(__file__)),
@@ -186,7 +204,8 @@ def analyze(directory, output):
             table.to_csv(temporary, index=False)
     receipt = dict(
         **binding,
-        study=str(directory),
+        study=portable_path(directory, base=output),
+        path_base="manifest",
         completed_runs=len(runs),
         independent_blocks=plan["parameters"]["replicates"],
         selection=plan["selection"],

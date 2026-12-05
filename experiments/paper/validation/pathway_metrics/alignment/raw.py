@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from common.runtime.concurrency import validate_concurrency
-
 import inspect
 import json
 import re
@@ -14,26 +12,50 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import scipy
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.experiments.plans import freeze_manifest
 from common.experiments.progress import Progress, duration
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import validate_concurrency
 from common.runtime.process import run_tasks
 from common.storage.documents import DocumentWrite, DocumentWriter, encode_document
-from ehk.domain import Rng, RecommenderParams, ScenarioMetadata, parse_binding, parse_dataclass, parse_metadata, rows_frame
+from ehk.analysis.storage import read_table, write_table
+from ehk.domain import (
+    RecommenderParams,
+    Rng,
+    ScenarioMetadata,
+    parse_binding,
+    parse_dataclass,
+    parse_metadata,
+    rows_frame,
+)
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.protocol import metric_protocol
 from ehk.metrics.state import MeasurementRecord
-from ehk.analysis.storage import read_table, write_table
-
 from experiments.paper.validation.pathway_metrics.alignment.contracts import (
-    CacheCounts, CollectionConfiguration, CollectionJob, CollectionManifest, CollectionOutcome,
-    CollectionProgress, CollectionReceipt, DistanceParameters, EvaluationRecord, MetricPoint,
-    PathJob, PathMeasurement, PathMetric, PathProvenance, PathStatus, PreparedPath, PreparedPoint,
-    SourceConfiguration, StatusCounts, table_records,
+    CacheCounts,
+    CollectionConfiguration,
+    CollectionJob,
+    CollectionManifest,
+    CollectionOutcome,
+    CollectionProgress,
+    CollectionReceipt,
+    DistanceParameters,
+    EvaluationRecord,
+    MetricPoint,
+    PathJob,
+    PathMeasurement,
+    PathMetric,
+    PathProvenance,
+    PathStatus,
+    PreparedPath,
+    PreparedPoint,
+    SourceConfiguration,
+    StatusCounts,
+    table_records,
 )
 from experiments.paper.validation.pathway_metrics.alignment.core import IW_SAMPLING_METHOD
 from experiments.paper.validation.pathway_metrics.alignment.receipts import receipt
@@ -44,13 +66,35 @@ POINT_COLUMNS = (*PATH_KEYS, "step", *SOURCE_KEYS, "I_p", "I_s", "I_h")
 PATH_COLUMNS = (*PATH_KEYS, *SOURCE_KEYS, "I_w", "sampling_method", "prefix_start", "trajectory_end", "endpoint_complement")
 
 
+def stable_sources(paths):
+    """Hash implementation files using declared repository/package-relative keys."""
+    import smp_bindings
+    model = Path(__file__).resolve().parents[5]
+    bindings = Path(smp_bindings.__file__).resolve().parent
+    result = {}
+    for value in paths:
+        path = Path(value).resolve()
+        if path.is_relative_to(model):
+            key = "model/" + path.relative_to(model).as_posix()
+        elif path.is_relative_to(bindings):
+            key = "smp/" + "smp_bindings/" + path.relative_to(bindings).as_posix()
+        else:
+            raise ValueError(f"implementation source has no declared repository: {path}")
+        if key in result:
+            if result[key] != sha(path):
+                raise ValueError(f"ambiguous implementation source: {key}")
+        result[key] = sha(path)
+    return dict(sorted(result.items()))
+
+
 def _source_configuration() -> SourceConfiguration:
-    from smp_bindings import RawSimulationRecord
-    import ehk.domain
     import smp_bindings.domain
-    import smp_bindings.model_state
     import smp_bindings.events_db
+    import smp_bindings.model_state
     import smp_bindings.trajectory
+    from smp_bindings import RawSimulationRecord
+
+    import ehk.domain
     from common.numerics import adaptive_discrete_sampling, area_under_curve
     from common.numerics.kde import get_kde_pdf
     from ehk.metrics.density import FittedDensity
@@ -70,7 +114,7 @@ def _source_configuration() -> SourceConfiguration:
     ))
     calculator = observables.distance_collector
     return SourceConfiguration(
-        sha(Path(__file__)), {str(path): sha(path) for path in sorted(sources)},
+        sha(Path(__file__)), stable_sources(sources),
         {"python": sys.version.split()[0], "numpy": np.__version__, "scipy": scipy.__version__},
         DistanceParameters(calculator.min_bandwidth, calculator.sample_count, calculator.max_kde_samples,
                            calculator.t_err, calculator.k),
@@ -189,6 +233,7 @@ class PathHeartbeat:
 def _measure(directory: Path, path: PreparedPath, points: tuple[PreparedPoint, ...], metrics=None,
              *, endpoint_complement=True) -> PathMeasurement:
     from smp_bindings import RawSimulationRecord
+
     from ehk.metrics.trajectory import pathway_index, sample_indices
 
     metrics = metrics or MeasurementEvaluator()
@@ -241,12 +286,12 @@ def _collect_group(job: CollectionJob) -> CollectionOutcome:
         path, observations = entry.path, entry.points
         identity = path.identity
         saved = receipt(job.output, "metric_comparison.paths", identity, CollectionReceipt)
-        directory = Path(path.raw_directory)
+        directory = resolve_path(path.raw_directory, base=job.preparation or job.output)
         if path.profile in job.raw_roots:
             directory = Path(job.raw_roots[path.profile]) / path.raw_record
         missing = _required_files(directory)
         state = PathStatus.pending(identity)
-        state = replace(state, raw_directory=str(directory))
+        state = replace(state, raw_directory=portable_path(directory, base=job.output))
         if saved is not None:
             if saved.configuration_fingerprint != job.configuration_fingerprint or saved.identity != identity:
                 raise ValueError("cached canonical metrics differ from the preparation or implementation")
@@ -279,17 +324,17 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, concurre
     from experiments.paper.validation.pathway_metrics.alignment import core
     from experiments.paper.validation.pathway_metrics.alignment.core import authenticate_preparation
 
-    preparation, output = Path(preparation).resolve(), Path(output).resolve()
+    preparation, output = resolve_path(preparation, base=Path.cwd()), Path(output).resolve()
     manifest = authenticate_preparation(preparation)
     if max_paths is not None and (type(max_paths) is not int or max_paths < 1):
         raise ValueError("max_paths must be a positive integer")
     if output == preparation or preparation in output.parents or output in preparation.parents:
         raise ValueError("raw collection must use a separate output directory")
-    roots = {profile: str(Path(root).expanduser().resolve()) for profile, root in (raw_roots or {}).items()}
+    roots = {profile: str(resolve_path(root, base=Path.cwd())) for profile, root in (raw_roots or {}).items()}
     paths = read_table(preparation, "paths.csv")
     points = read_table(preparation, "points.csv.gz")
     groups = points.groupby(list(PATH_KEYS), sort=False).indices
-    configuration = CollectionConfiguration(1, fingerprint(manifest), _source_configuration(), roots,
+    configuration = CollectionConfiguration(2, fingerprint(manifest), _source_configuration(), {},
                                             endpoint_complement, metric_protocol(endpoint_complement=endpoint_complement))
     selected = paths if max_paths is None else paths.iloc[:max_paths]
     selected_paths = table_records(selected, PreparedPath)
@@ -306,7 +351,7 @@ def collect_raw(preparation, output, *, max_paths=None, raw_roots=None, concurre
             key = (path.profile, path.task_id, path.stage, path.arm)
             observations = table_records(points.iloc[groups[key]], PreparedPoint)
             yield CollectionJob((path.profile, path.task_id), output, roots, fingerprint(configuration),
-                                endpoint_complement, (PathJob(path, observations),))
+                                endpoint_complement, (PathJob(path, observations),), preparation)
 
     def progress(state, last=None):
         counts = StatusCounts.count(outcomes.values())

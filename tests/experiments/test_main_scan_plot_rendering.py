@@ -110,7 +110,8 @@ def test_history_scope_means_use_the_declared_design_only(scope, expected):
     rows = [_row(value=.2), _row(value=.2), _row(value=.5, history=2), _row(value=.8, history=6),
             _row(value=100, history=3), _row(value=100, strategy="Random"),
             _row(value=.1, strategy="StructureM9"), _row(value=100, strategy="StructureM9", history=2)]
-    measure = lambda row: row.pathway_integral
+    def measure(row):
+        return row.pathway_integral
     mean, _ = plot.create_heatmap_evaluator(rows, "OpinionM9", history_scope=scope)(measure)
     mean_retweet, _ = plot.create_heatmap_evaluator_retweet(rows, 0., "OpinionM9", history_scope=scope)(measure)
     mean_st, _ = plot.create_heatmap_evaluator(rows, "StructureM9", history_scope=scope)(measure)
@@ -166,8 +167,11 @@ def test_cli_applies_one_scope_to_heatmaps_summary_and_captions(
     for stem in ("grad_and_pol_trad_index", "p_active_step"):
         caption = (figure_dir / f"{stem}_caption.txt").read_text(encoding="utf-8")
         assert "analysis_ids: revision-fixture, revision-other" in caption
-        assert f"statistics_database: {database.resolve()}" in caption
-        assert f"statistics_database: {other_database.resolve()}" in caption
+        from common.io.references import resolve_path
+
+        inputs = [line.split(": ", 1)[1] for line in caption.splitlines()
+                  if line.startswith("statistics_database (caption-relative): ")]
+        assert [resolve_path(value, base=figure_dir) for value in inputs] == [database.resolve(), other_database.resolve()]
         assert "origins: other-source, raw-fixture" in caption
         assert "source raw-fixture: snapshot n=1; selected history scope n=1" in caption
         assert f"source other-source: snapshot n=2; selected history scope n={expected_n - 1}" in caption

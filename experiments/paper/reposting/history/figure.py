@@ -23,6 +23,7 @@ import common.plotting.core as plotting_core
 import common.plotting.files as plotting_files
 from common.io.atomic import atomic_path
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import PAPER_WIDTH, setup_paper_params
 from common.plotting.files import save_figure
 
@@ -100,7 +101,7 @@ def _validate_means(frame, metrics, label):
 
 
 def _read_tables(directory):
-    directory = Path(directory).expanduser().resolve()
+    directory = resolve_path(directory, base=Path.cwd())
     receipt_path = directory / "analysis_receipt.json"
     receipt_bytes = receipt_path.read_bytes()
     receipt = json.loads(receipt_bytes)
@@ -114,9 +115,12 @@ def _read_tables(directory):
         frame = pd.read_csv(BytesIO(raw))
         _validate_means(frame, metrics, name)
         frames[name] = frame
-        identities[name] = dict(path=str(path), sha256=digest, bytes=len(raw))
+        identities[name] = dict(path=path.name, path_base="analysis", sha256=digest, bytes=len(raw))
     identities["analysis_receipt.json"] = dict(
-        path=str(receipt_path), sha256=hashlib.sha256(receipt_bytes).hexdigest(), bytes=len(receipt_bytes)
+        path=receipt_path.name,
+        path_base="analysis",
+        sha256=hashlib.sha256(receipt_bytes).hexdigest(),
+        bytes=len(receipt_bytes),
     )
     return frames, identities, receipt
 
@@ -340,6 +344,8 @@ def _raw_means(means, stem, numerical_sha, root):
 
 def plot(tables: Path, output: Path):
     """Render one five-panel raw-mean figure from two authenticated mean tables."""
+    tables = resolve_path(tables, base=Path.cwd())
+    tables = resolve_path(tables, base=Path.cwd())
     frames, source_files, source_receipt = _read_tables(tables)
     output = Path(output).expanduser().resolve()
     if output == Path(tables).expanduser().resolve():
@@ -357,6 +363,8 @@ def plot(tables: Path, output: Path):
             module.__name__: sha(Path(module.__file__)) for module in (plotting_core, plotting_files)
         },
         source_files=source_files,
+        source_analysis=portable_path(tables, base=output),
+        source_path_base="manifest",
         source_analysis_schema=source_receipt.get("schema"),
         design=dict(
             policies=list(POLICIES),

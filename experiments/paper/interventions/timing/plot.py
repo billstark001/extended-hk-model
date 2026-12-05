@@ -3,11 +3,13 @@ import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+
 import pandas as pd
+
 from common.io.json import atomic_json
 from common.plotting import setup_paper_params
-from ehk.domain import TimingSummary, parse_binding, rows_frame, to_wire
 from ehk.analysis.storage import write_table
+from ehk.domain import TimingSummary, parse_binding, rows_frame, to_wire
 from ehk.plotting import effects
 from experiments.paper.interventions.timing import analysis
 from experiments.paper.interventions.timing.labels import label
@@ -45,7 +47,7 @@ def analyze(directory, output, *, make_figures=True):
         write_table(output, f"{name}.csv.gz", table)
         table.to_csv(output / f"{name}.csv", index=False)
     report = effects.analysis_report(directory, plan, records, binding, coverage_rows, coverage,
-                                     complete_ids, completed, created_at)
+                                     complete_ids, completed, created_at, output=output)
     report.latest_fallback_count = int(((runs["arm"] == "state") & runs["switch_fallback"]).sum())
     primary = contrasts[(contrasts["control"] == "fixed") & (contrasts["setting"] == "all")
                         & (contrasts["metric"] == "separation_change")]

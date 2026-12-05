@@ -1,42 +1,68 @@
 """Validate binned KDE with exact references recomputed on frozen raw histories."""
 
-from common.runtime.concurrency import validate_concurrency
-
 import hashlib
 import inspect
 import json
 import sys
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import scipy
 
 from common.experiments.lifecycle import interruptible, session_lock
 from common.experiments.plans import freeze_manifest
+from common.experiments.progress import Progress
 from common.io.json import atomic_json, fingerprint, sha
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import validate_concurrency
 from common.runtime.process import run_tasks
-from experiments.paper.validation.pathway_metrics.alignment import core, raw
-from experiments.paper.validation.pathway_metrics.alignment import report as baseline_reporting
+from common.storage.documents import DocumentWrite, DocumentWriter, encode_document
+from ehk.analysis.storage import write_table
+from ehk.domain import parse_dataclass, rows_frame
+from ehk.metrics.density import DensityDiagnostics
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.state import MeasurementRecord
-from ehk.metrics.density import DensityDiagnostics
-from ehk.domain import parse_dataclass, rows_frame
-from common.experiments.progress import Progress
-from experiments.paper.validation.pathway_metrics.alignment.contracts import (CollectionConfiguration, CollectionManifest as MainCollection,
-    CollectionReceipt, PipelineStatus, ReportManifest, PreparedPath, PathKey, table_records, CollectionProgress, CacheCounts, StatusCounts)
-from ehk.analysis.storage import write_table
-from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
 from experiments.paper.validation.numerical_measurement.contracts import (
-    ActivityConfiguration, AdaptiveConfiguration, BaselineEvidence, BaselinePoint, BenchmarkKey,
-    CollectionManifest, Configuration, DiagnosticObservation, GroupResult, Job,
-    NumericalSources, PathEntry, PathResult, PathRow, PathStatus, PointRow, Receipt, ReportIdentity,
-    Selection, TimingRow,
+    ActivityConfiguration,
+    AdaptiveConfiguration,
+    BaselineEvidence,
+    BaselinePoint,
+    BenchmarkKey,
+    CollectionManifest,
+    Configuration,
+    DiagnosticObservation,
+    GroupResult,
+    Job,
+    NumericalSources,
+    PathEntry,
+    PathResult,
+    PathRow,
+    PathStatus,
+    PointRow,
+    Receipt,
+    ReportIdentity,
+    Selection,
+    TimingRow,
 )
-from common.storage.documents import DocumentWrite, DocumentWriter, encode_document
+from experiments.paper.validation.numerical_measurement.kernel import KernelDiagnostics
+from experiments.paper.validation.pathway_metrics.alignment import core, raw
+from experiments.paper.validation.pathway_metrics.alignment import report as baseline_reporting
+from experiments.paper.validation.pathway_metrics.alignment.contracts import (
+    CacheCounts,
+    CollectionConfiguration,
+    CollectionProgress,
+    CollectionReceipt,
+    PathKey,
+    PipelineStatus,
+    PreparedPath,
+    ReportManifest,
+    StatusCounts,
+    table_records,
+)
+from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionManifest as MainCollection
 from experiments.paper.validation.pathway_metrics.alignment.receipts import receipt
 
 PATH_KEYS = ("profile", "task_id", "stage", "arm")
@@ -57,14 +83,13 @@ def _source_configuration():
     import smp_bindings.trajectory
 
     from ehk.micro import observables
-
     from experiments.paper.validation.numerical_measurement import kernel
 
     sources = {Path(__file__), Path(__file__).with_name("__main__.py"), Path(kernel.__file__),
                Path(inspect.getfile(observables.get_indices)), Path(inspect.getfile(MeasurementEvaluator)),
                Path(smp_bindings.events_db.__file__), Path(smp_bindings.model_state.__file__),
                Path(smp_bindings.trajectory.__file__)}
-    return NumericalSources({str(path.resolve()): sha(path) for path in sorted(sources)},
+    return NumericalSources(raw.stable_sources(sources),
         raw._source_configuration(), "exact",
         {"python": sys.version.split()[0], "numpy": np.__version__, "scipy": scipy.__version__, "networkx": networkx.__version__},
         "linear_binned_gaussian", "absolute completed step", AdaptiveConfiguration(.01, 512, True),
@@ -93,11 +118,18 @@ def _load_baseline(preparation, baseline):
         raise ValueError("formal baseline endpoint_complement policies disagree")
     if source.preparation_fingerprint != fingerprint(provenance.preparation):
         raise ValueError("baseline collection belongs to a different preparation")
-    if source.metrics != raw._source_configuration():
-        raise ValueError("current metric/reader sources differ from the frozen baseline")
+    from experiments.paper.validation.pathway_metrics.alignment.portability import compatible_sources
+    source_compatibility = compatible_sources(source.metrics, raw._source_configuration())
     return points, paths, BaselineEvidence(endpoint_complement, sha(preparation / "preparation.json"),
         manifests["run_status.json"], manifests["collection.json"], fingerprint(source),
-        sha(baseline / "alignment/comparison.json"), ReportIdentity(str(baseline / "report"), manifests["report.json"]))
+        sha(baseline / "alignment/comparison.json"), ReportIdentity(str(baseline / "report"), manifests["report.json"]),
+        source_compatibility)
+
+
+def configuration_identity(configuration):
+    """Fingerprint declared scientific inputs while excluding execution locators."""
+    return fingerprint(replace(configuration, preparation="", baseline="",
+        baseline_report=replace(configuration.baseline_report, directory="")))
 
 
 def _features(block):
@@ -315,6 +347,7 @@ def _timing(record, step, bins, repeats, calculator, identity: PathKey):
 
 def _measure_path(entry: PathEntry, bins, repeats, shared, evaluators, *, endpoint_complement=True) -> PathResult:
     from smp_bindings import RawSimulationRecord
+
     from ehk.metrics.trajectory import sample_indices
 
     path, baseline_points, baseline_receipt = entry.path, entry.points, entry.baseline
@@ -464,7 +497,7 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
     bins = tuple(bins)
     if not bins or len(set(bins)) != len(bins) or any(type(value) is not int or value not in DEFAULT_BINS for value in bins):
         raise ValueError("bins must be distinct supported resolutions")
-    preparation, baseline, output = (Path(path).expanduser().resolve() for path in (preparation, baseline, output))
+    preparation, baseline, output = (resolve_path(path, base=Path.cwd()) for path in (preparation, baseline, output))
     if any(output == source or output in source.parents or source in output.parents for source in (preparation, baseline)):
         raise ValueError("approximation output must be separate from frozen evidence")
     points, paths, evidence = _load_baseline(preparation, baseline)
@@ -475,15 +508,18 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
     keys = set(selection.path_keys)
     selected_points = points[[PathKey(*key) in keys for key in points[list(PATH_KEYS)].itertuples(index=False, name=None)]]
     benchmarks = _benchmark_keys(selected_points, selected, benchmark_states)
-    configuration = Configuration(schema=1, preparation=str(preparation), baseline=str(baseline),
+    configuration = Configuration(schema=2, preparation=portable_path(preparation, base=output), baseline=portable_path(baseline, base=output),
         endpoint_complement=endpoint_complement, preparation_sha256=evidence.preparation_sha256,
         run_status_sha256=evidence.run_status_sha256, collection_sha256=evidence.collection_sha256,
         collection_configuration_fingerprint=evidence.collection_configuration_fingerprint,
-        comparison_sha256=evidence.comparison_sha256, baseline_report=evidence.baseline_report,
+        comparison_sha256=evidence.comparison_sha256, baseline_report=replace(evidence.baseline_report,
+            directory=portable_path(baseline / "report", base=output)),
         selection=selection, selected_paths=selection.path_keys, bins=bins, benchmark_states=benchmarks,
         repeats=repeats, metrics=_source_configuration(), metric_protocol=metric_protocol(endpoint_complement=endpoint_complement),
-        exact_reference="numerical study computes method=exact with the canonical formula and independent adaptive grid")
-    configuration_fingerprint = fingerprint(configuration)
+        exact_reference="numerical study computes method=exact with the canonical formula and independent adaptive grid",
+        source_compatibility_sha256=evidence.source_compatibility_sha256)
+    # Storage locations describe how to open inputs, not which experiment was run.
+    configuration_fingerprint = configuration_identity(configuration)
     groups = selected_points.groupby(list(PATH_KEYS), sort=False).indices
     outcomes: dict[PathKey,PathStatus] = {}
     started = time.monotonic()
@@ -493,6 +529,8 @@ def collect(preparation, baseline, output, *, bins=DEFAULT_BINS, max_tasks=32, f
 
     def jobs():
         for path in table_records(selected, PreparedPath):
+            path = replace(path, raw_directory=str(resolve_path(path.raw_directory, base=preparation)),
+                           source_dataset=str(resolve_path(path.source_dataset, base=preparation)))
             saved = receipt(baseline / "collection", "metric_comparison.paths", path.identity, CollectionReceipt)
             if saved is None:
                 raise ValueError("formal baseline SQLite path receipt is missing")

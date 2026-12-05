@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from common.experiments.lifecycle import session_lock
 from common.experiments.plans import freeze_manifest
@@ -104,7 +104,7 @@ def _validate_observation(observation: ArmObservation, task: Task, binding: Bind
     if observation.raw_record is None:
         raise ValueError("historical task observations require raw_record")
     relative = Path(observation.raw_record)
-    if relative.is_absolute() or ".." in relative.parts:
+    if relative.is_absolute() or PureWindowsPath(observation.raw_record).drive or ".." in relative.parts:
         raise ValueError("raw_record must be relative to the recorded dataset")
 
 
