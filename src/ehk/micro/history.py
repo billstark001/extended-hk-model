@@ -26,6 +26,7 @@ import scipy
 from common.experiments.plans import freeze_manifest
 from common.io.atomic import atomic_path
 from common.io.json import fingerprint, read_json, sha
+from common.io.references import portable_path
 from common.runtime.environment import runtime_environment
 from common.runtime.git import git_fingerprint
 from common.runtime.go import source_manifest
@@ -84,12 +85,14 @@ def build_history_runtime(source, destination) -> dict[str, Any]:
         manifest = destination / "build.json"
         if manifest.exists():
             saved = read_json(manifest)
-            if saved["inputs"] != inputs or not target.is_file() or sha(target) != saved["binary_sha256"]:
+            def scientific(value):
+                return {key: item for key, item in value.items() if key not in ("source", "git")}
+            if scientific(saved["inputs"]) != scientific(inputs) or not target.is_file() or sha(target) != saved["binary_sha256"]:
                 raise ValueError("history source or executable changed; use a new build directory")
             for name, key in (("go.mod", "module_sha256"), ("go.sum", "sum_sha256")):
                 if sha(destination / name) != saved[key]:
                     raise ValueError(f"history build module manifest changed: {name}")
-            return saved
+            return {**saved, "binary": str(target), "inputs": {**saved["inputs"], "source": str(source)}}
         environment = runtime_environment()
         log, modfile = destination / "build.log", destination / "go.mod"
         modfile.write_text(
@@ -111,8 +114,8 @@ def build_history_runtime(source, destination) -> dict[str, Any]:
         ):
             raise ValueError("history sources changed during compilation; use a new build directory")
         result = dict(
-            inputs=inputs,
-            binary=str(target),
+            inputs={**inputs, "source": portable_path(source, base=destination)},
+            binary=portable_path(target, base=destination),
             binary_sha256=sha(target),
             build_seconds=time.perf_counter() - started,
             build_info=subprocess.check_output(["go", "version", "-m", str(target)], text=True),
@@ -120,7 +123,7 @@ def build_history_runtime(source, destination) -> dict[str, Any]:
             sum_sha256=sha(destination / "go.sum"),
         )
         freeze_manifest(manifest, result)
-        return result
+        return {**result, "binary": str(target), "inputs": inputs}
 
 
 def _check_cancelled():

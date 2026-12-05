@@ -1,9 +1,12 @@
 """Explicit read-only input locations for shared microscopic statistics."""
 
 from __future__ import annotations
+
 import json
 from collections.abc import Sequence
 from pathlib import Path
+
+from common.io.references import resolve_path
 from common.settings import environment_value, register_path
 
 StatisticsDatabases = str | Path | Sequence[str | Path]
@@ -34,7 +37,7 @@ def resolve_statistics_databases(database: StatisticsDatabases | None = None) ->
     for item in paths:
         if not isinstance(item, (str, Path)) or not str(item).strip():
             raise ValueError("database selection must contain nonempty paths")
-        path = Path(item).expanduser().resolve()
+        path = resolve_path(item, base=Path.cwd())
         if path in result:
             raise ValueError(f"duplicate statistics database: {path}")
         if not path.is_file():

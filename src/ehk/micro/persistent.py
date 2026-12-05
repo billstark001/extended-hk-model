@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 
 from common.experiments.plans import freeze_manifest
+from common.io.json import canonical
+from common.io.references import resolve_path
 from common.runtime.process import cancellation_event
 from ehk.domain import ArmObservation, PersistentJob, PolicyChange, ResearchFrame, ScenarioMetadata, parse_dataclass
 
@@ -54,7 +56,8 @@ def _validate_summary(summary: ArmObservation, metadata: ScenarioMetadata, steps
         if receipt is None:
             raise ValueError("native observer omitted the requested exposure receipt")
         if (
-            Path(receipt.path).resolve() != exposure_trace
+            resolve_path(receipt.path, base=directory if getattr(receipt, "path_base", None) == "run"
+                         else directory.parent) != exposure_trace
             or not exposure_trace.is_file()
             or receipt.updates != sum(point.exposure.updates for point in points)
             or receipt.slots != sum(point.exposure.recommended for point in points)
@@ -93,12 +96,29 @@ def observe_persistent(
     directory = base_path / name
     if exposure_trace is not None:
         exposure_trace = Path(exposure_trace).resolve()
-    job = PersistentJob(base_path=str(base_path), metadata=metadata, observe_at=tuple(steps),
+    job = PersistentJob(base_path="..", path_base="job", metadata=metadata, observe_at=tuple(steps),
                         fixed_horizon=fixed_horizon, policy_change=policy_change,
-                        exposure_trace=str(exposure_trace) if exposure_trace else None,
+                        # Native jobs have their own declared run anchor. A
+                        # catalog URI is not part of SMP's job protocol.
+                        exposure_trace=Path(os.path.relpath(exposure_trace, directory)).as_posix() if exposure_trace else None,
                         trace_start=steps[0] if exposure_trace else None)
     job_path = base_path / ".jobs" / (name + ".json")
-    freeze_manifest(job_path, job)
+    if job_path.exists():
+        # Preserve old job bytes. The native adapter normalizes the old job and
+        # snapshot in memory using the same explicit root map.
+        saved = parse_dataclass(PersistentJob, json.loads(job_path.read_text()))
+        old_base = resolve_path(saved.base_path, base=job_path.parent)
+        old_run = old_base / name
+        old_trace = (resolve_path(saved.exposure_trace, base=old_run)
+                     if saved.exposure_trace is not None else None)
+        def science(value):
+            return canonical((value.metadata, value.observe_at, value.fixed_horizon,
+                              value.policy_change, value.trace_start, value.result_protocol))
+        if science(saved) != science(job) or old_base != base_path or old_trace != exposure_trace:
+            from common.runtime.failures import ProtocolError
+            raise ProtocolError(f"binding or manifest changed: {job_path}; use a new run")
+    else:
+        freeze_manifest(job_path, job)
     cancel_path = Path(str(job_path) + ".cancel")
     cancel_path.unlink(missing_ok=True)
     directory.mkdir(parents=True, exist_ok=True)

@@ -4,16 +4,15 @@ import json
 import sys
 import threading
 import time
-from pathlib import Path
-from dataclasses import replace
 from copy import deepcopy
-from ehk.domain import PolicyChange, to_wire
-from ehk.micro.scenarios import create_scenario_metadata
+from dataclasses import replace
 
 import pytest
 
 from common.runtime.failures import ProtocolError
+from ehk.domain import PolicyChange, to_wire
 from ehk.micro.persistent import observe_persistent
+from ehk.micro.scenarios import create_scenario_metadata
 
 
 @pytest.fixture
@@ -28,7 +27,8 @@ def fake_smp(tmp_path, monkeypatch):
         "from pathlib import Path\n"
         "assert sys.argv[1] == '--job'\n"
         "job = json.loads(Path(sys.argv[2]).read_text())\n"
-        "run = Path(job['base_path']) / job['metadata']['UniqueName']\n"
+        "root = Path(sys.argv[2]).parent if job.get('path_base') == 'job' else Path.cwd()\n"
+        "run = (root / job['base_path']).resolve() / job['metadata']['UniqueName']\n"
         "checkpoint = run / 'resumable'\n"
         "if job['metadata']['UniqueName'] == 'resume' and not checkpoint.exists():\n"
         "    def stop(signum, frame):\n"
@@ -51,7 +51,7 @@ def fake_smp(tmp_path, monkeypatch):
         "terminal=dict(status='absorbed',category='consensus',k_all=1,k_major=1,components=[],margins=dict(gap_to_epsilon=0.0,diameter_to_epsilon=0.0,mass_to_major_cutoff=0.0))\n"
         "result = {'endpoints':points,'terminal':terminal,'stop_reason':'horizon','stopped_at':steps[-1],'final_opinions':[0.0]*n}\n"
         "if 'exposure_trace' in job:\n"
-        "    path = Path(job['exposure_trace'])\n"
+        "    path = (run / job['exposure_trace']).resolve() if job.get('path_base') == 'job' else Path(job['exposure_trace'])\n"
         "    path.parent.mkdir(parents=True, exist_ok=True)\n"
         "    with gzip.open(path, 'wt') as trace: trace.write('{}\\n')\n"
         "    result['exposure_trace'] = {'version': 1, 'path': str(path), 'updates': (steps[-1] - steps[0]) * n, 'slots': 2 * (steps[-1] - steps[0]) * n}\n"
@@ -123,8 +123,22 @@ def test_persistent_window_keeps_absolute_steps_and_exact_trace(fake_smp, tmp_pa
     assert [point.relative_step for point in result.endpoints] == [0, 2, 6]
     assert result.endpoints[0].exposure.updates == 0
     job = json.loads((base / ".jobs" / "late.json").read_text())
-    assert job["trace_start"] == 16 and job["exposure_trace"] == str(trace)
+    assert job["trace_start"] == 16 and (base / "late" / job["exposure_trace"]).resolve() == trace
+    assert job["path_base"] == "job" and job["base_path"] == ".."
     assert result.exposure_trace.updates == 18 and result.exposure_trace.slots == 36
+
+
+def test_native_job_trace_is_run_relative_even_with_a_dataset_catalog(fake_smp, tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({"schema": "ehk-catalog/v2", "datasets": {"raw-data": {"root": "raw"}}}))
+    monkeypatch.setenv("EHK_CATALOG", str(catalog))
+    base = tmp_path / "raw"
+    trace = base / "trace-arm/exposure.jsonl.gz"
+    observe_persistent(fake_smp, base, replace(create_scenario_metadata("trace-arm"), NodeCount=3),
+                       [0, 2], exposure_trace=trace)
+    job = json.loads((base / ".jobs/trace-arm.json").read_text())
+    assert job["path_base"] == "job"
+    assert job["exposure_trace"] == "exposure.jsonl.gz"
 
 
 def test_persistent_adapter_requires_complete_raw_record(fake_smp, tmp_path, monkeypatch):

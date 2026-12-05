@@ -1,11 +1,10 @@
 """Recoverable typed analysis with immutable protocol and raw-source identities."""
 from __future__ import annotations
 
-from common.runtime.concurrency import validate_concurrency
-
 import json
+import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Callable
@@ -14,15 +13,26 @@ from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import TaskJournal, Workflow, interruptible, session_lock
 from common.experiments.plans import freeze_plan
 from common.io.json import canonical, fingerprint, sha
-from ehk.domain import InputIdentity, FileIdentity
-from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
-from ehk.analysis.models import (AnalysisIdentity, AnalysisJob, AnalysisOptions, AnalysisOutcome, AnalysisPlan,
-                     AnalysisProtocol, AnalysisSelection, AnalysisTask, ProbeIdentity)
+from common.io.references import portable_path
+from common.runtime.concurrency import validate_concurrency
+from ehk.analysis.models import (
+    AnalysisIdentity,
+    AnalysisJob,
+    AnalysisOptions,
+    AnalysisOutcome,
+    AnalysisPlan,
+    AnalysisProtocol,
+    AnalysisSelection,
+    AnalysisTask,
+    ProbeIdentity,
+)
 from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.domain import FileIdentity, InputIdentity
+from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 
 
 def source_identity(directory) -> InputIdentity:
-    """Snapshot identities without rereading large trajectories on each resume."""
+    """Authenticate raw content independently of its mount point and timestamps."""
     directory = Path(directory)
     files = []
     if directory.is_dir():
@@ -34,10 +44,52 @@ def source_identity(directory) -> InputIdentity:
             info = path.stat()
             if path.name.endswith("-wal") and info.st_size == 0:
                 continue
-            content_hash = sha(path) if path.name in ("metadata.json", "trajectory.json", "finished.txt") or path.name.startswith("finished-") else None
+            content_hash = sha(path)
             files.append(FileIdentity(path=path.relative_to(directory).as_posix(), size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=content_hash))
-    return InputIdentity(directory=str(directory.resolve()), files=tuple(files), fingerprint=fingerprint(files),
-                          identity_method="SHA256 metadata/trajectory manifest/completion; size+mtime_ns for bulk raw files")
+    identity = [(item.path, item.size, item.sha256) for item in files]
+    return InputIdentity(directory=str(directory.resolve()), files=tuple(files), fingerprint=fingerprint(identity),
+                          identity_method="sha256-content-v2; directory and mtime_ns are provenance only")
+
+
+def authenticate_source_identity(recorded: InputIdentity, directory) -> InputIdentity:
+    """Authenticate an old or current identity without rewriting its provenance.
+
+    Legacy un-hashed bulk files retain their original size/mtime check. Only a
+    separately verified copy receipt may supply their missing content hashes;
+    a path map alone is never evidence of equal file content.
+    """
+    current = source_identity(directory)
+    before = {item.path: item for item in recorded.files}
+    after = {item.path: item for item in current.files}
+    if before.keys() != after.keys():
+        raise ValueError("raw source file set changed")
+    receipt_path = os.environ.get("EHK_CONTENT_RECEIPT")
+    proof = None
+    if receipt_path:
+        receipt = json.loads(Path(receipt_path).read_text(encoding="utf-8-sig"))
+        if receipt.get("schema") != "ehk-content-crosswalk/v1":
+            raise ValueError("unsupported raw-content copy receipt")
+        proof = receipt.get("identities", {}).get(recorded.fingerprint)
+        if proof is not None and proof.get("legacy_descriptor_sha256") != fingerprint(recorded.files):
+            raise ValueError("raw-content receipt does not authenticate the recorded descriptor")
+    for name, original in before.items():
+        observed = after[name]
+        if observed.size != original.size:
+            raise ValueError(f"raw source size changed: {name}")
+        expected = original.sha256
+        if expected is None and proof is not None:
+            item = proof.get("files", {}).get(name, {})
+            if item.get("size") != original.size or not item.get("sha256"):
+                raise ValueError(f"raw-content receipt is incomplete: {name}")
+            expected = item["sha256"]
+        if expected is not None:
+            if observed.sha256 != expected:
+                raise ValueError(f"raw source SHA256 changed: {name}")
+        elif observed.mtime_ns != original.mtime_ns:
+            raise ValueError(f"legacy raw source timestamp changed without a content copy receipt: {name}")
+    if recorded.identity_method.startswith("sha256-content-v2") and current.fingerprint != recorded.fingerprint:
+        raise ValueError("raw source content identity changed")
+    return current
 
 
 def analysis_protocol(options: AnalysisOptions | None = None) -> AnalysisProtocol:
@@ -106,7 +158,7 @@ class StatisticsAdapter(TaskAdapter):
         if result is None:
             return False
         source = source_identity(job.source.directory)
-        if source != job.source:
+        if source.fingerprint != job.source.fingerprint:
             raise RuntimeError(f"raw inputs changed during analysis: {job.id}")
         result.metric_revision = METRIC_REVISION
         result.task_fingerprint = job.task_fingerprint
@@ -121,14 +173,17 @@ def analyze_statistics(getter, scenario_base_path, stats_db_path, origin, scenar
                        concurrency=1, force=False) -> AnalysisOutcome:
     validate_concurrency(concurrency)
     protocol = analysis_protocol(protocol)
-    analysis_id = fingerprint(AnalysisIdentity(mode, protocol))
+    identity_protocol = protocol
+    if protocol.native_probe is not None:
+        identity_protocol = replace(protocol, native_probe=replace(protocol.native_probe, path="<content-addressed>"))
+    analysis_id = fingerprint(AnalysisIdentity(mode, identity_protocol))
     tasks = tuple(AnalysisTask(metadata.UniqueName, metadata) for metadata in scenarios)
     database = Path(stats_db_path).resolve()
     control = database.parent / "runtime" / fingerprint(
-        AnalysisSelection(str(database), origin, mode, analysis_id, fingerprint(tasks)))[:20]
+        AnalysisSelection(database.name, origin, mode, analysis_id, fingerprint(tasks)))[:20]
     with session_lock(control), interruptible():
         workflow = Workflow({}, control / "attempt.json")
-        plan = AnalysisPlan(mode, str(Path(scenario_base_path).resolve()), analysis_id, protocol, tasks)
+        plan = AnalysisPlan(mode, portable_path(scenario_base_path, base=control), analysis_id, identity_protocol, tasks)
         # Both generic framework adapters below are JSON file write boundaries.
         workflow.stages["plan"] = lambda: freeze_plan(control / "plan.json", json.loads(canonical(plan)))
         workflow.dispatch("plan")
@@ -139,7 +194,7 @@ def analyze_statistics(getter, scenario_base_path, stats_db_path, origin, scenar
                 jobs = []
                 for task in tasks:
                     source = source_identity(Path(scenario_base_path) / task.id)
-                    task_fingerprint = fingerprint((task.metadata, source))
+                    task_fingerprint = fingerprint((task.metadata, source.fingerprint))
                     previous = store.get(task.id, origin, analysis_id)
                     if previous is not None and previous.task_fingerprint != task_fingerprint:
                         store.invalidate(task.id, origin, analysis_id,

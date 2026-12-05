@@ -6,12 +6,25 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from common.experiments.plans import freeze_manifest
 from common.experiments.lifecycle import session_lock
-from common.io.json import fingerprint, read_result, sha, canonical
-from ehk.domain import (ArmObservation, Binding, ImportProvenance, Plan, RawAvailability, StudyResult, Task,
-                        WireRecord, parse_binding, parse_observation, parse_result, read_plan)
+from common.experiments.plans import freeze_manifest
+from common.io.json import canonical, fingerprint, read_result, sha
+from common.io.references import portable_path, resolve_path
 from ehk.analysis.storage import IMPORTS, StudyStore, arm_items
+from ehk.domain import (
+    ArmObservation,
+    Binding,
+    ImportProvenance,
+    RawAvailability,
+    StudyResult,
+    Task,
+    WireRecord,
+    parse_binding,
+    parse_dataclass,
+    parse_observation,
+    parse_result,
+    read_plan,
+)
 
 
 @dataclass(kw_only=True, slots=True)
@@ -99,8 +112,50 @@ def _scientific_observation(value):
     return replace(value,raw_record=None,run_directory=None,binary_sha256=None,source_sha256=None,exposure_trace=None)
 
 
+def _import_members(files, *, source, raw_root, anchor):
+    members = {}
+    for name, digest in files.items():
+        path = resolve_path(name, base=anchor, expected_sha256=digest)
+        if path.is_relative_to(source):
+            key = "source/" + path.relative_to(source).as_posix()
+        elif path.is_relative_to(raw_root):
+            key = "raw/" + path.relative_to(raw_root).as_posix()
+        else:
+            raise ValueError("authenticated input has no declared source/raw root")
+        if key in members:
+            raise ValueError("duplicate authenticated import member")
+        members[key] = digest
+    return members
+
+
+def _reuse_import(store, existing, *, identity, identity_files, plan, source, raw_root, output, count):
+    """Authenticate a frozen import, including the old absolute-path ID formula."""
+    if existing.source is None or existing.source.import_id is None:
+        raise ValueError("import source identity is missing; use a new destination")
+    previous_id = existing.source.import_id
+    value = store.documents.get(IMPORTS, previous_id)
+    if value is None:
+        raise ValueError("frozen import receipt is missing")
+    receipt = parse_dataclass(ImportReceipt, value)
+    if (receipt.import_id != previous_id or receipt.plan_fingerprint != plan.plan_fingerprint
+            or receipt.tasks != count or resolve_path(receipt.source, base=output) != source
+            or resolve_path(existing.source.raw_root, base=output) != raw_root):
+        raise ValueError("import source or raw-root mapping changed; use a new destination")
+    if receipt.schema == 1:
+        old_identity = fingerprint({"plan": plan.plan_fingerprint, "files": receipt.files,
+                                    "raw_root": existing.source.raw_root})
+        if old_identity != previous_id:
+            raise ValueError("legacy import receipt identity/hash mismatch")
+    elif receipt.schema != 2 or previous_id != identity:
+        raise ValueError("import receipt identity or schema changed")
+    members = _import_members(receipt.files, source=source, raw_root=raw_root, anchor=output)
+    if members != identity_files:
+        raise ValueError("authenticated import membership changed; use a new destination")
+    return receipt
+
+
 def import_dataset(source, output, *, raw_root=None):
-    source, output = Path(source).resolve(), Path(output).resolve()
+    source, output = resolve_path(source, base=Path.cwd()), Path(output).resolve()
     if source == output or source in output.parents or output in source.parents:
         raise ValueError("import destination must be separate from the historical source")
     origin = _source(source)
@@ -112,7 +167,9 @@ def import_dataset(source, output, *, raw_root=None):
     tasks = {task.id: task for task in plan.tasks}
     loaded = []
     recorded_root = origin.manifest.source_dataset if origin.manifest is not None else None
-    effective_raw = Path(raw_root).resolve() if raw_root is not None else Path(recorded_root or origin.study).resolve()
+    effective_raw = (Path(raw_root).resolve() if raw_root is not None else
+                     resolve_path(recorded_root, base=origin.manifest_path.parent)
+                     if recorded_root is not None else origin.study)
     for path in sorted((origin.study / "records").glob("*.json.gz")):
         if path.name.startswith("._"):
             continue
@@ -150,7 +207,8 @@ def import_dataset(source, output, *, raw_root=None):
                 raise ValueError(f"historical manifest does not authenticate required source: {path}")
     for path in required:
         authenticated.setdefault(str(path),sha(path))
-    identity = fingerprint(ImportIdentity(plan=plan.plan_fingerprint,files=authenticated,raw_root=str(effective_raw)))
+    identity_files = _import_members(authenticated, source=source, raw_root=effective_raw, anchor=source)
+    identity = fingerprint(ImportIdentity(plan=plan.plan_fingerprint, files=identity_files))
     output.mkdir(parents=True,exist_ok=True)
     with session_lock(output / "runtime"):
         for name,digest in authenticated.items():
@@ -159,18 +217,30 @@ def import_dataset(source, output, *, raw_root=None):
         freeze_manifest(output / "plan.json",plan)
         freeze_manifest(output / "runtime/binding.json",binding)
         with StudyStore(output) as store:
-            for item in loaded:
-                existing = store.get_task(item.task,plan)
-                if existing is not None and existing.result != item.result:
+            existing_tasks = [(item, store.get_task(item.task, plan)) for item in loaded]
+            receipts = {}
+            for item, existing in existing_tasks:
+                if existing is None:
+                    continue
+                if existing.result != item.result:
                     raise ValueError(f"import conflicts with existing observations: {item.task.id}")
-                if existing is not None and (existing.source is None or existing.source.import_id != identity):
-                    raise ValueError("import source or raw-root mapping changed; use a new destination")
+                saved = _reuse_import(store, existing, identity=identity, identity_files=identity_files,
+                                     plan=plan, source=source, raw_root=effective_raw, output=output, count=len(loaded))
+                receipts[saved.import_id] = saved
+            if receipts:
+                if len(receipts) != 1 or any(existing is None for _, existing in existing_tasks):
+                    raise ValueError("partial or mixed import identity; use a new destination")
+                # No document, receipt or timestamp is rewritten on resume.
+                return next(iter(receipts.values()))
+            for item in loaded:
                 store.put_task(item.task,item.result,plan=plan,binding=binding,
-                    source=ImportProvenance(import_id=identity,path=str(item.path),sha256=item.sha256,raw_root=str(effective_raw)))
+                    source=ImportProvenance(import_id=identity,path=portable_path(item.path, base=output),
+                                           sha256=item.sha256,raw_root=portable_path(effective_raw, base=output)))
             raw_states = {item.task.id: store.get_task(item.task,plan).raw for item in loaded}
-            receipt = ImportReceipt(schema=1,import_id=identity,source=str(source),
-                source_manifest=str(origin.manifest_path) if origin.manifest_path else None,
-                plan_fingerprint=plan.plan_fingerprint,files=authenticated,tasks=len(loaded),raw=raw_states,
+            receipt = ImportReceipt(schema=2,import_id=identity,source=portable_path(source, base=output),
+                source_manifest=portable_path(origin.manifest_path, base=output) if origin.manifest_path else None,
+                plan_fingerprint=plan.plan_fingerprint,
+                files={portable_path(name, base=output): digest for name, digest in authenticated.items()},tasks=len(loaded),raw=raw_states,
                 raw_complete=all(value.status=="complete" for states in raw_states.values() for value in states.values()))
             store.documents.put(IMPORTS,identity,receipt)
         return receipt
@@ -180,7 +250,6 @@ def import_dataset(source, output, *, raw_root=None):
 class ImportIdentity:
     plan: str
     files: dict[str,str]
-    raw_root: str
 
 
 def main(argv=None):

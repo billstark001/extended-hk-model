@@ -7,10 +7,10 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 
 from common.settings import environment_value
-from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
+from ehk.analysis.locations import StatisticsDatabases, resolve_statistics_databases
 from ehk.analysis.models import AnalysisProtocol
 from ehk.analysis.records import ScenarioStatistics, StatisticsStore
-from ehk.analysis.locations import StatisticsDatabases, resolve_statistics_databases
+from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 
 StatisticFilter = Callable[[ScenarioStatistics], bool]
 
@@ -23,11 +23,14 @@ def measurement_protocol(protocol: AnalysisProtocol) -> dict[str, object]:
     scientific parameters, package versions and any first-passage probe must
     agree before pooling runs. Extra-stage names are not mapped to old aliases.
     """
-    return {name: getattr(protocol, name) for name in (
+    result = {name: getattr(protocol, name) for name in (
         "metrics", "endpoint_complement", "common_statistics", "metric_revision",
         "metadata_source", "first_passage", "opinion_peak_distance", "leiden_seed", "community_partition", "triad_count",
         "active_threshold", "min_inactive_value", "extra_statistics", "versions", "native_probe",
     )}
+    if protocol.native_probe is not None:
+        result["native_probe"] = {"sha256": protocol.native_probe.sha256}
+    return result
 
 
 def recorded_endpoint_complement(row: ScenarioStatistics) -> bool | None:

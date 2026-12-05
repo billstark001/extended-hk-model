@@ -7,6 +7,8 @@ from pathlib import Path
 
 from smp_bindings.domain import SavedPost, TraceReceipt, parse_dataclass
 
+from common.io.references import resolve_path
+
 
 @dataclass(kw_only=True, slots=True)
 class PostPlacement:
@@ -32,11 +34,15 @@ class ExposureFeedRow:
 
 
 def iter_exposure_trace(dataset: Path, receipt: TraceReceipt):
-    """Decode each saved feed once; verify its receipt when exhausted."""
-    if receipt.version != 1:
+    """Decode feeds from the explicit receipt anchor and verify all counts.
+
+    The caller supplies the dataset root for dataset receipts, or the run root
+    for native v2 run receipts. No path is interpreted relative to process cwd.
+    """
+    if receipt.version not in (1, 2) or (receipt.version == 2 and receipt.path_base not in ("run", "dataset")):
         raise ValueError("unsupported exposure trace version")
     updates = slots = 0
-    with gzip.open(Path(dataset) / receipt.path, "rt", encoding="utf8") as source:
+    with gzip.open(resolve_path(receipt.path, base=dataset), "rt", encoding="utf8") as source:
         for line in source:
             row = parse_dataclass(ExposureFeedRow, json.loads(line))
             updates += 1

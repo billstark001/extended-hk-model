@@ -1,13 +1,28 @@
 """Canonical SQLite observations for paired studies and their portable bundles."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from common.io.json import fingerprint
-from common.storage.documents import DocumentStore, DocumentWriter, DocumentWrite
+from common.io.references import portable_path, resolve_path
+from common.storage.documents import DocumentStore, DocumentWrite, DocumentWriter
 from common.storage.tables import document_table_fingerprint, read_document_table, write_document_table
-from ehk.domain import (ArmObservation, Binding, Endpoint, FullResult, ImportProvenance, Plan, RawAvailability,
-                        StageResult, StagedResult, StoredTask, StudyResult, Task, WireRecord, parse_dataclass)
+from ehk.domain import (
+    ArmObservation,
+    Binding,
+    Endpoint,
+    FullResult,
+    ImportProvenance,
+    Plan,
+    RawAvailability,
+    StagedResult,
+    StageResult,
+    StoredTask,
+    StudyResult,
+    Task,
+    WireRecord,
+    parse_dataclass,
+)
 
 DATABASE = "analysis.sqlite"
 TASKS = "ehk-study-tasks-v1"
@@ -99,7 +114,8 @@ def raw_availability(directory, arm: ArmObservation):
     if not any(raw.glob("finished*")):
         missing.append("finished marker")
     trace = arm.exposure_trace
-    if trace is not None and not (Path(directory) / trace.path).is_file():
+    trace_base = raw if trace is not None and getattr(trace, "path_base", None) == "run" else directory
+    if trace is not None and not resolve_path(trace.path, base=trace_base).is_file():
         missing.append(trace.path)
     return RawAvailability(status="complete" if not missing else "missing", missing=tuple(missing))
 
@@ -150,12 +166,20 @@ class StudyStore:
 
     def put_task(self, task: Task, result: StudyResult, *, plan: Plan, binding: Binding | None = None,
                  source: ImportProvenance | None = None, complete=True):
-        source = source or ImportProvenance(raw_root=str(self.directory))
+        source = source or ImportProvenance(raw_root=".")
+        raw_root = resolve_path(source.raw_root, base=self.directory)
+        source = replace(source, raw_root=portable_path(raw_root, base=self.directory),
+                         path=portable_path(source.path, base=self.directory)
+                         if source.path is not None and Path(source.path).is_absolute() else source.path)
         task_key = _task_key(task, plan)
         rows, availability, references = [], {}, {}
         for stage, name, observation in arm_items(result):
+            # Native callers may expose an absolute directory in memory.
+            # raw_record is the persisted dataset-relative reference already;
+            # do not duplicate a machine mount in the observation document.
+            observation = replace(observation, run_directory=None)
             key = fingerprint([task_key, stage, name])
-            available = raw_availability(source.raw_root, observation)
+            available = raw_availability(raw_root, observation)
             availability[f"{stage}/{name}"] = available
             rows.append(DocumentWrite(ARMS, key, ArmIndex(
                 schema=1, plan_fingerprint=plan.plan_fingerprint, task_id=task.id,
@@ -203,16 +227,16 @@ def dataset_raw_root(directory, plan: Plan):
     with StudyStore(directory, readonly=True) as store:
         wire = store.documents.get(LOCATIONS, plan.plan_fingerprint)
         if wire is not None:
-            return Path(parse_dataclass(DatasetLocation, wire).raw_root).resolve()
+            return resolve_path(parse_dataclass(DatasetLocation, wire).raw_root, base=directory)
         for task in plan.tasks:
             wire_task = store.documents.get(TASKS, _task_key(task, plan))
             if wire_task is not None:
                 source = parse_dataclass(TaskIndex, wire_task).source
                 if source is not None:
-                    roots.add(source.raw_root)
+                    roots.add(resolve_path(source.raw_root, base=directory))
     if len(roots) > 1:
         raise ValueError("selected observations refer to multiple raw roots; select one dataset")
-    return Path(next(iter(roots))).resolve() if roots else Path(directory).resolve()
+    return next(iter(roots)) if roots else Path(directory).resolve()
 
 
 def read_table(directory, name):

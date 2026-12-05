@@ -1,20 +1,18 @@
 """Persistent paired execution, independent of any scientific study protocol."""
 
-from common.runtime.concurrency import validate_concurrency
-
-from pathlib import Path
 import sys
-
-from common.experiments.progress import Progress
 from dataclasses import replace
+from pathlib import Path
 
 from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import RunStatus, TaskJournal, Workflow, interruptible, session_lock
 from common.experiments.plans import freeze_manifest
-from ehk.domain import RecommenderParams, TrajectoryPrecision, freeze_plan
+from common.experiments.progress import Progress
 from common.io.json import sha
-from ehk.micro.persistent import observe_persistent
+from common.runtime.concurrency import validate_concurrency
 from ehk.analysis.storage import StudyStore, raw_availability
+from ehk.domain import RecommenderParams, TrajectoryPrecision, freeze_plan
+from ehk.micro.persistent import observe_persistent
 
 
 def observe(
@@ -38,6 +36,7 @@ def observe(
     result.raw_record = (parent / arm).relative_to(dataset).as_posix()
     if trace is not None:
         result.exposure_trace.path = trace.relative_to(dataset).as_posix()
+        result.exposure_trace.path_base = "dataset"
     return result
 
 

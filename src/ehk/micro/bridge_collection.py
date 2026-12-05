@@ -1,16 +1,17 @@
 """Public probe collection adapter; Go owns all group and bridge decisions."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-from pathlib import Path
 import json
 import os
 import subprocess
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Mapping, cast
 
 from common.experiments.plans import freeze_manifest
 from common.io.atomic import atomic_path
 from common.io.json import fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.runtime.environment import runtime_environment
 from common.runtime.go import source_manifest
 from common.runtime.locks import file_lock
@@ -50,9 +51,10 @@ def _locked_probe_binding(directory, micro_root, binary):
     manifest_path = directory / 'probe.json'
     if manifest_path.exists():
         saved = json.loads(manifest_path.read_text(encoding='utf-8'))
-        if saved['inputs'] != identity or saved['binary'] != str(target) or sha(target) != saved['sha256']:
+        if (saved['inputs'] != identity or resolve_path(saved['binary'], base=directory) != target
+                or sha(target) != saved['sha256']):
             raise ValueError('Probe source, binding or binary changed; use a new study directory')
-        return cast(dict[str, Any], saved)
+        return cast(dict[str, Any], {**saved, 'binary': str(target)})
     if configured is None:
         # Go's content-validated build cache is reusable across studies. Only
         # temporary build files are study-owned; a cold private cache per study
@@ -69,14 +71,15 @@ def _locked_probe_binding(directory, micro_root, binary):
                 raise ValueError('Probe source changed during build')
     if source_manifest(micro_root) != identity['sources']:
         raise ValueError('Probe source changed during build')
-    result = dict(binary=str(target), sha256=sha(target), inputs=identity)
+    result = dict(binary=portable_path(target, base=directory), sha256=sha(target), inputs=identity)
     freeze_manifest(manifest_path, result)
-    return result
+    return {**result, 'binary': str(target)}
 
 
 def native_options(binary: str, *, stop_at_contact: bool = False) -> dict[str, Any]:
     """Resolve complete versioned options in Go, then freeze explicit overrides."""
     from smp_bindings.probe import ProbeClient
+
     from ehk.micro.probe import probe_defaults
 
     with ProbeClient(binary) as client:

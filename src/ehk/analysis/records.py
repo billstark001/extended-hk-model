@@ -9,9 +9,10 @@ from pathlib import Path
 from numpy.typing import NDArray
 
 from common.io.json import fingerprint
+from common.io.references import portable_path
 from common.storage.documents import DocumentStore
-from ehk.domain import ScenarioMetadata, InputIdentity, parse_metadata, parse_dataclass
 from ehk.analysis.models import AnalysisProtocol
+from ehk.domain import InputIdentity, ScenarioMetadata, parse_dataclass, parse_metadata
 
 
 @dataclass(slots=True)
@@ -113,10 +114,17 @@ class StatisticsStore:
         return None if document is None else ScenarioStatistics.from_wire(document)
 
     def put(self, record: ScenarioStatistics, *, analysis_id, mode, metadata=None, protocol=None, source=None):
+        source = source if source is not None else record.source
+        if source is not None and Path(source.directory).is_absolute():
+            source = replace(source, directory=portable_path(source.directory, base=self.documents.path.parent))
+        protocol = protocol if protocol is not None else record.protocol
+        if protocol is not None and protocol.native_probe is not None and Path(protocol.native_probe.path).is_absolute():
+            protocol = replace(protocol, native_probe=replace(protocol.native_probe,
+                path=portable_path(protocol.native_probe.path, base=self.documents.path.parent)))
         document = replace(record, schema=3, analysis_id=analysis_id, mode=mode,
                            metadata=metadata if metadata is not None else record.metadata,
-                           protocol=protocol if protocol is not None else record.protocol,
-                           source=source if source is not None else record.source)
+                           protocol=protocol,
+                           source=source)
         self.documents.put(self.namespace, self._key(record.name, record.origin, analysis_id), document)
 
     def records(self, *, origin=None, mode=None, analysis_id=None) -> list[ScenarioStatistics]:

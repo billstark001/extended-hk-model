@@ -4,13 +4,13 @@ import matplotlib as mpl
 import numpy as np
 import pandas as pd
 
-from ehk.analysis.storage import task_digest, dataset_raw_root
-from ehk.domain import AnalysisReport, PooledCoverage
+from common.io.references import portable_path
 from common.plotting import plt_figure, plt_save_and_close
 from common.plotting.figures import save
-from ehk.metrics.pathway import PATHWAY_LABELS
-
 from ehk.analysis.arms import OUTCOMES, PEAK_GROUPS
+from ehk.analysis.storage import dataset_raw_root, task_digest
+from ehk.domain import AnalysisReport, PooledCoverage
+from ehk.metrics.pathway import PATHWAY_LABELS
 
 METRICS = {
     "separation_change": "Change in opinion separation",
@@ -117,12 +117,14 @@ def _save_panel(fig, path):
     save(fig, path)
 
 
-def analysis_report(directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at):
+def analysis_report(directory, plan, records, binding, coverage_rows, coverage, complete_ids, completed, created_at,
+                    *, output=None):
     """Record coverage and provenance without choosing a study's scientific contrasts."""
+    anchor = directory if output is None else output
     return AnalysisReport(study=plan.profile, created_at_utc=created_at,
-        source_directory=str(directory.resolve()), source_plan=plan.plan_fingerprint, binding=binding,
+        source_directory=portable_path(directory, base=anchor), source_plan=plan.plan_fingerprint, binding=binding,
         record_sha256={task.id: task_digest(directory,task,plan) for task in plan.tasks if task.id in records},
-        raw_root=str(dataset_raw_root(directory,plan)), planned=len(plan.tasks), available_records=len(records),
+        raw_root=portable_path(dataset_raw_root(directory,plan), base=anchor), planned=len(plan.tasks), available_records=len(records),
         completed=len(completed), complete=len(completed)==len(plan.tasks),
         missing=tuple(task.id for task in plan.tasks if task.id not in completed), settings=tuple(coverage_rows),
         pooled_figures=PooledCoverage(rule="completed_parameter_cells_only",tasks=len(complete_ids),

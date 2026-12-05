@@ -6,12 +6,12 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ehk.domain import BundleManifest, Plan, parse_dataclass, read_plan
-from common.io.json import atomic_json, sha
 from common.experiments.lifecycle import session_lock
+from common.io.json import atomic_json, sha
+from common.io.references import portable_path
 from common.storage.documents import DocumentStore, DocumentWriter
-
 from ehk.analysis.storage import DATABASE, LOCATIONS, DatasetLocation, dataset_raw_root
+from ehk.domain import BundleManifest, parse_dataclass
 
 SCHEMA = 2
 
@@ -52,7 +52,10 @@ def _export_locked(dataset, output, plan, *, analyze_study, require_complete):
         with DocumentStore(dataset / DATABASE, readonly=True) as store:
             store.backup(study / DATABASE)
         with DocumentWriter(study / DATABASE) as store:
-            store.put(LOCATIONS, plan.plan_fingerprint, DatasetLocation(raw_root=str(dataset_raw_root(dataset, plan))))
+            # Encode against the final published anchor, not the temporary
+            # .export directory which is renamed before readers see it.
+            store.put(LOCATIONS, plan.plan_fingerprint, DatasetLocation(
+                raw_root=portable_path(dataset_raw_root(dataset, plan), base=output / "data/study")))
             store.seal()
         binding = study / "runtime/binding.json"
         binding.parent.mkdir(parents=True)
@@ -64,7 +67,8 @@ def _export_locked(dataset, output, plan, *, analyze_study, require_complete):
         if require_complete and not report.complete:
             raise ValueError(f"recommendation study is incomplete: {report.completed}/{report.planned}")
         manifest = BundleManifest(schema=SCHEMA, exported_at_utc=datetime.now(timezone.utc).isoformat(),
-            source_dataset=str(dataset_raw_root(dataset, plan)), observation_dataset=str(dataset),
+            source_dataset=portable_path(dataset_raw_root(dataset, plan), base=output / "data"),
+            observation_dataset=portable_path(dataset, base=output / "data"),
             plan_fingerprint=plan.plan_fingerprint, profile=plan.profile,
             available_records=report.available_records, completed=report.completed, planned=report.planned,
             files={path.relative_to(stage).as_posix(): sha(path) for path in sorted(stage.rglob("*")) if path.is_file()})
