@@ -4,11 +4,11 @@ Install this model repository and the public runtime dependencies described in [
 
 ## EHK manuscript and supplement
 
-The [asset inventory](paper-ehk-figure-coverage.md) names the 17 compiled assets; the following source routes cover them all. Run each named source design before measuring it. The standard measurement command is `python -m experiments.paper.analyze MODE --raw-root RAW --metadata-source record --origin NEW_ORIGIN --database PRIMARY.sqlite`. Use the actual analysis ID emitted by that measurement in subsequent commands. Every path in these commands is caller-selected and external.
+The [asset inventory](paper-ehk-figure-coverage.md) names the compiled assets; the following source routes cover them all. Run each named source design before measuring it. The standard measurement command is `python -m experiments.paper.analyze MODE --raw-root RAW --metadata-source record --origin NEW_ORIGIN --database PRIMARY.sqlite`. Use the actual analysis ID emitted by that measurement in subsequent commands. Every path in these commands is caller-selected and external.
 
 | Asset group | Fresh source design and downstream owner |
 |---|---|
-| Figure 1, `f_mech_map_baseline_cmp` | [`figure1_design` and `plot_baseline`](../experiments/paper/mechanisms/pathway_formation/FIGURE1.md) |
+| Figure 1, `mech_map_baseline_cmp` | [`figure1_design` and `plot_baseline`](../experiments/paper/mechanisms/pathway_formation/FIGURE1.md) |
 | Two Figure 2 schematics | [`pathway_formation.illustrations.plot`](../experiments/paper/mechanisms/pathway_formation/illustrations/plot.py), source formulas/layout and explicit graph seed |
 | Main-scan Figure 3, activity time, index trajectories, Figure 5 and its raw bars | `python -m experiments.paper.run main_scan --run-dir RAW --smp-binary SMP --concurrency N`; measure `gradation`; render [`main_scan`](../experiments/paper/main_scan/README.md) and [`network_structure`](../experiments/paper/mechanisms/network_structure/README.md) |
 | Epsilon-selection figure | `confidence_boundary`; measure `epsilon`; [`confidence_boundary.plot`](../experiments/paper/sensitivity/confidence_boundary/README.md) |

@@ -2,7 +2,7 @@
 
 The [fresh-generation map](fresh-reproduction.md) supplies a route from empty data directories for every asset below. The historical redraw validations in this inventory describe optional data reuse. In particular, the source-only nine-arm sensitivity profile, complete 512-path selection generator and explicit unreached staged-case panels close the former archived-data-only gaps.
 
-All EHK manuscript and supplementary figure sources belong to this model repository. The [asset inventory](manuscript-figures.md) enumerates the 17 files included by the current EHK TeX tree. The simulator-comparison proposal is an additional eighteenth figure and is not yet included in that TeX tree.
+All EHK manuscript and supplementary figure sources belong to this model repository. The [asset inventory](manuscript-figures.md) enumerates the files included by the current EHK TeX tree. The paths below use the manuscript and supplement asset directories; the validation column retains the scope of the earlier reproduction audit.
 
 Scientific observations, plotting caches, bundles, databases and rendered outputs stay outside Git under `E:/ResearchData`. The model keeps executable renderers, scientific designs and publication layout configurations. Data paths are explicit inputs; a sibling manuscript checkout is never a default input. Historical paths inside authenticated provenance are identities, not paths the renderers need to open.
 
@@ -10,24 +10,24 @@ The table uses module names relative to `experiments.paper`. Invoke each with `p
 
 | EHK asset | Renderer module | Required scientific input | Validation on 2026-12-02 |
 |---|---|---|---|
-| `fig/f_mech_map_baseline_cmp.pdf` | `mechanisms.pathway_formation.plot_baseline` | `--workspace` containing the two completed `figure1_design` cases | Renderer and existing scientific tests retained; full raw pair not available for a new real-data render in this audit |
-| `fig/f_example_networks.pdf` | `mechanisms.pathway_formation.illustrations.plot` | Model-owned `illustrations/layout.json`; explicit graph/layout seed | Native offline PDF/SVG/PNG rendered under access guard; schematic regeneration, not byte-identical historical random graphs |
-| `fig/f_grad_index_illust.pdf` | Same illustration module | Same configuration, preserving HTML Bezier points/tangents | Native offline PDF/SVG/PNG rendered under guard |
-| `fig/f_grad_and_pol_trad_index.pdf` | `main_scan.plot` | Canonical `gradation` statistics | Guarded real-data render on 24,566 data2/data3 runs |
-| `fig/f_cluster_and_retweet_revised.pdf` | `reposting.natural_evolution.plot_cluster_and_repost_revised` | Explicit original-scan statistics and authenticated six-point bridge analysis | Guarded real-data render of all six panels and policy supplement: 36,854 original runs and 575/576 authenticated bridge records |
-| `fig/f_grad_index_interpret.pdf` | `mechanisms.network_structure.plot` | Canonical `gradation` statistics, original-design history scope, cutoff `.6` | Guarded real-data render on 24,566 data2/data3 runs |
-| `fig/f_eps_select.pdf` | `sensitivity.confidence_boundary.plot` | Canonical `epsilon` statistics | Full CLI rendered synthetic statistics under guard; available canonical real-data databases contain only `gradation`, so no real-data render claimed |
-| `artifacts/ehk_iw_threshold_20261128/complete512_comparison.pdf` | `validation.pathway_metrics.report export` | Explicit completed report SQLite and report ID | Guarded real-data export of completed 512-task report; emitted basename `comparison.pdf` |
-| `fig/f_p_active_step.pdf` | `main_scan.plot` | Same `gradation` statistics | Guarded real-data render with main scan |
-| `fig/f_p_h_index_trajectory.jpg` | `main_scan.plot_trajectories` | Same saved adaptive `gradation` trajectories | Guarded real-data render on 24,566 data2/data3 runs; JPG/PDF/PNG and caption generated |
-| `fig/f_grad_index_interpret_raw.pdf` | `mechanisms.network_structure.plot_raw` | Same `gradation` statistics and declared cutoff | Guarded real-data render on 24,566 data2/data3 runs |
-| `fig/f_replicate_zignani.pdf` | `mechanisms.network_structure.closure_comparison` | Canonical `replicate` statistics | Full CLI rendered synthetic statistics under guard; no canonical real `replicate` dataset available in this audit |
-| `artifacts/ehk_recommender_variants_20261120/figures/core_e45_kh0_summary.pdf` | `sensitivity.recommender_variants.variants_review compose` | External schema-1 plot input and matching layout | Guarded real-data render; old 496-task bundle also regenerated with exact saved observations and contrast values |
-| `artifacts/ehk_recommender_variants_20261120/figures/core_e45_kh0_cells.pdf` | Same variants module | Same external schema-1 input/layout | Guarded real-data render of all five historical contrasts |
-| `artifacts/ehk_staged_interventions_20261119/figures/staged_policy_effects.pdf` | `interventions.staged_switching.manuscript compose` | External staged plot input and layout | Guarded real-data render; old 496-task bundle regenerated with exactly equal panel observations and coverage |
-| `artifacts/ehk_staged_interventions_20261119/figures/staged_bridge_effects.pdf` | Same staged module | Same external staged input/layout | Guarded real-data render |
-| `artifacts/ehk_staged_interventions_20261119/figures/staged_intervention_cases.pdf` | Same staged module | Same external staged input/layout | Guarded real-data render |
-| Proposed `f_simulator_version_comparison.pdf` | `validation.simulator_audit.figures.paper_comparison` | Explicit `--dataset` completed audit and `--case-review` certified endpoint opinions | Guarded real-data render: 768 March/current pairs, 96 cells, 8 seed blocks |
+| `ehk/figs/mech_map_baseline_cmp.pdf` | `mechanisms.pathway_formation.plot_baseline` | `--workspace` containing the two completed `figure1_design` cases | Renderer and existing scientific tests retained; full raw pair not available for a new real-data render in this audit |
+| `ehk/figs/example_networks.pdf` | `mechanisms.pathway_formation.illustrations.plot` | Model-owned `illustrations/layout.json`; explicit graph/layout seed | Native offline PDF/SVG/PNG rendered under access guard; schematic regeneration, not byte-identical historical random graphs |
+| `ehk/figs/grad_index_illust.pdf` | Same illustration module | Same configuration, preserving HTML Bezier points/tangents | Native offline PDF/SVG/PNG rendered under guard |
+| `ehk/figs/grad_and_pol_trad_index.pdf` | `main_scan.plot` | Canonical `gradation` statistics | Guarded real-data render on 24,566 data2/data3 runs |
+| `ehk/figs/cluster_and_retweet_revised.pdf` | `reposting.natural_evolution.plot_cluster_and_repost_revised` | Explicit original-scan statistics and authenticated six-point bridge analysis | Guarded real-data render of all six panels and policy supplement: 36,854 original runs and 575/576 authenticated bridge records |
+| `ehk/figs/grad_index_interpret.pdf` | `mechanisms.network_structure.plot` | Canonical `gradation` statistics, original-design history scope, cutoff `.6` | Guarded real-data render on 24,566 data2/data3 runs |
+| `ehk_supp/figs/eps_select.pdf` | `sensitivity.confidence_boundary.plot` | Canonical `epsilon` statistics | Full CLI rendered synthetic statistics under guard; available canonical real-data databases contain only `gradation`, so no real-data render claimed |
+| `ehk_supp/figs/pathway_metrics.pdf` | `validation.pathway_metrics.report export` | Explicit completed report SQLite and report ID | Guarded real-data export of completed 512-task report; emitted basename `comparison.pdf` |
+| `ehk_supp/figs/p_active_step.pdf` | `main_scan.plot` | Same `gradation` statistics | Guarded real-data render with main scan |
+| `ehk_supp/figs/p_h_index_trajectory.jpg` | `main_scan.plot_trajectories` | Same saved adaptive `gradation` trajectories | Guarded real-data render on 24,566 data2/data3 runs; JPG/PDF/PNG and caption generated |
+| `ehk_supp/figs/grad_index_interpret_raw.pdf` | `mechanisms.network_structure.plot_raw` | Same `gradation` statistics and declared cutoff | Guarded real-data render on 24,566 data2/data3 runs |
+| `ehk_supp/figs/replicate_zignani.pdf` | `mechanisms.network_structure.closure_comparison` | Canonical `replicate` statistics | Full CLI rendered synthetic statistics under guard; no canonical real `replicate` dataset available in this audit |
+| `ehk_supp/figs/variants_summary.pdf` | `sensitivity.recommender_variants.variants_review compose` | External schema-1 plot input and matching layout | Guarded real-data render; old 496-task bundle also regenerated with exact saved observations and contrast values |
+| `ehk_supp/figs/variants_cells.pdf` | Same variants module | Same external schema-1 input/layout | Guarded real-data render of all five historical contrasts |
+| `ehk_supp/figs/staged_policy_effects.pdf` | `interventions.staged_switching.manuscript compose` | External staged plot input and layout | Guarded real-data render; old 496-task bundle regenerated with exactly equal panel observations and coverage |
+| `ehk_supp/figs/staged_bridge_effects.pdf` | Same staged module | Same external staged input/layout | Guarded real-data render |
+| `ehk_supp/figs/staged_intervention_cases.pdf` | Same staged module | Same external staged input/layout | Guarded real-data render |
+| `ehk_supp/figs/simulator_version_comparison.pdf` | `validation.simulator_audit.figures.paper_comparison` | Explicit `--dataset` completed audit and `--case-review` certified endpoint opinions | Guarded real-data render: 768 March/current pairs, 96 cells, 8 seed blocks |
 
 Figure 2's original HTML sources remain editable in `mechanisms/pathway_formation/illustrations/`. Their network generator used unrecorded `Math.random()` values and CDN exports. The native renderer needs neither browser nor network and records its explicit deterministic seed. It regenerates the five illustrative states; it does not claim recovery of the historical unrecorded random graphs or supply simulation evidence.
 

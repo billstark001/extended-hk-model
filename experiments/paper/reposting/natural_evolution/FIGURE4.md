@@ -24,7 +24,7 @@ $Figure4Output = 'E:/ResearchData/ehk/original/20261129/figure4-revised-lines'
 if ($LASTEXITCODE -ne 0) { throw 'Revised Figure 4 rendering failed' }
 ```
 
-The main stem is `f_cluster_and_retweet_revised`; the supplement stem is `f_bridge_dynamics_by_policy`. Each has PDF/PNG/SVG exports. The main stem also has terminal-count, activity and bridge-summary CSV tables and a JSON receipt recording source identities, coverage, weights and rendered-file hashes. `--preview --output <directory>` remains an explicit incomplete-layout mode; it accepts no source selection and reads neither statistics nor bridge inputs.
+The main stem is `cluster_and_retweet_revised`; the supplement stem is `bridge_dynamics_by_policy`. Each has PDF/PNG/SVG exports. The main stem also has terminal-count, activity and bridge-summary CSV tables and a JSON receipt recording source identities, coverage, weights and rendered-file hashes. `--preview --output <directory>` remains an explicit incomplete-layout mode; it accepts no source selection and reads neither statistics nor bridge inputs.
 
 ### Display and statistical units
 

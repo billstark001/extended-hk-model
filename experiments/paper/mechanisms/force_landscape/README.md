@@ -89,7 +89,7 @@ python -m experiments.paper.mechanisms.pathway_formation.plot_baseline \
   --output OUTPUTDIR
 ```
 
-That command recomputes the two selected runs from raw records and writes `f_mech_map_baseline_cmp.pdf`, `f_mech_map_baseline_cmp.png` and `provenance.json`. It has no `--version` or `--landscape` option. See the [mechanism-case figure documentation](../pathway_formation/FIGURE1.md) for inputs, simulation seeds, time normalization and deterministic layout.
+That command recomputes the two selected runs from raw records and writes `mech_map_baseline_cmp.pdf`, `mech_map_baseline_cmp.png` and `provenance.json`. It has no `--version` or `--landscape` option. See the [mechanism-case figure documentation](../pathway_formation/FIGURE1.md) for inputs, simulation seeds, time normalization and deterministic layout.
 
 To draw a standalone comparison from saved NPZ files without rerunning the probe:
 

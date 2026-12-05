@@ -38,8 +38,8 @@ GROUPS = (("PbS", False), ("PbS", True), ("SbP", False), ("SbP", True))
 PEAK_COLORS = ("tab:blue", "tab:orange", "tab:green")
 REPOST_COLORS = ("tab:blue", "tab:orange")
 ACTIVITY_COLORS = ("tab:blue", "tab:cyan", "tab:red", "tab:orange")
-STEM = "f_cluster_and_retweet_revised"
-SUPPLEMENT_STEM = "f_bridge_dynamics_by_policy"
+STEM = "cluster_and_retweet_revised"
+SUPPLEMENT_STEM = "bridge_dynamics_by_policy"
 
 
 def select_cohort(records):

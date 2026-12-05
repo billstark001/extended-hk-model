@@ -4,7 +4,7 @@ Read-only full-scan threshold, historical-pilot and Figure 5 entry points and co
 
 ## Render the frozen paper cutoff table
 
-`table` exports `tables/t_pathway_cutoffs.tex` from explicitly supplied scientific summary
+`table` exports `tables/pathway_cutoffs.tex` from explicitly supplied scientific summary
 exports and their original provenance receipts. It selects the zero-history reference from
 the frozen data2/data3 analysis (12,285 runs), the complete 512-run diagnostic, and its four
 disjoint repost strata at `alpha=q` (32 runs per algorithm). The five displayed cutoffs are

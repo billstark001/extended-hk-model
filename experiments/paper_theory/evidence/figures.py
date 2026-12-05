@@ -160,7 +160,7 @@ def light_strokes(fig, *, preserve_event=False):
 
 
 def finish(fig, directory, name, caption, captions):
-    light_strokes(fig, preserve_event=name == "figure_1_intuition")
+    light_strokes(fig, preserve_event=name == "intuition")
     save(fig, directory / name)
     (directory / (name + ".txt")).write_text(caption + "\n", encoding="utf-8")
     captions[str(directory / name)] = caption
@@ -336,7 +336,7 @@ def intuition(data, epsilon, output, captions):
         "Parameters: alpha=.02, q=.04, degree=15, recommended list=10, recommendation tolerance=.4, "
         "steepness=4, dt=1, D0=0, B=161, 33-point HK quadrature."
     )
-    finish(fig, output, "figure_1_intuition", caption, captions)
+    finish(fig, output, "intuition", caption, captions)
 
 
 def matched(data, epsilon, output, captions, *, variant="v1"):
@@ -467,7 +467,7 @@ def matched(data, epsilon, output, captions, *, variant="v1"):
         f"final-10% median through tau={protocol['maximum_horizon_tau']:g}, recomputed in 1000 resamples. "
         "B=161 and 33-point HK quadrature. These are finite-window areas."
     )
-    finish(fig, output, "figure_2_matched_" + variant, caption, captions)
+    finish(fig, output, "matched" if separate else "matched_overlaid", caption, captions)
 
 
 def matched_energy(ax, rows, rule, initial, channel, microscopic_style, map_style):
@@ -594,7 +594,7 @@ def scaling(data, output, captions):
         "and the larger of the reference initial magnitude and range as denominator. No alignment or tail "
         "extension. B=161, 33-point HK quadrature; spatial error is assessed separately."
     )
-    finish(fig, output, "figure_3_scaling", caption, captions)
+    finish(fig, output, "scaling", caption, captions)
 
 
 def rate_axis(ax):
@@ -685,7 +685,7 @@ def recommendation(data, output, captions, *, relative=False):
     finish(
         fig,
         output,
-        "figure_4_recommendation_random_baseline" if relative else "figure_4_recommendation",
+        "recommendation_relative" if relative else "recommendation_absolute",
         caption,
         captions,
     )
@@ -792,7 +792,7 @@ def population(data, epsilon, output, captions):
         "each residual by the corresponding within-initial-state process variance W. The dashed line at 1 marks "
         "equality with W. Ratios require positive W. All process outcomes contribute to the estimates."
     )
-    finish(fig, output, "figure_5_population", caption, captions)
+    finish(fig, output, "population", caption, captions)
 
 
 def supplementary_population(data, epsilon, output, captions):
@@ -861,7 +861,7 @@ def supplementary_population(data, epsilon, output, captions):
         "floating-point-level corrections are not evidence of physical amplification. "
         "The tested sizes do not establish an asymptotic population law."
     )
-    finish(fig, output, "figure_5_population", caption, captions)
+    finish(fig, output, "population", caption, captions)
 
 
 def absolute_areas(data, output, captions):
@@ -1143,15 +1143,15 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
             "micro_branches.csv",
         )
         selected_tables = {name: data.rows(name, None) for name in selected_names}
-        selected_layouts.update(render_selected(selected_tables, output, include={"figure_2_matched_v1"}))
+        selected_layouts.update(render_selected(selected_tables, output, include={"matched"}))
         supplement = output / "supplementary"
         selected_layouts.update(
             render_selected(
-                selected_tables, supplement, include={"supp_response_factors", "supp_structure", "supp_variability"}
+                selected_tables, supplement, include={"response_factors", "structure", "variability"}
             )
         )
         for name, metadata in selected_layouts.items():
-            destination = output if name == "figure_2_matched_v1" else supplement
+            destination = output if name == "matched" else supplement
             caption = metadata["caption"]
             (destination / (name + ".txt")).write_text(caption + "\n", encoding="utf-8")
             captions[str(destination / name)] = caption
@@ -1165,14 +1165,14 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
             "filled_marker_radius": 0.55,
             "hollow_marker_radius": 0.65,
             "frame_tick_strokes": 0.75,
-            "figure_1_exposure_panel": "excluded from stroke scaling",
+            "exposure_panel": "excluded from stroke scaling",
         },
         "intuition_panel": "finite-exposure schematic",
         "intuition_field_source": "network_snapshot" if snapshot else "main_analysis",
         "network_snapshot": {"manifest_sha256": sha(Path(network_dir) / "network_manifest.json"), **snapshot}
         if snapshot
         else None,
-        "figure_1_inputs": {
+        "intuition_inputs": {
             "plan_fingerprint": intuition_data.plan["plan_fingerprint"],
             "analysis_manifest_sha256": sha(intuition_data.root / "analysis_manifest.json"),
             "inputs": intuition_data.used,

@@ -113,7 +113,7 @@ The output also includes PDF, 300 dpi PNG and SVG, captions and `render_manifest
 
 ## Historical manuscript endpoint table
 
-The endpoint table `t_recommender_variants_endpoints.tex` belongs to the original
+The endpoint table `recommender_variants_endpoints.tex` belongs to the original
 nine-arm, fixed-2048-step study. It is not a summary of the current fourteen-arm
 long-run experiment. Export it directly from an explicitly selected saved analysis
 CSV, without a simulator, raw trajectories, or a manuscript checkout:

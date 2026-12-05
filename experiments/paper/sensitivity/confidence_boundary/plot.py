@@ -91,7 +91,7 @@ def main(argv=None):
 
     figure_dir = args.output / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
-    plt_save_and_close(fig, str(figure_dir / "f_eps_select"))
+    plt_save_and_close(fig, str(figure_dir / "eps_select"))
 
 
 if __name__ == "__main__":

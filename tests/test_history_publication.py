@@ -23,7 +23,7 @@ HISTORIES = (0, 2, 6)
 POSTS = (0.0, 0.1, 0.25, 0.5)
 METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
 ABSOLUTE = "mean_rewire_step"
-STEM = "f_history_reposting"
+STEM = "history_reposting"
 
 
 def _six_block_row(policy, history, p, metric, blocks):

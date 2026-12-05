@@ -157,7 +157,7 @@ def main(argv=None):
     summaries = summarize_statistics(stats)
     if not summaries:
         raise ValueError("no closure-comparison statistics match the selected cohort")
-    write_tabular(args.output / "tables" / "t_closure_comparison.tex", headers=TABLE_HEADERS,
+    write_tabular(args.output / "tables" / "closure_comparison.tex", headers=TABLE_HEADERS,
                   rows=table_rows(summaries), alignment="llrrrrr")
     if args.table_only:
         return
@@ -167,7 +167,7 @@ def main(argv=None):
     for history in histories:
         suffix = "" if len(histories) == 1 else f"_kh{history if history is not None else 'unavailable'}"
         _plot_summary([row for row in summaries if row.history == history],
-                      figure_dir / f"f_replicate_zignani{suffix}")
+                      figure_dir / f"replicate_zignani{suffix}")
 
 
 if __name__ == "__main__":

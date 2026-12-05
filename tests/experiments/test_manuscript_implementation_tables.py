@@ -93,7 +93,7 @@ def test_staged_reaggregates_saved_endpoints_using_each_contrast_control(staged_
     canonical = tmp_path / "canonical"
     write_table(canonical, "runs.csv.gz", staged_runs)
     staged.main(["--analysis", str(canonical), "--output", str(tmp_path / "table")])
-    text = (tmp_path / "table/t_staged_sensitivity.tex").read_text()
+    text = (tmp_path / "table/staged_sensitivity.tex").read_text()
     assert ".45 & 0 & $.1000$ & $.1000$ & $.1000$ & $-.0500$ & $.1000$" in text
     assert text.startswith(r"\begin{tabular}") and "caption" not in text
 

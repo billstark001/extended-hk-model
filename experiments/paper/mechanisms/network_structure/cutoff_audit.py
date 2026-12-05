@@ -88,7 +88,7 @@ def plot(summary, cutoff, destination):
     from experiments.paper.mechanisms.network_structure.bar_plot import render_figure5
 
     fig, _ = render_figure5(summary)
-    plt_save_and_close(fig, str(destination / f"figure5_iw_{cutoff:.1f}"))
+    plt_save_and_close(fig, str(destination / f"iw_cutoff_{cutoff:.1f}"))
 
 
 def write_report(destination, history_scope, databases, records, counts, by_cut, changes, gaps, compositions, histories):
@@ -192,8 +192,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
               f"Set-Location {MODEL_ROOT.as_posix()}", command, "```", "",
               f"数据源：{database_labels}；正式分析 `{ANALYSIS}`；data2+data3；本 scope n={len(records):,}。`--output` 必填。", "",
               "所有运行等权；Op 的历史条件按有效运行数汇总，各高低组实际权重见 `history_groups.csv`。!R 为 p=0，R 汇总三个正转发率。SD 是总体离散度，不是置信区间。两个 scope 共用同一指标核心，不新增状态指标或历史机制。", "",
-              "- [中文分析](REPORT.md)", "- [0.6 PDF](figure5_iw_0.6.pdf) · [PNG](figure5_iw_0.6.png)",
-              "- [0.7 PDF](figure5_iw_0.7.pdf) · [PNG](figure5_iw_0.7.png)",
+              "- [中文分析](REPORT.md)", "- [0.6 PDF](iw_cutoff_0.6.pdf) · [PNG](iw_cutoff_0.6.png)",
+              "- [0.7 PDF](iw_cutoff_0.7.pdf) · [PNG](iw_cutoff_0.7.png)",
               "- [各历史条件均值／SD／n／权重](history_groups.csv)", "- [全部柱](grouped_metric_summary.csv) · [全部比较](grouped_metric_contrasts.csv)",
               "- [组数](group_counts.csv) · [kh／p／D／来源组成](group_composition.csv)",
               "- [阈值变化](threshold_changes.csv) · [高低组差距排序](group_gap_comparison.csv) · [来源凭证](provenance.csv)", "",
@@ -302,7 +302,7 @@ def main():
                    f"Both thresholds share the same axes. {FIGURE5_AXIS_DESCRIPTION} "
                    "Empty or nonfinite data are never replaced by zero; current bars have no missing observations. "
                    "See group_counts.csv and group_composition.csv for the unequal group sizes and pooled parameter composition.\n")
-        (args.output / f"figure5_iw_{cutoff:.1f}_caption.txt").write_text(caption, encoding="utf-8")
+        (args.output / f"iw_cutoff_{cutoff:.1f}_caption.txt").write_text(caption, encoding="utf-8")
 
     source_files = ("experiments/paper/mechanisms/network_structure/plot.py", "experiments/paper/mechanisms/network_structure/bar_plot.py",
                     "experiments/paper/mechanisms/network_structure/grouped_summary.py",

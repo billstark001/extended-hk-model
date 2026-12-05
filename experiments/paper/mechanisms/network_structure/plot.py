@@ -55,7 +55,7 @@ def main(argv=None):
         output = output / "zero"
     output = output / "figures"
     output.mkdir(parents=True, exist_ok=True)
-    stem = output / "f_grad_index_interpret"
+    stem = output / "grad_index_interpret"
     plt_save_and_close(figure, str(stem))
     summary.to_csv(stem.with_name(stem.name + "_summary.csv"), index=False)
     contrasts.to_csv(stem.with_name(stem.name + "_contrasts.csv"), index=False)

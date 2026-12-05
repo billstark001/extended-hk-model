@@ -131,16 +131,16 @@ def main(argv=None):
     output = args.output / "zero" if args.history_scope == "zero" else args.output
     figure_dir = output / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
-    plt_save_and_close(fig, str(figure_dir / "f_grad_index_interpret_raw"))
+    plt_save_and_close(fig, str(figure_dir / "grad_index_interpret_raw"))
     details = [*[f"statistics_database: {path}" for path in databases],
                f"Panels a-d history scope: {args.history_scope}; selected n={len(scoped)}. "
                "StructureM9 kh=0; OpinionM9 kh=0" + (",2,6." if args.history_scope == "original-design" else "."),
                "Panel e always shows separate OpinionM9 kh=0/2/6 history controls from the available sources.",
                "Each run has weight one; pooled conditions follow observed counts. Comparisons are design-set means, not paired effects."]
-    write_bar_caption(figure_dir / "f_grad_index_interpret_raw", session, cutoff,
+    write_bar_caption(figure_dir / "grad_index_interpret_raw", session, cutoff,
                       details + data_1 + data_2 + data_3 + data_4 + data_5)
 
-    with (figure_dir / "f_grad_index_interpret_raw_data.txt").open("w", encoding="utf-8") as f:
+    with (figure_dir / "grad_index_interpret_raw_data.txt").open("w", encoding="utf-8") as f:
         f.write(f"Available runs: {len(session)}; panels a-d scope: {args.history_scope}; "
                 f"descriptive I_w cutoff: {cutoff:g}; counts=low/high\n")
         for line in data_1 + data_2 + data_3 + data_4 + data_5:

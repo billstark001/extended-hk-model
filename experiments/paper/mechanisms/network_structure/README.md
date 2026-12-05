@@ -29,7 +29,7 @@ python -m experiments.paper.mechanisms.network_structure.closure_comparison --he
 The primary design compares Random and StructureM9 at `N=500`, expected out-degree 15, `alpha=q=.05`, `p=.1`, `epsilon=.45`, ten recommendations, history 3, 100 repeats and at most 20,000 steps. The `closure_comparison_kh0` profile repeats that comparison at history 0; analyze it with `replicate --design closure_comparison_kh0` and a distinct origin/output.
 
 The reporting CLI reads the selected `replicate` statistics once and exports both figures and
-`tables/t_closure_comparison.tex`. The table contains only a booktabs `tabular`; the manuscript
+`tables/closure_comparison.tex`. The table contains only a booktabs `tabular`; the manuscript
 owns its caption, label and table environment. Rows are grouped by recorded retained-post count
 and algorithm. The four measurements are pathway index, terminal community count, terminal
 opinion-peak count and closed triads, each reported as mean ± population SD (`ddof=0`). `At limit`
@@ -47,8 +47,8 @@ python -m experiments.paper.mechanisms.network_structure.closure_comparison \
   --output /path/to/report --table-only
 ```
 
-`--table-only` skips figures. With one history, the original `figures/f_replicate_zignani`
-basename is preserved. A multi-history selection renders separate figures with `_kh0`, `_kh3`,
+`--table-only` skips figures. With one history, the `figures/replicate_zignani`
+basename has no history suffix. A multi-history selection renders separate figures with `_kh0`, `_kh3`,
 etc. suffixes (`_khunavailable` for missing history), rather than pooling histories.
 `summarize_statistics(rows)` exposes the grouped calculations; `table_rows(summaries)` and
 `TABLE_HEADERS` provide the study's cells to `common.io.latex.write_tabular`. All numeric

@@ -348,7 +348,7 @@ def plot(tables: Path, output: Path):
     means = pd.concat(list(frames.values()), ignore_index=True)
     numerical = {name.removesuffix(".csv"): fingerprint(_records(frame)) for name, frame in frames.items()}
     numerical["plotted_means"] = fingerprint(_records(means))
-    figure = _raw_means(means, output / "f_history_reposting", numerical["plotted_means"], output)
+    figure = _raw_means(means, output / "history_reposting", numerical["plotted_means"], output)
     receipt = dict(
         schema=2,
         renderer="history-reposting-raw-means-v2",

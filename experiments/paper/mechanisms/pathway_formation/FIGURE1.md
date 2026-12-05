@@ -16,8 +16,8 @@ With no path arguments, input resolves through the `local_mech` workspace in the
 
 The output directory contains:
 
-- `f_mech_map_baseline_cmp.pdf`;
-- `f_mech_map_baseline_cmp.png`;
+- `mech_map_baseline_cmp.pdf`;
+- `mech_map_baseline_cmp.png`;
 - `provenance.json`, describing the input records and numerical/rendering protocol.
 
 This entry point has one final figure design. The former `--version` and `--landscape` options and the baseline NOD/FOD/potential figure are no longer part of it. Supplementary landscapes retain their separate entry point below.

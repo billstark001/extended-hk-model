@@ -147,8 +147,8 @@ def test_historical_factorial_cohort_and_paired_effects_are_separate():
 @pytest.mark.parametrize(
     "module,mode,prefix,stem",
     [
-        ("sensitivity.confidence_boundary.plot", "epsilon", "s_eps_", "f_eps_select"),
-        ("mechanisms.network_structure.closure_comparison", "replicate", "s_rep_", "f_replicate_zignani"),
+        ("sensitivity.confidence_boundary.plot", "epsilon", "s_eps_", "eps_select"),
+        ("mechanisms.network_structure.closure_comparison", "replicate", "s_rep_", "replicate_zignani"),
     ],
 )
 def test_supplementary_renderers_accept_explicit_statistics_without_manuscript(tmp_path, module, mode, prefix, stem):

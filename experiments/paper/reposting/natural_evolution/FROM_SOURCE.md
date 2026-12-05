@@ -1,6 +1,6 @@
 # Generate the complete Figure 4 without archived data
 
-This recipe starts with the model and SMP source checkouts and empty data directories. It generates an original-design main scan, computes its primary statistics, measures the fixed six-point bridge sample, and renders all six panels of `f_cluster_and_retweet_revised`. No manuscript checkout, old plotting input, native collection or archived statistics database is required.
+This recipe starts with the model and SMP source checkouts and empty data directories. It generates an original-design main scan, computes its primary statistics, measures the fixed six-point bridge sample, and renders all six panels of `cluster_and_retweet_revised`. No manuscript checkout, old plotting input, native collection or archived statistics database is required.
 
 The main scan has 12 repeats, eight alpha values, eight q values, four p values and St0/Op0/Op2/Op6: **12,288 new trajectories**. Its saved-run IDs also include the six bridge points `(.03,.01),(.03,.03),(.03,.1),(.1,.03),(.1,.1),(.1,.3)`. The bridge sample uses all 12 repeats, both policies at history zero and all four p values: **576 selected source records**. Primary scalar/trajectory statistics and native bridge measurements are different stages; neither replaces the other.
 

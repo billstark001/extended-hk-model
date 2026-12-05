@@ -34,6 +34,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Analysis failed or measurable records remain m
   --analysis $BridgeAnalysis --output "$BridgeStudy/figures-reused-new"
 ```
 
+The diagnostic `plot` command exports `bridge_stock`, `qualification_turnover`, `continuous_qualification`, their `_by_cell` grids, and the combined `bridge_dynamics` figure as PDF/PNG/SVG files. The separate [publication renderer](FIGURE4.md) writes `cluster_and_retweet_revised` and `bridge_dynamics_by_policy`.
+
 For collection, `--skip-unavailable` acknowledges only immutable preparation failures and starts no native measurement for them. `--allow-unavailable` accepts only the matching recorded exclusion in the analysis. Neither option suppresses newly missing records, changed inputs, runtime errors or mismatched evidence. Figures and tables retain selected/measured/unavailable counts and NA. Without these explicit flags, the incomplete source design is rejected.
 
 ## Preparing a new study

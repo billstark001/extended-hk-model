@@ -115,7 +115,7 @@ def test_raw_bar_entry_point_matches_paper_axes_without_changing_bar_values(tmp_
     assert saved[0][1] == ["log", "linear", "linear", "log", "log"]
     for heights, value in zip(saved[0][2], (40000, 2., -.3, 400000, 400000)):
         assert heights == pytest.approx([value] * len(heights))
-    details = (tmp_path / "figures/f_grad_index_interpret_raw_data.txt").read_text(encoding="utf-8")
+    details = (tmp_path / "figures/grad_index_interpret_raw_data.txt").read_text(encoding="utf-8")
     assert "-0.3000" in details and "400000.0000" in details
 
 
@@ -178,17 +178,17 @@ def test_formal_entry_point_selects_declared_design_and_uses_the_paper_axes(
     assert result["runs"] == expected
     assert reads[0][1] == dict(mode="gradation", analysis_id=["fixture"], origins=("source-a", "source-b"))
     assert len(reads) == len(saved) == 1
-    assert Path(saved[0][0]).name == "f_grad_index_interpret"
+    assert Path(saved[0][0]).name == "grad_index_interpret"
     output = (tmp_path / "zero" if scope == "zero" else tmp_path) / "figures"
     assert Path(saved[0][0]).parent == output
-    summary = pd.read_csv(output / "f_grad_index_interpret_summary.csv")
+    summary = pd.read_csv(output / "grad_index_interpret_summary.csv")
     high = summary[(summary.category == "OpinionM9") & (summary.group == "high")]
     assert set(high.n_runs) == {6 if scope is None else 2}
     assert saved[0][1] == [(1e3, 1e4), (0., .4), (.3, .8), (1e3, 2e5)] * 2
     assert saved[0][3] == ["log", "linear", "linear", "log"] * 2
     assert all(height < 0 for height in saved[0][2][2])
     assert (summary[summary.metric == "subjective_index_auc"]["mean"] < 0).all()
-    caption = (output / "f_grad_index_interpret_caption.txt").read_text(encoding="utf-8")
+    caption = (output / "grad_index_interpret_caption.txt").read_text(encoding="utf-8")
     assert f"History scope: {scope or 'original-design'}" in caption
     assert f"n={expected}" in caption and "weight one" in caption
     assert "ddof=0" in caption and "not confidence intervals" in caption
@@ -228,7 +228,7 @@ def test_audit_figure5_uses_same_renderer_and_paper_axes(tmp_path, monkeypatch):
         return actual_renderer(*args, **kwargs)
 
     def save(figure, path):
-        assert path == str(tmp_path / "figure5_iw_0.6")
+        assert path == str(tmp_path / "iw_cutoff_0.6")
         assert [axis.get_ylim() for axis in figure.axes] == [(1e3, 1e4), (0., .4), (.3, .8), (1e3, 2e5)] * 2
         assert figure.axes[1].get_ylabel() == "norm. occurrence time"
         figure.canvas.draw()

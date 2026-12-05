@@ -155,7 +155,7 @@ def response_factors(tables, output):
         for m, label in (("o", "Initial 0"), ("s", "Initial 1"), ("x", "Measure map"))
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=5, frameon=False)
-    save(fig, output, "supp_response_factors")
+    save(fig, output, "response_factors")
     write_rows(output, "response_factors.csv", derived)
     write_rows(output, "area_prediction_errors.csv", errors)
     ratio_ranges = {
@@ -340,7 +340,7 @@ def structure(tables, output):
         for m, fill, label in (("o", ".3", "Microscopic"), ("s", "white", "Measure map"))
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
-    save(fig, output, "supp_structure")
+    save(fig, output, "structure")
     write_rows(
         output,
         "selected_process_outcomes.csv",
@@ -395,7 +395,7 @@ def variability(tables, output):
         ax.set_xlabel(r"Confidence radius $\epsilon$")
     decorate(axes)
     fig.legend(handles=conditions(), loc="outside lower center", ncol=4, frameon=False)
-    save(fig, output, "supp_variability")
+    save(fig, output, "variability")
     selected = [row for row in rows if row["metric"] in ("node_cdf", "edge_cdf")]
     return {
         "selection": "N=2000; r=2; tau=120; all three confidence radii",
@@ -502,7 +502,7 @@ def matched_compact(tables, output):
         for fill, label in ((".3", "HK (filled)"), ("white", "Deffuant (hollow)"))
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=5, frameon=False)
-    save(fig, output, "figure_2_matched_v1")
+    save(fig, output, "matched")
     return {
         "selection": "epsilon=.4; N=500; r=2; tau<=480; two rules; two initial states; eight processes per state",
         "matched_curve_rows": len(rows),
@@ -543,16 +543,16 @@ def render(tables, output, *, include=None):
     output.mkdir(parents=True, exist_ok=True)
     figures = {}
     with plt.rc_context(settings):
-        if "conditional_means.csv" in tables and (include is None or "supp_response_factors" in include):
-            figures["supp_response_factors"] = response_factors(tables, output)
+        if "conditional_means.csv" in tables and (include is None or "response_factors" in include):
+            figures["response_factors"] = response_factors(tables, output)
         if all(
             name in tables for name in ("population_structure.csv", "population_outcomes.csv", "micro_branches.csv")
-        ) and (include is None or "supp_structure" in include):
-            figures["supp_structure"] = structure(tables, output)
-        if "population_variation.csv" in tables and (include is None or "supp_variability" in include):
-            figures["supp_variability"] = variability(tables, output)
+        ) and (include is None or "structure" in include):
+            figures["structure"] = structure(tables, output)
+        if "population_variation.csv" in tables and (include is None or "variability" in include):
+            figures["variability"] = variability(tables, output)
         if all(name in tables for name in ("conditional_means.csv", "matched_curves.csv")) and (
-            include is None or "figure_2_matched_v1" in include
+            include is None or "matched" in include
         ):
-            figures["figure_2_matched_v1"] = matched_compact(tables, output)
+            figures["matched"] = matched_compact(tables, output)
     return figures

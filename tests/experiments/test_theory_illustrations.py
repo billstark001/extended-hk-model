@@ -39,6 +39,6 @@ sys.argv = ["experiments.paper_theory", "illustrate", "--output-dir", sys.argv[1
 runpy.run_module("experiments.paper_theory", run_name="__main__")
 """
     subprocess.run([sys.executable, "-B", "-c", script, str(tmp_path)], cwd=root, check=True)
-    for name in ("theory_k_j_illustration_20261109", "rewiring_eligibility", "rewiring_eligibility_2to3"):
+    for name in ("finite_exposure", "rewiring_eligibility", "rewiring_eligibility_2to3"):
         for suffix in (".pdf", ".png"):
             assert (tmp_path / (name + suffix)).stat().st_size > 1000

@@ -35,6 +35,7 @@ PANELS = {
     "f": ("rmst",),
 }
 TITLES = {"d": "Bridge stock", "e": "Qualification turnover", "f": "Continuous qualification"}
+OUTPUT_STEMS = {"d": "bridge_stock", "e": "qualification_turnover", "f": "continuous_qualification"}
 
 
 def _figure(rows: int, columns: int, *, hw_ratio: float, total_width: float) -> tuple[Figure, NDArray[np.object_]]:
@@ -226,7 +227,7 @@ def render(analysis_directory, output_directory, *, horizon=128, tau=16, window_
         _legend(fig, turnover=panel == "e")
         _banner(fig, banner)
         fig.supxlabel(footer, fontsize=7)
-        figures.extend(_save(fig, output / f"figure4_{panel}"))
+        figures.extend(_save(fig, output / OUTPUT_STEMS[panel]))
     fig, axes = _figure(2, 3, hw_ratio=.9, total_width=17)
     for row, policy in enumerate(POLICIES):
         for column, panel in enumerate(PANELS):
@@ -235,7 +236,7 @@ def render(analysis_directory, output_directory, *, horizon=128, tau=16, window_
     _legend(fig, turnover=True)
     _banner(fig, banner)
     fig.supxlabel(footer, fontsize=7)
-    figures.extend(_save(fig, output / "figure4_def"))
+    figures.extend(_save(fig, output / "bridge_dynamics"))
     first = {row["parameter_cell"]: row for row in points}
     cells = sorted(first, key=lambda cell: (first[cell]["alpha"], first[cell]["q"]))
     for panel in PANELS:
@@ -249,7 +250,7 @@ def render(analysis_directory, output_directory, *, horizon=128, tau=16, window_
         _legend(fig, turnover=panel == "e")
         _banner(fig, banner)
         fig.supxlabel("Per-cell distributions; unweighted linear quartiles within each cell.\n" + footer, fontsize=7)
-        figures.extend(_save(fig, output / f"figure4_{panel}_by_cell"))
+        figures.extend(_save(fig, output / (OUTPUT_STEMS[panel] + "_by_cell")))
     receipt = dict(schema=1, status="passed", figures=figures, horizon=horizon, tau=tau,
                    study_profile=source_receipt.get("study_profile"), source_cap=source_receipt.get("source_cap"),
                    selected_runs=source_receipt.get("selected_runs"), measured_runs=source_receipt.get("measured_runs"),

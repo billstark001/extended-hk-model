@@ -305,7 +305,7 @@
   <script>
 
     async function saveToPDF() {
-      await window.exportUtils.exportToPDF('main-container', 'f_example_networks.pdf', {
+      await window.exportUtils.exportToPDF('main-container', 'example_networks.pdf', {
         orientation: 'landscape',
         format: 'a3',
         multiPage: false,
@@ -364,7 +364,7 @@
         containerSvg.id = tempId;
         document.body.appendChild(containerSvg);
 
-        await window.exportUtils.exportToSVG(tempId, 'f_example_networks.svg');
+        await window.exportUtils.exportToSVG(tempId, 'example_networks.svg');
 
         document.body.removeChild(containerSvg);
 
@@ -372,12 +372,12 @@
         console.error('SVG export failed:', error);
         alert('SVG export failed. Using an HTML screenshot instead.');
 
-        await window.exportUtils.exportToPDF('main-container', 'f_example_networks_fallback.pdf');
+        await window.exportUtils.exportToPDF('main-container', 'example_networks_fallback.pdf');
       }
     }
 
     async function saveMultiple() {
-      await window.exportUtils.exportMultipleFormats('main-container', 'f_example_networks', ['pdf', 'svg'], {
+      await window.exportUtils.exportMultipleFormats('main-container', 'example_networks', ['pdf', 'svg'], {
         pdf: { orientation: 'landscape', format: 'a3' },
         svg: {}
       });

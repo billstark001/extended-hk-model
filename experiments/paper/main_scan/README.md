@@ -81,8 +81,8 @@ if ($LASTEXITCODE -ne 0) { throw 'zero-history plotting failed' }
 ```
 
 Every formal `--output` above is a root directory. Outputs go to `figures/`, or
-`zero/figures/` for the auxiliary scope. Original basenames such as
-`f_grad_index_interpret` are retained. The raw bar figure's first four panels
+`zero/figures/` for the auxiliary scope. Semantic basenames such as
+`grad_index_interpret` are used. The raw bar figure's first four panels
 follow `--history-scope`; its fifth panel always shows Opinion 0/2/6 separately.
 The main-scan entry writes both heatmaps, activity-time plots and its terminal
 summary with the same scope. No command copies figures into the paper repository.

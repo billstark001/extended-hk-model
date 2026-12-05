@@ -2,9 +2,9 @@
 
 For a researcher with no prior data, use the [fresh-generation map](fresh-reproduction.md). The historical bundle commands below are optional reuse routes, not the only way to construct the figures. The model's [reproduction contract](reproduction-contract.md) requires source-defined generation and keeps all generated data external.
 
-All EHK and theory figure implementations live in this repository. Rendering requires the selected scientific inputs and an output directory; it never requires the paper repository. Lifted is a draft and is excluded from this 2026-12-02 migration. Technical notes reuse theory Figure 4.
+EHK and theory workflows render from selected scientific inputs into a caller-selected output directory without reading the paper checkout. The inventory also records the frozen selected recommendation combination and lifted terminal-prediction asset, with their reproduction limits described below. Technical notes share `theory/figs/recommendation.pdf`.
 
-[`manuscript-figures.json`](manuscript-figures.json) freezes the compiled figure inventory at manuscript revision `5204319`. Its manuscript-relative asset names identify outputs, not input locations: 17 EHK assets and 12 theory assets. The technical-note asset is already among the theory figures.
+[`manuscript-figures.json`](manuscript-figures.json) records the compiled figure inventory at manuscript revision `67a5640`: 16 EHK assets, 12 theory assets and 1 lifted asset. Main figures live in `{ehk,theory,lifted}/figs/`, supplementary figures in the corresponding `*_supp/figs/`, and table data in `tables/`. Table environments and captions remain in manuscript text. Asset stems carry no figure/table marker, number or date; original observation and protocol identities stay unchanged.
 
 ## Data and execution boundaries
 
@@ -22,15 +22,17 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 
 | Compiled asset | Model producer | Inputs |
 |---|---|---|
-| `figure_1_intuition.pdf` | `experiments.paper_theory plot` | Authenticated main CSV bundle and separate `network_snapshot` bundle |
-| `figure_2_matched_v1.pdf` | Same command; frozen selected layout | Main CSV bundle, including matched curves and conditional areas |
-| `figure_3_scaling.pdf` | Same command | Main CSV bundle |
-| `figure_4_recommendation.pdf` | Same command; also used by technical notes | Main CSV bundle |
-| `figure_5_population.pdf` | Same command | Main CSV bundle |
-| `supp_response_factors.pdf`, `supp_structure.pdf`, `supp_variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
+| `intuition.pdf` | `experiments.paper_theory plot` | Authenticated main CSV bundle and separate `network_snapshot` bundle |
+| `matched.pdf` | Same command; frozen selected layout | Main CSV bundle, including matched curves and conditional areas |
+| `scaling.pdf` | Same command | Main CSV bundle |
+| `recommendation.pdf` | Frozen selected combined layout, also used by technical notes; current generic renderer does not reproduce this layout | Main CSV bundle |
+| `population.pdf` | Same command | Main CSV bundle |
+| `response_factors.pdf`, `structure.pdf`, `variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
 | `numerical_controls.pdf` | Same command, under `supplementary/` | Main CSV bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
-| `theory_k_j_illustration_20261109.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
+| `finite_exposure.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
 | `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
+
+The selected paper asset `theory/figs/recommendation.pdf` has HK and Deffuant rows and node-area, edge-area and Random-relative response columns. The current `experiments.paper_theory plot` renderer instead writes `recommendation_absolute.pdf` and `recommendation_relative.pdf`, each with confidence-radius columns. These generic outputs preserve their respective calculations and do not replace the selected combined publication layout.
 
 The frozen manuscript main bundle identifies dataset `20261012_040418_paper_8arWRU`, plan fingerprint `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. The renderer authenticates `plan.json`, `data_manifest.json`, `analysis_manifest.json`, `report.json` and the tables. The separate snapshot bundle also retains its `network_manifest.json`. Input identities are checked by the readers; a matching directory name alone does not authenticate a bundle. The selected supplementary layouts are bound to this historical plan, not the revised 1794-task plan.
 
@@ -59,6 +61,10 @@ If the tables must be recreated, use authenticated frozen raw observations:
 This regenerates analysis from the saved plan. Starting a new current `main` campaign does not reproduce the older manuscript batch. See the [theory study guide](../experiments/paper_theory/README.md) for the complete bundle contract, export, generation and frozen-data support.
 
 For a new repetition with no archived observations, select the restored `manuscript_20261012` source profile instead. It constructs the original 1,884-task plan exactly and records the actual runtime used by the new run. The [fresh-generation map](fresh-reproduction.md) also generates the separate network-snapshot input. The selected layout no longer requires the historical sample's exact count of six near-consensus outcomes.
+
+## Lifted
+
+The draft uses `lifted/figs/go_base_terminal_prediction.pdf`. Its retained publication script is `artifacts/go_mesoscopic_results/generate.py` in the paper repository; the model library supplies the lifted runtime. This historical frozen asset is included in the inventory, while current `experiments.paper_lifted` workflows retain their independent input and output contracts.
 
 ## Independence checks
 

@@ -6,7 +6,7 @@ Historical datasets, task IDs, seeds and per-arm executable provenance retain th
 
 ## Manuscript sensitivity table
 
-`t_staged_sensitivity.tex` exports the five conditions at `alpha=q=.05,p=.1`,
+`staged_sensitivity.tex` exports the five conditions at `alpha=q=.05,p=.1`,
 with 16 paired tasks per condition. The current manuscript uses the completed
 December 2 study, including its history-6 results. The November 19 observations
 are a different archived source and are never substituted automatically.

@@ -94,12 +94,12 @@ def test_fresh_selection_still_rejects_incomplete_or_inconsistent_scientific_inp
 
 @pytest.mark.parametrize("near_groups", (0, 1, 7))
 def test_structure_renders_empty_or_new_outcome_counts_with_truthful_caption(tmp_path, near_groups):
-    result = figures.render(_tables(near_groups), tmp_path, include={"supp_structure"})["supp_structure"]
+    result = figures.render(_tables(near_groups), tmp_path, include={"structure"})["structure"]
     assert result["selected_initial_groups"] == near_groups
     assert result["selected_processes"] == 4 * near_groups
     assert result["near_consensus_processes"] == near_groups
-    assert (tmp_path / "supp_structure.pdf").stat().st_size > 1000
-    assert (tmp_path / "supp_structure.png").stat().st_size > 1000
+    assert (tmp_path / "structure.pdf").stat().st_size > 1000
+    assert (tmp_path / "structure.png").stat().st_size > 1000
     lines = (tmp_path / "selected_process_outcomes.csv").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1 + 4 * near_groups
     assert "micro_variance" in lines[0]

@@ -12,7 +12,7 @@ from common.io.json import atomic_json, sha
 from common.io.latex import RawLatex, fixed, integer, write_tabular
 from experiments.paper.sensitivity.recommender_variants import historical_design as design
 
-STEM = "t_recommender_variants_endpoints"
+STEM = "recommender_variants_endpoints"
 ARMS = (
     "Opinion", "OpinionM9", "OpinionRandomZeta1Noise0", "OpinionRandomZeta4Noise0",
     "OpinionRandom", "OpinionRandomZeta4Noise2", "Structure", "StructureM9", "StructureRandom",

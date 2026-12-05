@@ -347,7 +347,7 @@ if __name__ == "__main__":
         ["baseline", "influence", "retweet", "op_recsys"],
         4,
         ["baseline", "+influence", "+retweet", "opinion rec."],
-        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g1"),
+        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "supp_mech_map_g1"),
         landscape=args.landscape,
     )
     plot_group(
@@ -355,6 +355,6 @@ if __name__ == "__main__":
         ["phase1", "phase2", "phase3", "phase4", "phase5"],
         5,
         [],
-        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "f_supp_mech_map_g2"),
+        str(FORCE_LANDSCAPE_OUTPUT.resolve() / "figures" / "supp_mech_map_g2"),
         landscape=args.landscape,
     )

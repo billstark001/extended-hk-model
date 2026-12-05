@@ -584,17 +584,17 @@
     }
 
     async function exportToPDF() {
-      await window.exportUtils.exportToPDF('main-container', 'f_grad_index_illust.pdf', {
+      await window.exportUtils.exportToPDF('main-container', 'grad_index_illust.pdf', {
         orientation: 'landscape',
       });
     }
 
     async function exportToSVG() {
-      await window.exportUtils.exportToSVG('mainSVG', 'f_grad_index_illust.svg');
+      await window.exportUtils.exportToSVG('mainSVG', 'grad_index_illust.svg');
     }
 
     async function exportMultiple() {
-      await window.exportUtils.exportMultipleFormats('container', 'f_grad_index_illust', ['pdf', 'svg'], {
+      await window.exportUtils.exportMultipleFormats('container', 'grad_index_illust', ['pdf', 'svg'], {
         pdf: { orientation: 'landscape', format: 'a4' },
         svg: {}
       });

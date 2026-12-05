@@ -277,8 +277,8 @@ def main(argv=None):
     figure_dir.mkdir(parents=True, exist_ok=True)
     session = read_statistics(databases, mode="gradation", origins=args.origin, analysis_id=args.analysis_id)
     fig = plot_p_h_index_trajectories(session)
-    plt_save_and_close(fig, str(figure_dir / "f_p_h_index_trajectory"), jpg=True)
-    write_trajectory_caption(figure_dir / "f_p_h_index_trajectory", session,
+    plt_save_and_close(fig, str(figure_dir / "p_h_index_trajectory"), jpg=True)
+    write_trajectory_caption(figure_dir / "p_h_index_trajectory", session,
                              databases=databases)
 
 

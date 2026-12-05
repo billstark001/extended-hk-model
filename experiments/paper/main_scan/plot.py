@@ -335,8 +335,8 @@ def main(argv=None):
     metrics = [HeatmapMetric(pathway, "$I_w$", IW_SCALE, IW_DIFFERENCE_SCALE),
                HeatmapMetric(total_variation, r"TV($I_p$), #P=1", TV_SCALE, TV_DIFFERENCE_SCALE, peaks=1)]
     plt_save_and_close(plot_combined_heatmaps(session, metrics, with_std=False, history_scope=args.history_scope),
-                       str(figure_dir / "f_grad_and_pol_trad_index"))
-    write_heatmap_caption(figure_dir / "f_grad_and_pol_trad_index_caption.txt", session, metrics,
+                       str(figure_dir / "grad_and_pol_trad_index"))
+    write_heatmap_caption(figure_dir / "grad_and_pol_trad_index_caption.txt", session, metrics,
                           history_scope=args.history_scope, databases=databases)
 
     summaries = []
@@ -346,11 +346,11 @@ def main(argv=None):
                                                 if row.p_index is not None and row.p_index.size)))
     for summary in summaries:
         print(summary)
-    (figure_dir / "f_p_backdrop_stats.txt").write_text("\n".join(summaries) + "\n", encoding="utf-8")
+    (figure_dir / "p_backdrop_stats.txt").write_text("\n".join(summaries) + "\n", encoding="utf-8")
     active_metric = HeatmapMetric(active_step, r"$\log_{10}(t_a)$", ACTIVE_STEP_SCALE)
     plt_save_and_close(plot_heatmap_by_retweet(session, active_metric, history_scope=args.history_scope),
-                       str(figure_dir / "f_p_active_step"))
-    write_heatmap_caption(figure_dir / "f_p_active_step_caption.txt", session, [active_metric], by_retweet=True,
+                       str(figure_dir / "p_active_step"))
+    write_heatmap_caption(figure_dir / "p_active_step_caption.txt", session, [active_metric], by_retweet=True,
                           history_scope=args.history_scope, databases=databases)
 
 

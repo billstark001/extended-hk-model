@@ -25,7 +25,7 @@ SETTINGS = ('st0', 'op0', 'op2', 'op6')
 METRICS = ('iw', 'ip', 'ih', 'is_index', 'triads', 'rewires', 'indegree_std', 'opinion_variance')
 KEYS = ['alpha', 'q', 'p', 'setting']
 CASE = dict(alpha=.01, q=.1, p=.5, setting='op6', replicate=4)
-STEM = 'f_simulator_version_comparison'
+STEM = 'simulator_version_comparison'
 
 
 def _json(path):

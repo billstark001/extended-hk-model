@@ -90,8 +90,8 @@ def test_original_cli_rejects_or_forwards_repeated_input_paths_without_deduplica
 
 
 @pytest.mark.parametrize("mode,prefix,basename,panels", [
-    ("epsilon", "s_eps", "f_eps_select", 3),
-    ("replicate", "s_rep", "f_replicate_zignani", 4),
+    ("epsilon", "s_eps", "eps_select", 3),
+    ("replicate", "s_rep", "replicate_zignani", 4),
 ])
 def test_tolerance_and_replication_entries_render_the_combined_readonly_selection(
     mode, prefix, basename, panels, tmp_path, monkeypatch,

@@ -303,7 +303,7 @@ def main(argv=None):
         figure_dir = figure_dir / "zero"
     figure_dir = figure_dir / "figures"
     figure_dir.mkdir(parents=True, exist_ok=True)
-    stem = figure_dir / "f_cluster_and_retweet"
+    stem = figure_dir / "cluster_and_retweet"
     plt_save_and_close(fig, str(stem))
     write_caption(stem, records, selected, density, windowed, cutoff, args.history_scope,
                   databases=databases)

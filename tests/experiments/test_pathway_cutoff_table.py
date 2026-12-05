@@ -79,7 +79,7 @@ def test_cli_writes_only_the_tabular_after_explicit_input_validation(tmp_path):
     table.main(["--reference-cutoffs", str(paths[0]), "--diagnostic-thresholds", str(paths[1]),
                 "--reference-provenance", str(paths[2]), "--diagnostic-provenance", str(paths[3]),
                 "--output", str(tmp_path / "output")])
-    output = (tmp_path / "output/tables/t_pathway_cutoffs.tex").read_text()
+    output = (tmp_path / "output/tables/pathway_cutoffs.tex").read_text()
     assert output.startswith(r"\begin{tabular}{lrrrr}")
     assert r"8,000 (65.12\%) & 300 (58.59\%) & 10 & 2 \\" in output
     assert r"\shortstack{Diagnostic, $\alpha=q$\\Opinion ($n=32$)}" in output

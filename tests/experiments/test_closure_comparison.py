@@ -38,7 +38,7 @@ def test_tabular_precision_escaping_and_unavailable_fields(tmp_path):
     rows = [_row(None, algorithm, 1, None), _row(None, algorithm, 3, 20_000),
             replace(_row(0, None), triads=None)]
     groups = closure.summarize_statistics(rows)
-    path = write_tabular(tmp_path / "tables" / "t_closure_comparison.tex",
+    path = write_tabular(tmp_path / "tables" / "closure_comparison.tex",
                          headers=closure.TABLE_HEADERS, rows=closure.table_rows(groups), alignment="llrrrrr")
     table = path.read_text()
     assert table.startswith("\\begin{tabular}{llrrrrr}\n\\toprule\n")
@@ -64,7 +64,7 @@ def test_table_only_uses_the_original_selected_cohort_without_rendering(tmp_path
     closure.main(["--database", str(database), "--origin", "chosen", "--analysis-id", "revision",
                   "--output", str(tmp_path), "--table-only"])
     assert calls == [([database], dict(mode="replicate", origins=["chosen"], analysis_id=["revision"]))]
-    table = (tmp_path / "tables/t_closure_comparison.tex").read_text()
+    table = (tmp_path / "tables/closure_comparison.tex").read_text()
     assert "$1.00000" in table and "$5.00000" in table and "99.00000" not in table
     assert not (tmp_path / "figures").exists()
 
@@ -84,7 +84,7 @@ def test_default_multi_history_cli_renders_separately_and_exports_the_same_group
 
     monkeypatch.setattr(closure, "plt_save_and_close", save)
     closure.main(["--output", str(tmp_path)])
-    assert saved == [("f_replicate_zignani_kh0", 2), ("f_replicate_zignani_kh3", 10),
-                     ("f_replicate_zignani_khunavailable", 30)]
-    table = (tmp_path / "tables/t_closure_comparison.tex").read_text()
+    assert saved == [("replicate_zignani_kh0", 2), ("replicate_zignani_kh3", 10),
+                     ("replicate_zignani_khunavailable", 30)]
+    table = (tmp_path / "tables/closure_comparison.tex").read_text()
     assert "$2.00000" in table and "$10.00000" in table and "$30.00000" in table

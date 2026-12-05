@@ -54,12 +54,12 @@ def test_zero_scope_limits_main_bars_but_keeps_opinion_history_control(tmp_path,
     assert reads[0][0] == ((database,),)
     assert reads[0][1] == {"mode": "gradation", "origins": ["source"], "analysis_id": ["fixture"]}
     output = tmp_path / "zero" / "figures"
-    assert saved[0][0] == output / "f_grad_index_interpret_raw"
+    assert saved[0][0] == output / "grad_index_interpret_raw"
     assert not (tmp_path / "figures").exists()
     for actual, expected in zip(saved[0][1], ([20, 10], [.2, .1], [.2, .1], [50, 100], [100, 200, 600])):
         assert actual == pytest.approx(expected)
     assert len(saved[0][1]) == 5
-    caption = (output / "f_grad_index_interpret_raw_caption.txt").read_text(encoding="utf-8")
+    caption = (output / "grad_index_interpret_raw_caption.txt").read_text(encoding="utf-8")
     assert "Panels a-d history scope: zero; selected n=2" in caption
     assert "Panel e always shows separate OpinionM9 kh=0/2/6" in caption
     assert "k=2 - high" in caption and "k=6 - high" in caption

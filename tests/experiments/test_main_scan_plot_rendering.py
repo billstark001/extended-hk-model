@@ -86,10 +86,10 @@ def test_main_uses_one_read_and_renders_when_consensus_subset_is_empty(tmp_path,
                       ("YlGnBu", (0.5, 2.0)), ("YlGnBu", (0.5, 2.0)), ("RdBu_r", (-1.0, 1.0))]
     assert ticks == [plot.IW_SCALE.ticks, plot.IW_SCALE.ticks, plot.IW_DIFFERENCE_SCALE.ticks,
                      plot.TV_SCALE.ticks, plot.TV_SCALE.ticks, plot.TV_DIFFERENCE_SCALE.ticks]
-    summary = (tmp_path / "figures" / "f_p_backdrop_stats.txt").read_text(encoding="utf-8")
+    summary = (tmp_path / "figures" / "p_backdrop_stats.txt").read_text(encoding="utf-8")
     assert summary.count("n=0; no matching finite observations") == 2
     assert summary.strip() == capsys.readouterr().out.strip()
-    combined_caption = (tmp_path / "figures" / "f_grad_and_pol_trad_index_caption.txt").read_text(encoding="utf-8")
+    combined_caption = (tmp_path / "figures" / "grad_and_pol_trad_index_caption.txt").read_text(encoding="utf-8")
     assert "analysis_ids: revision-fixture" in combined_caption
     assert "origins: raw-fixture" in combined_caption
     assert "source raw-fixture: snapshot n=1; selected history scope n=1" in combined_caption
@@ -100,7 +100,7 @@ def test_main_uses_one_read_and_renders_when_consensus_subset_is_empty(tmp_path,
     assert "TV($I_p$), #P=1 (OpinionM9): n=0" in combined_caption
     assert "blank, not zero" in combined_caption
     assert "underlying values remain unchanged" in combined_caption
-    active_caption = (tmp_path / "figures" / "f_p_active_step_caption.txt").read_text(encoding="utf-8")
+    active_caption = (tmp_path / "figures" / "p_active_step_caption.txt").read_text(encoding="utf-8")
     assert "(OpinionM9, p=0): n=1" in active_caption
     assert "(OpinionM9, p=0.5): n=0" in active_caption
 
@@ -159,11 +159,11 @@ def test_cli_applies_one_scope_to_heatmaps_summary_and_captions(
     assert reads == [(((database, other_database),), {"mode": "gradation", "origins": ("raw-fixture", "other-source"),
                                    "analysis_id": ["revision-fixture"]})]
     figure_dir = tmp_path / directory / "figures"
-    assert saved[str(figure_dir / "f_grad_and_pol_trad_index")][1][0, 0] == pytest.approx(expected_iw)
-    assert saved[str(figure_dir / "f_p_active_step")][1][0, 0] == pytest.approx(expected_active)
-    summary = (figure_dir / "f_p_backdrop_stats.txt").read_text(encoding="utf-8")
+    assert saved[str(figure_dir / "grad_and_pol_trad_index")][1][0, 0] == pytest.approx(expected_iw)
+    assert saved[str(figure_dir / "p_active_step")][1][0, 0] == pytest.approx(expected_active)
+    summary = (figure_dir / "p_backdrop_stats.txt").read_text(encoding="utf-8")
     assert f"p_index_op: n={expected_n}," in summary
-    for stem in ("f_grad_and_pol_trad_index", "f_p_active_step"):
+    for stem in ("grad_and_pol_trad_index", "p_active_step"):
         caption = (figure_dir / f"{stem}_caption.txt").read_text(encoding="utf-8")
         assert "analysis_ids: revision-fixture, revision-other" in caption
         assert f"statistics_database: {database.resolve()}" in caption

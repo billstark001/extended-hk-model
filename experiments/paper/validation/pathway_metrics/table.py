@@ -108,7 +108,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     validate_provenance(_read_csv(args.reference_provenance), _read_csv(args.diagnostic_provenance))
     path = write_tabular(
-        args.output / "tables" / "t_pathway_cutoffs.tex", headers=TABLE_HEADERS,
+        args.output / "tables" / "pathway_cutoffs.tex", headers=TABLE_HEADERS,
         rows=table_rows(_read_csv(args.reference_cutoffs), _read_csv(args.diagnostic_thresholds)),
         alignment="lrrrr",
     )

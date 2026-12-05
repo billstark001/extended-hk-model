@@ -13,7 +13,7 @@ from common.io.latex import RawLatex, fixed, integer, write_tabular
 from ehk.analysis.storage import read_table, table_fingerprint
 from experiments.paper.interventions.staged_switching import design
 
-STEM = "t_staged_sensitivity"
+STEM = "staged_sensitivity"
 CONDITIONS = ((.45, 0), (.35, 0), (.55, 0), (.45, 2), (.45, 6))
 CONTRASTS = (("early", "switch", "hold", "early_switch"),
              ("middle", "switch", "hold", "middle_switch"),

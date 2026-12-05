@@ -77,7 +77,7 @@ def pathway_diagram(config, output):
         yticklabels=["rand.", "max."],
     )
     ax.spines[["top", "right"]].set_visible(False)
-    _save(fig, output, "f_grad_index_illust")
+    _save(fig, output, "grad_index_illust")
 
 
 def _network(state, config, seed):
@@ -153,7 +153,7 @@ def example_networks(config, output):
                 linestyle="--" if dashed else "-",
             )
         )
-    _save(fig, output, "f_example_networks")
+    _save(fig, output, "example_networks")
 
 
 def render(config_path, output):

@@ -1260,7 +1260,7 @@ def test_from_zero_full_figure_grid_uses_code_seeds_and_mock_observations_only(t
     assert receipt["figure"]["legend_cell"] == [1, 2]
     assert not (figures / "candidates").exists()
     for suffix in (".pdf", ".png", "_caption.txt"):
-        assert (figures / ("f_history_reposting" + suffix)).stat().st_size > 0
+        assert (figures / ("history_reposting" + suffix)).stat().st_size > 0
 
 
 def verify_imported_measurements(source_campaign, dataset):

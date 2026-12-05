@@ -193,5 +193,5 @@ def render(output):
         update_handles = plot_destinations(axes[2], hk, deffuant)
         plot_rewiring(axes[3], rewiring)
         fig.legend(handles=exposure_handles + update_handles, loc="outside lower center", ncols=4)
-        save(fig, output / "theory_k_j_illustration_20261109")
+        save(fig, output / "finite_exposure")
     return {"counts": counts, "hk": hk, "deffuant": deffuant, "rewiring": rewiring}
