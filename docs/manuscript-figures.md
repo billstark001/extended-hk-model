@@ -4,7 +4,7 @@ For a researcher with no prior data, use the [fresh-generation map](fresh-reprod
 
 EHK and theory workflows render from selected scientific inputs into a caller-selected output directory without reading the paper checkout. The inventory also records the frozen selected recommendation combination and lifted terminal-prediction asset, with their reproduction limits described below. Technical notes share `theory/figs/recommendation.pdf`.
 
-[`manuscript-figures.json`](manuscript-figures.json) records the compiled figure inventory at manuscript revision `67a5640`: 16 EHK assets, 12 theory assets and 1 lifted asset. Main figures live in `{ehk,theory,lifted}/figs/`, supplementary figures in the corresponding `*_supp/figs/`, and table data in `tables/`. Table environments and captions remain in manuscript text. Asset stems carry no figure/table marker, number or date; original observation and protocol identities stay unchanged.
+[`manuscript-figures.json`](manuscript-figures.json) records the compiled figure inventory at manuscript revision `0145aac`: 16 EHK assets, 12 theory assets and 1 lifted asset. Main figures live in `{ehk,theory,lifted}/figs/`, supplementary figures in the corresponding `*_supp/figs/`, and table data in `tables/`. Table environments and captions remain in manuscript text. Asset stems carry no figure/table marker, number or date; original observation and protocol identities stay unchanged.
 
 ## Data and execution boundaries
 

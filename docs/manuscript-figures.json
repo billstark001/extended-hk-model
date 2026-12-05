@@ -1,5 +1,5 @@
 {
-  "manuscript_revision": "67a56406ef118ca645d6b395fde0934b16112520",
+  "manuscript_revision": "0145aac9289d2b08a5e594871ea7682e11e0ba40",
   "purpose": "Compiled figure inventory at the recorded manuscript revision; source paths identify outputs, never runtime inputs.",
   "manuscripts": {
     "ehk.tex": {
