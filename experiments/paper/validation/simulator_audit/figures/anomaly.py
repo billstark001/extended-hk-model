@@ -64,7 +64,7 @@ def _components(opinions, epsilon):
     return labels, records
 
 
-def _archived(databases):
+def _archived(databases, *, base):
     if not databases:
         return pd.DataFrame()
     sql = """SELECT body FROM documents WHERE namespace='ehk-paper-statistics-v3'
@@ -77,7 +77,7 @@ def _archived(databases):
         with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as connection:
             records = [ScenarioStatistics.from_wire(decode_document(json.loads(body)))
                        for (body,) in connection.execute(sql)]
-        rows.extend(dict(source_database=str(database), origin=r.origin, name=r.name, policy=r.recsys_type,
+        rows.extend(dict(source_database=portable_path(database, base=base), origin=r.origin, name=r.name, policy=r.recsys_type,
                               history=r.post_retain_count, analysis_id=r.analysis_id,
                               peaks=r.last_opinion_peak_count, ip=float(r.p_index[-1]),
                               iw=r.pathway_integral, stop_step=r.step,
@@ -258,7 +258,7 @@ def collect(dataset, output, archived_databases):
                   mode_frequency=pd.DataFrame(frequency), contrasts=pd.DataFrame(contrasts),
                   neighborhood=neighborhood,
                   first_divergence=divergence[np.logical_and.reduce([divergence[k] == v for k, v in CELL.items()])],
-                  archived_cell=_archived(archived_databases), **_main_scan_context(dataset))
+                  archived_cell=_archived(archived_databases, base=output), **_main_scan_context(dataset))
     _export(output, tables)
     np.savez_compressed(output/'sampled_histories.npz', **bundles)
     atomic_json(output/'verification.json', dict(

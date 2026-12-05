@@ -14,8 +14,10 @@ import pytest
 from matplotlib.container import ErrorbarContainer
 
 from common.io.json import fingerprint, sha
+from common.io.references import resolve_path
 from common.storage.documents import DocumentStore, DocumentWriter
 from ehk.analysis.storage import read_table, table_fingerprint
+from ehk.domain import parse_dataclass
 from ehk.metrics.protocol import metric_protocol
 from experiments.paper.sensitivity.recommender_variants import design, publication, publication_data
 from experiments.paper.validation.pathway_metrics.alignment.contracts import CollectionConfiguration, PathProvenance
@@ -477,3 +479,54 @@ def test_publication_raw_reader_follows_preparation_relative_copy_from_another_c
     (directory / "metadata.json").write_text("changed copied tree", encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         publication_data._derived_path(job)
+
+
+def test_import_audit_keeps_content_identity_after_copy_and_accepts_old_locator_schema(
+    publication_inputs, legacy_cache_manifest, tmp_path, monkeypatch
+):
+    original = tmp_path / "original-layout"
+    original.mkdir()
+    legacy = original / "legacy"
+    shutil.copytree(legacy_cache_manifest.parent, legacy)
+    cache = original / "cache"
+    first = publication_data.import_json_cache(
+        tmp_path / "preparation", tmp_path / "metrics", cache, legacy / "render_manifest.json"
+    )
+    first = parse_dataclass(publication_data.PublicationImport, first)
+    assert first.schema == 2 and first.path_base == "cache"
+    assert resolve_path(first.manifest_path, base=cache) == legacy / "render_manifest.json"
+    assert not Path(first.manifest_path).is_absolute()
+    moved = tmp_path / "different-root"
+    shutil.copytree(original, moved)
+    (legacy / "render_manifest.json").write_text("wrong original location", encoding="utf-8")
+    elsewhere = tmp_path / "different-cwd"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    second = publication_data.import_json_cache(
+        tmp_path / "preparation", tmp_path / "metrics", moved / "cache", moved / "legacy/render_manifest.json"
+    )
+    second = parse_dataclass(publication_data.PublicationImport, second)
+    assert second.identity == first.identity
+    assert resolve_path(second.manifest_path, base=moved / "cache") == moved / "legacy/render_manifest.json"
+    with DocumentStore(moved / "cache/analysis.sqlite", readonly=True) as store:
+        assert len(list(store.values(publication_data.PUBLICATION_IMPORTS))) == 1
+        assert store.get(publication_data.PUBLICATION_IMPORTS, fingerprint(first.identity)) is not None
+    old = asdict(first)
+    old.update(schema=1, manifest_path=str(legacy / "render_manifest.json"))
+    del old["path_base"]
+    saved = parse_dataclass(publication_data.PublicationImport, old)
+    assert saved.path_base is None
+    mapping = tmp_path / "old-import-map.json"
+    mapping.write_text(json.dumps({"schema": 1, "roots": [{"from": str(original), "to": str(moved)}]}), encoding="utf-8")
+    monkeypatch.setenv("EHK_PATH_MAP", str(mapping))
+    assert resolve_path(saved.manifest_path, base=moved / "cache") == moved / "legacy/render_manifest.json"
+    old_key = fingerprint(old)
+    with DocumentWriter(moved / "cache/analysis.sqlite") as store:
+        store.put(publication_data.PUBLICATION_IMPORTS, old_key, old)
+        store.seal()
+    publication_data.import_json_cache(
+        tmp_path / "preparation", tmp_path / "metrics", moved / "cache", moved / "legacy/render_manifest.json"
+    )
+    with DocumentStore(moved / "cache/analysis.sqlite", readonly=True) as store:
+        assert store.get(publication_data.PUBLICATION_IMPORTS, old_key) == old
+        assert len(list(store.values(publication_data.PUBLICATION_IMPORTS))) == 2

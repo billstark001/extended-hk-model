@@ -142,7 +142,8 @@ def package(analysis, review, output, *, metrics=None):
             inputs.append(
                 dict(
                     source="metrics",
-                    directory=str(report),
+                    directory=portable_path(report, base=output.parent),
+                    path_base="manifest",
                     report_sha256=sha(report / "report.json"),
                     figure_hashes="snapshot hashes calculated at packaging",
                 )

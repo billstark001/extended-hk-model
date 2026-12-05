@@ -4,6 +4,26 @@ Scientific identities bind observed content, producer identities and scientific
 parameters. Checkout directories, dataset mounts and output folders are execution
 locations. The shared implementation is `common.io.references`.
 
+## Persistence policy for new records
+
+New manifests, plans, receipts, report metadata and checkpoint options must use
+POSIX relative paths with a documented owner base, or explicit dataset/repository
+references. Resolve them against that owner, never process cwd. Use
+`portable_path` when writing and `resolve_path` when reading model references;
+native SMP jobs use their declared job/run bases instead of catalog URIs.
+Cross-drive model references require an explicit catalog mount and must fail rather
+than fall back to a stored absolute path.
+
+Scientific and reusable report identities bind content hashes and semantic
+roles/member names. Output folders and source locations are excluded. Runtime
+arguments, local mount configuration, console output and in-memory API results
+may contain absolute locations. Original frozen legacy documents retain their
+recorded bytes and are read through the explicit compatibility adapters below.
+
+Any new or changed persistent path field must declare its base and be covered by
+a copied-tree test using a different cwd. Tests must also keep content and
+producer authentication intact after relocation.
+
 ## Reference bases
 
 - Existing string fields use POSIX paths relative to their owner manifest or

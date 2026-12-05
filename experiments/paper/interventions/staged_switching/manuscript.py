@@ -536,7 +536,8 @@ def render_panels(bundle, output):
             "plot_data": "../plot_data.json",
             "specifications_sha256": sha(output / "plot_data.json"),
             "renderer_sha256": sha(__file__),
-            "portable_bundle": str(bundle.resolve()),
+            "reference_schema": 2,
+            "portable_bundle": portable_path(bundle, base=output / "panels"),
             "files": {
                 p.name: sha(p) for p in sorted((output / "panels").iterdir()) if p.suffix in (".svg", ".pdf", ".png")
             },

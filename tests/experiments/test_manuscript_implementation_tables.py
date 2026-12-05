@@ -1,11 +1,14 @@
 """Bounded saved-observation exports, with the two studies' cohorts kept separate."""
 
 import json
+import shutil
 import sqlite3
 
 import pandas as pd
 import pytest
 
+from common.io.json import sha
+from common.io.references import resolve_path
 from ehk.analysis.storage import write_table
 from experiments.paper.interventions.staged_switching import design as staged_design
 from experiments.paper.interventions.staged_switching import manuscript_table as staged
@@ -132,3 +135,25 @@ def test_staged_preserves_supplied_means_at_display_rounding_boundaries(mean, di
     summary[0]["early_switch"]["mean"] = mean
     assert staged.sensitivity_rows(summary)[0][2] == display
     assert summary[0]["early_switch"]["mean"] == mean
+
+
+def test_endpoint_source_receipt_is_owned_by_its_manifest_after_relocation(variant_runs, tmp_path, monkeypatch):
+    original = tmp_path / "original"
+    original.mkdir()
+    source = original / "saved/runs.csv"
+    source.parent.mkdir()
+    variant_runs.to_csv(source, index=False)
+    output = original / "table"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    variants.main(["--runs-csv", str(source), "--output", str(output)])
+    moved = tmp_path / "different-root"
+    shutil.copytree(original, moved)
+    source.write_text("changed original", encoding="utf-8")
+    receipt = moved / "table" / (variants.STEM + ".sources.json")
+    provenance = json.loads(receipt.read_text(encoding="utf-8"))
+    assert provenance["path_schema"] == 2 and provenance["path_base"] == "manifest"
+    resolved = resolve_path(provenance["source"]["runs_csv"], base=receipt.parent)
+    assert resolved == moved / "saved/runs.csv"
+    assert sha(resolved) == provenance["source"]["sha256"]

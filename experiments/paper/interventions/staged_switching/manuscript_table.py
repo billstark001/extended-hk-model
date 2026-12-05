@@ -10,6 +10,7 @@ import pandas as pd
 
 from common.io.json import atomic_json, sha
 from common.io.latex import RawLatex, fixed, integer, write_tabular
+from common.io.references import portable_path
 from ehk.analysis.storage import read_table, table_fingerprint
 from experiments.paper.interventions.staged_switching import design
 
@@ -96,7 +97,7 @@ def write_sensitivity_table(summary: list[dict], output: Path, *, sources: dict)
         rows=sensitivity_rows(summary), alignment="rrrrrrr",
     )
     atomic_json(Path(output) / f"{STEM}.sources.json", dict(
-        source=sources, renderer_sha256=sha(__file__), table_sha256=sha(destination),
+        reference_schema=2, source=sources, renderer_sha256=sha(__file__), table_sha256=sha(destination),
         parameter_setting=dict(influence=.05, rewiring=.05, repost=.1), paired_tasks_per_condition=16,
     ))
     return destination
@@ -111,7 +112,7 @@ def main(argv=None):
     runs = read_table(args.analysis, "runs.csv.gz")
     summary = sensitivity_from_runs(runs)
     provenance = dict(operation="reaggregate paired saved endpoint observations; no simulation or remeasurement",
-                      analysis=str(args.analysis.resolve()), table="runs.csv.gz",
+                      analysis=portable_path(args.analysis, base=args.output), table="runs.csv.gz",
                       table_fingerprint=table_fingerprint(args.analysis, "runs.csv.gz"))
     print(write_sensitivity_table(summary, args.output, sources=provenance))
 

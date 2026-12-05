@@ -547,6 +547,9 @@ def analyze(
                 ref,
                 database=portable_path(resolve_path(ref.database, base=base), base=output_db.parent),
                 raw_directory=portable_path(resolve_path(ref.raw_directory, base=base), base=output_db.parent),
+                source_identity=replace(ref.source_identity,
+                    directory=portable_path(resolve_path(ref.raw_directory, base=base), base=output_db.parent))
+                    if ref.source_identity is not None else None,
             )
             for ref in references
         ]

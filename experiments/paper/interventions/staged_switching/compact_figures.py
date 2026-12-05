@@ -17,6 +17,7 @@ from matplotlib.lines import Line2D
 from scipy.stats import t
 
 from common.io.json import atomic_json, sha
+from common.io.references import portable_path, resolve_path
 from common.plotting import PAPER_WIDTH, setup_paper_params
 from common.plotting.files import save_figure
 from ehk.domain import to_wire
@@ -127,7 +128,9 @@ def bridge_figure(specs, output):
                 assert len(cell) == 16 and all(v.bridge_shown > 0 for v in cell)
                 values = [(1000 * v.bridge_shown / v.updates if metric == "dose" else getattr(v, metric)) for v in cell]
                 mean, lo, hi = _mean_interval(values)
-                estimates.append(mean); lower.append(lo); upper.append(hi)
+                estimates.append(mean)
+                lower.append(lo)
+                upper.append(hi)
                 statistics.append(dict(alpha=setting[0], q=setting[1], p=repost, metric=metric,
                                        n=len(cell), with_insertion=sum(v.bridge_shown > 0 for v in cell),
                                        mean=mean, ci95_low=lo, ci95_high=hi))
@@ -240,9 +243,11 @@ def render(directory, output):
     files.update(case_files)
     atomic_json(output / "plotted_values.json", dict(policy=heatmap, bridge=bridge, cases=cases, omitted_bridge=omitted))
     atomic_json(output / "figure_manifest.json", dict(
-        schema=1, profile="compact-staged-20261204", renderer=str(Path(__file__).resolve()), renderer_sha256=sha(__file__),
-        input=str(data_path.resolve()), input_sha256=sha(data_path), data_manifest_sha256=specs.data_manifest_sha256,
-        source_dataset=specs.source_dataset, plan_fingerprint=specs.plan_fingerprint,
+        schema=1, reference_schema=2, profile="compact-staged-20261204",
+        renderer=portable_path(__file__, base=output), renderer_sha256=sha(__file__),
+        input=portable_path(data_path, base=output), input_sha256=sha(data_path), data_manifest_sha256=specs.data_manifest_sha256,
+        source_dataset=portable_path(resolve_path(specs.source_dataset, base=data_path.parent), base=output),
+        plan_fingerprint=specs.plan_fingerprint,
         core_tasks=432, sensitivity_tasks=64, panels=dict(policy=3, bridge=3, cases=2),
         heatmap_limits=[-.4, .4], bridge_intervals="95% Student t intervals across 16 paired task differences per cell; dose uses the same 16 tasks",
         categorical_p_positions=dict(zip(map(str, POSTS), range(3))),

@@ -18,16 +18,15 @@ import math
 import sqlite3
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
+from common.io.references import portable_path, resolve_path
 from common.storage.documents import DocumentStore, DocumentWrite
-from ehk.metrics.trajectory import pathway_index
-from ehk.analysis.trajectories import piecewise_linear_integral_trapz
 from ehk.analysis.locations import resolve_statistics_databases
-
+from ehk.analysis.trajectories import piecewise_linear_integral_trapz
+from ehk.metrics.trajectory import pathway_index
 from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -55,6 +54,15 @@ def git(*args):
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def report_identity(receipt):
+    """Keep historical receipt identities; new audits bind roles and content."""
+    value = {key: item for key, item in receipt.items() if key not in ("report_id", "tables")}
+    if value["schema"] >= 3:
+        for key in ("legacy_database", "primary_databases", "input_sha256"):
+            value.pop(key)
+    return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
 def historical_auc():
@@ -228,8 +236,10 @@ def analyze(legacy_database, database, output):
               "history_composition": [], "migration": [], "baseline_bounds": [], "scalar_changes": []}
     for stage, description, rows, labels, values in stages:
         summaries, contrasts = summarize(stage, rows, labels, values)
-        tables["grouped_summary"].extend(summaries); tables["contrasts"].extend(contrasts)
-        pick = lambda category: next(r for r in summaries if r['category'] == category and r['group'] == 'high' and r['metric'] == 'closed_triads')
+        tables["grouped_summary"].extend(summaries)
+        tables["contrasts"].extend(contrasts)
+        def pick(category):
+            return next(r for r in summaries if r['category'] == category and r['group'] == 'high' and r['metric'] == 'closed_triads')
         op, st = pick('Op'), pick('St')
         tables["cohort_steps"].append(dict(stage=stage, description=description, n=len(rows),
             high_Op_n=op['n'], high_St_n=st['n'], high_Op_mean_triads=op['mean'],
@@ -269,8 +279,12 @@ def analyze(legacy_database, database, output):
     baseline_contrast = [100*(bounds['OpinionM9'][0]/bounds['StructureM9'][1]-1),
                          100*(bounds['OpinionM9'][1]/bounds['StructureM9'][0]-1)]
     require(all(sha(Path(p)) == expected for p, expected in before.items()), "Input database changed during audit")
-    receipt = dict(schema=2, legacy_database=str(legacy_database), primary_databases=[str(path.resolve()) for path in databases],
-        input_sha256=before, primary_analysis_id=PRIMARY, legacy_rows=len(old), primary_rows=len(new),
+    receipt = dict(schema=3, legacy_database=portable_path(legacy_database, base=output),
+        primary_databases=[portable_path(path, base=output) for path in databases],
+        input_sha256={portable_path(p, base=output): digest for p, digest in before.items()},
+        input_content=dict(legacy=before[str(legacy_database)],
+            primary=sorted(before[str(path.resolve())] for path in databases)),
+        primary_analysis_id=PRIMARY, legacy_rows=len(old), primary_rows=len(new),
         legacy_null_Iw=sum(not finite_iw(r) for r in old), matched_kh0_old_finite=len(common),
         historical_plot_commit=git('rev-parse', HISTORICAL).decode().strip(), historical_auc_source_sha256=auc_source_sha,
         historical_plot_sha256=hashlib.sha256(git('show',f'{HISTORICAL}:works/plot/f_grad_index_interpret.py')).hexdigest(),
@@ -281,7 +295,7 @@ def analyze(legacy_database, database, output):
         python_version=sys.version.split()[0], numpy_version=np.__version__,
         baseline_only_high_Op_vs_St_triads_percent_bounds=baseline_contrast,
         interpretation='Sequential descriptive bridge, order-dependent; not causal contribution shares. Baseline bounds retain clipping uncertainty. Archived DB has no frozen execution-source or raw hashes.')
-    report_id = hashlib.sha256(canonical(receipt).encode()).hexdigest()
+    report_id = report_identity(receipt)
     receipt['report_id'] = report_id
     receipt['tables'] = {name: report_id+'/'+name for name in tables}
     output.mkdir(parents=True, exist_ok=True)
@@ -293,7 +307,9 @@ def analyze(legacy_database, database, output):
 
 
 def export(database, report_id, output):
-    output = Path(output); output.mkdir(parents=True, exist_ok=True)
+    database = resolve_path(database, base=Path.cwd())
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
     tables = {}
     with DocumentStore(database, readonly=True) as store:
         receipt = store.get(REPORTS, report_id)
@@ -302,7 +318,15 @@ def export(database, report_id, output):
             rows = store.get(TABLES, key)
             tables[name] = rows
             with (output/(name+'.csv')).open('w', encoding='utf-8', newline='') as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(rows[0])); writer.writeheader(); writer.writerows(rows)
+                writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+    if receipt["schema"] >= 3:
+        def rebase(value):
+            return portable_path(resolve_path(value, base=database.parent), base=output)
+        receipt = dict(receipt, legacy_database=rebase(receipt["legacy_database"]),
+            primary_databases=[rebase(value) for value in receipt["primary_databases"]],
+            input_sha256={rebase(value): digest for value, digest in receipt["input_sha256"].items()})
     (output/'provenance.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     plot_exhibits(tables, output)
 
@@ -311,6 +335,7 @@ def plot_exhibits(tables, output):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+
     from common.plotting import setup_paper_params
 
     setup_paper_params()

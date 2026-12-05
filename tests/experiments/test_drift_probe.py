@@ -95,6 +95,25 @@ def test_standalone_probe_uses_shared_selection_plan_and_execution(tmp_path, mon
     assert [t["id"] for t in observed] == ["pbs", "sbp"]
     plan = read_plan(next((output / "runtime").glob("attempt-*/plan.json")))
     assert [t["id"] for t in plan["tasks"]] == ["pbs", "sbp"]
+    assert plan["reference_schema"] == 2
+    for task in plan["tasks"]:
+        assert all(not Path(task[key]).is_absolute() for key in ("workspace", "binary", "output"))
     assert [t["key"] for t in json.loads((output / "manifest.json").read_text())["scenarios"]] == ["pbs", "sbp"]
     status = json.loads(next((output / "runtime").glob("attempt-*/status.json")).read_text())
     assert status["completed"] == 2 and status["missing"] == []
+
+    # The frozen execution plan remains usable after copying its complete tree,
+    # even while the original still exists and the process cwd has changed.
+    import shutil
+
+    from common.io.references import resolve_path
+
+    moved = tmp_path.parent / (tmp_path.name + "-relocated")
+    shutil.copytree(tmp_path, moved)
+    monkeypatch.chdir(tmp_path.parent)
+    control = next((moved / "result/runtime").glob("attempt-*"))
+    copied = read_plan(control / "plan.json")
+    for task in copied["tasks"]:
+        assert resolve_path(task["workspace"], base=control) == moved
+        assert resolve_path(task["binary"], base=control) == moved / "probe"
+        assert resolve_path(task["output"], base=control) == moved / "result"

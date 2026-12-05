@@ -91,7 +91,7 @@ def plot_pilot(pairs, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-root", type=Path, default=Path("D:/Research/extended-hk-model"))
+    parser.add_argument("--model-root", type=Path, default=Path(__file__).resolve().parents[4])
     parser.add_argument("--pilot-database", type=Path)
     parser.add_argument("--database", type=Path, action="append", help="Read-only current primary statistics; repeat for multiple files")
     parser.add_argument("--diagnostics", type=Path, required=True, help="Frozen recovered 32-run diagnostics CSV")
@@ -100,10 +100,14 @@ def main():
     args = parser.parse_args()
     pilot_database = args.pilot_database or args.model_root / "outputs/metric_revision_20261127/pilot/stats-v3.sqlite"
     sys.path[:0] = [str(args.model_root / "src"), str(args.model_root)]
+    from common.io.references import portable_path
     from common.storage.documents import DocumentStore
-    from ehk.metrics.pathway import FirstPassage
     from ehk.analysis.locations import resolve_statistics_databases
-    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
+    from ehk.metrics.pathway import FirstPassage
+    from experiments.paper.validation.pathway_metrics.primary_sources import (
+        PRIMARY_READER_SOURCES,
+        statistics_documents,
+    )
 
     with DocumentStore(pilot_database, readonly=True) as store:
         store.connection.execute("BEGIN")
@@ -176,7 +180,8 @@ def main():
         write_csv(args.output / f"recovered_pilot_{filename}.csv", data)
     provenance = {
         "scope": "parameter-selected pilot only; separate from expanded P/E observations",
-        "pilot_database": str(pilot_database.resolve()), "current_databases": [str(path.resolve()) for path in databases],
+        "pilot_database": portable_path(pilot_database, base=args.output),
+        "current_databases": [portable_path(path, base=args.output) for path in databases],
         "pilot_analysis_id": PILOT_ANALYSIS, "current_analysis_id": PRIMARY_ANALYSIS,
         "current_origin": "original-data2", "pilot_runs": 32, "kh0_runs": 24,
         "equal_raw_source_objects": 32, "compatible_historical_metadata": 32,

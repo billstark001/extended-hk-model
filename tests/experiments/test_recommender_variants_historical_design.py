@@ -130,6 +130,17 @@ def test_four_synthetic_records_complete_the_new_analysis_bundle_prepare_compose
     assert coverage.matched == 4 and coverage.planned == 496
     payload = read_json(prepared / "plot_data.json")
     assert payload["schema"] == 1 and len(payload["arms"]) == 5
+    from common.io.references import resolve_path
+    from experiments.paper.sensitivity.recommender_variants import manuscript_table
+
+    endpoint_sources = {}
+    monkeypatch.setattr(
+        manuscript_table, "write_endpoint_table", lambda runs, output, *, sources: endpoint_sources.update(sources)
+    )
+    variants_review.prepare(bundle, prepared, design="completed-20261120", manuscript_table=True)
+    assert endpoint_sources["path_base"] == "manifest"
+    assert not Path(endpoint_sources["bundle"]).is_absolute()
+    assert resolve_path(endpoint_sources["bundle"], base=prepared) == bundle
     layout = Path(variants_review.__file__).parent / "frozen_20261120/layout.json"
     (prepared / "layout.json").write_bytes(layout.read_bytes())
     dataset.rename(tmp_path / "disconnected-observations")

@@ -306,7 +306,8 @@ def prepare(bundle, output, *, design="current", manuscript_table=False):
             matched,
             output,
             sources=dict(
-                bundle=str(bundle),
+                bundle=portable_path(bundle, base=output),
+                path_base="manifest",
                 bundle_manifest_sha256=sha(bundle / "data/manifest.json"),
                 plan_fingerprint=plan.plan_fingerprint,
             ),

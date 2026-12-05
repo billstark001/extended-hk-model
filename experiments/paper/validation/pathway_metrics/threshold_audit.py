@@ -46,10 +46,14 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, str(args.model_root / "src"))
     sys.path.insert(0, str(args.model_root))
+    from common.io.references import portable_path
     from ehk.analysis.locations import resolve_statistics_databases
-    from experiments.paper.validation.pathway_metrics.primary_sources import PRIMARY_READER_SOURCES, statistics_documents
-    from ehk.metrics.trajectory import pathway_index
     from ehk.analysis.trajectories import piecewise_linear_integral_trapz
+    from ehk.metrics.trajectory import pathway_index
+    from experiments.paper.validation.pathway_metrics.primary_sources import (
+        PRIMARY_READER_SOURCES,
+        statistics_documents,
+    )
 
     args.output.mkdir(parents=True, exist_ok=True)
     databases = resolve_statistics_databases(args.database)
@@ -208,9 +212,9 @@ def main():
     database_shas = {}
     for path in databases:
         with path.open("rb") as stream:
-            database_shas[str(path.resolve())] = hashlib.file_digest(stream, "sha256").hexdigest()
+            database_shas[portable_path(path, base=args.output)] = hashlib.file_digest(stream, "sha256").hexdigest()
     facts = [
-        dict(item="databases", value=json.dumps([str(path.resolve()) for path in databases])),
+        dict(item="databases", value=json.dumps([portable_path(path, base=args.output) for path in databases])),
         dict(item="namespace", value=NAMESPACE),
         dict(item="analysis_id", value=PRIMARY),
         dict(item="database_sha256", value=json.dumps(database_shas, sort_keys=True)),

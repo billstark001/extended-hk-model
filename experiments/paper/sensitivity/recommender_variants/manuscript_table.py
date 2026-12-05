@@ -123,6 +123,8 @@ def write_endpoint_table(runs: pd.DataFrame, output: Path, *, sources: dict | No
             endpoint_states_per_arm=432,
             balanced_pathway_states_per_arm=48,
             fixed_horizon=2048,
+            path_schema=2,
+            path_base="manifest",
             source=sources or {},
             renderer_sha256=sha(__file__),
             table_sha256=sha(destination),

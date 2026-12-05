@@ -1,11 +1,12 @@
 """Measure native P/E on a complete explicit subset of the new main scan."""
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
 import argparse
 from pathlib import Path
 
 from common.experiments.plans import freeze_manifest
 from common.io.json import atomic_json, read_json
+from common.io.references import portable_path, resolve_path
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from experiments.paper.main_scan.smoke import POINTS, smoke_plan
 from experiments.paper.validation.pathway_metrics import report, study
 
@@ -30,14 +31,16 @@ def run(main_scan, output, probe, *, concurrency=3, observations=None):
         raise ValueError('pathway validation requires the completed main-scan smoke')
     chosen = selection(source['origin'], source['analysis_id'])
     freeze_manifest(output / 'input-selection.json', chosen)
-    study.prepare(output / 'study', [Path(source['primary_database'])], source['analysis_id'],
+    study.prepare(output / 'study', [resolve_path(source['primary_database'], base=main_scan)], source['analysis_id'],
         output / 'input-selection.json', observations or output / 'observations.sqlite', probe, expected_runs=6)
     measured = study.collect(output / 'study', resume=True, concurrency=concurrency)
     if measured['state'] != 'complete':
         raise RuntimeError(f'P/E smoke incomplete: {measured}')
     result = report.analyze(output / 'study', output / 'report')
     receipt = dict(scope='bounded workflow verification', state='complete', selected=6,
-        observations=measured['observations'], report=result)
+        observations=measured['observations'], report=dict(result,
+            analysis_database=portable_path(result['analysis_database'], base=output),
+            output=portable_path(result['output'], base=output)))
     atomic_json(output / 'verification.json', receipt)
     return receipt
 

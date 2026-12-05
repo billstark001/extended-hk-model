@@ -111,8 +111,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
         return " / ".join(f"{pct(key, c):+.2f}%" for c in CUTOFFS)
     database_options = " ".join(f'--database "{portable_path(path, base=destination)}"' for path in databases)
     database_labels = ", ".join(f"`{portable_path(path, base=destination)}`" for path in databases)
-    command = (f"{MODEL_ROOT.as_posix()}/.venv/Scripts/python.exe -m experiments.paper.mechanisms.network_structure.cutoff_audit "
-               f'--history-scope {history_scope} {database_options} --output "{destination.resolve().as_posix()}"')
+    command = ("python -m experiments.paper.mechanisms.network_structure.cutoff_audit "
+               f'--history-scope {history_scope} {database_options} --output "."')
     design_text = (
         "本范围按原设计汇总 StructureM9 的 `k_h=0` 与 OpinionM9 的 `k_h=0,2,6`。Opinion 帖子的历史选择已有自然规则；Structure 若追加历史，需要另选随机、衰减等额外机制，属于新的模型设定。因此这里比较的是原设计的算法机制集合，不需要为这次复核新增 Structure 历史运行。各历史条件的分层同时保留。"
         if original else
@@ -127,7 +127,8 @@ def write_report(destination, history_scope, databases, records, counts, by_cut,
         "- 换边数、终态闭合三元组数直接读主库。归一化换边时刻为每条运行完整 `[0,T]` 内的 `event_step_mean/max(active_step,1)`，事件窗口未在活动时刻截断。",
         "- AUC 精确调用 `piecewise_linear_integral_trapz(x_indices/max(active_step,1), g_index, 0, 1)`，保持原 Figure 5 的折线插值、边界和归一化时钟；不用 `mean(g_index)` 或 `g_index_mean_active` 替代。当前所有活动时刻均为正。",
         "- 每条运行等权，柱为算术均值及总体 SD（ddof=0）；不是先对各历史条件取均值再等权。百分比为 `100*(target_mean-reference_mean)/reference_mean`。SD 不作置信区间或显著性检验。", "",
-        "```powershell", f"Set-Location {MODEL_ROOT.as_posix()}", command, "```", "",
+        "在已配置 model 的 Python 环境中，从本报告所在目录执行（下列输入相对此目录）：", "",
+        "```powershell", command, "```", "",
         f"`--output` 必填，输入路径可通过 `--database` 显式指定。当前 scope 核对 {len(records):,} 条样本；快照 SHA、协议和源码 SHA 记录在 `provenance.csv`。CSV 是展品，不作输入缓存，本目录不复制计算代码或逐运行数据。", "",
         "## 设计集合与权重", "",
         "| 算法 | kh | 完整运行数 | 在算法集合中的运行权重 |", "| --- | ---: | ---: | ---: |",

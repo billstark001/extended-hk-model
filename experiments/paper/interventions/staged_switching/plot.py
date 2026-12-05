@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from common.io.json import atomic_json
+from common.io.references import portable_path
 from common.plotting import plt_figure, plt_save_and_close, setup_paper_params
 from ehk.analysis.storage import write_table
 from ehk.domain import parse_binding, rows_frame, to_wire
@@ -186,7 +187,7 @@ def analyze(directory: Path, output: Path, *, make_figures=True, manuscript_tabl
 
         write_sensitivity_table(sensitivity_from_runs(runs), output, sources=dict(
             operation="reaggregate paired saved endpoint observations; no simulation or remeasurement",
-            analysis=str(output.resolve()), table="runs.csv.gz", source_plan=plan.plan_fingerprint,
+            analysis=portable_path(output, base=output), table="runs.csv.gz", source_plan=plan.plan_fingerprint,
         ))
     groups = runs.groupby(['sensitivity', 'epsilon', 'history']) if make_figures else ()
     for (sensitivity, epsilon, history), sample in groups:

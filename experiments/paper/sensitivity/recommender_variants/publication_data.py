@@ -109,6 +109,12 @@ class PublicationImport:
     source_fingerprint: str
     imported_paths: int
     upgraded_keys_sha256: str
+    path_base: str | None = None
+
+    @property
+    def identity(self):
+        """Authenticate the imported artifact; its mount is audit provenance."""
+        return {name: value for name, value in asdict(self).items() if name not in ("manifest_path", "path_base")}
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,7 +607,7 @@ def import_json_cache(preparation: Path, metrics: Path, cache: Path, legacy_mani
     has no JSON fallback.  Import provenance is committed in the new SQLite DB.
     """
     cache = _cache_location(preparation, metrics, cache)
-    legacy_manifest = Path(legacy_manifest).resolve()
+    legacy_manifest = resolve_path(legacy_manifest, base=Path.cwd())
     legacy = json.loads(legacy_manifest.read_text(encoding="utf-8"))
     _require(
         legacy.get("schema") == 1 and legacy.get("state") == "complete",
@@ -676,13 +682,14 @@ def import_json_cache(preparation: Path, metrics: Path, cache: Path, legacy_mani
         payloads.append(values)
         upgraded[old_key] = _cache_key(job.path.identity, job.receipt_sha256, job.implementation)
     provenance = PublicationImport(
-        1,
-        str(legacy_manifest),
+        2,
+        portable_path(legacy_manifest, base=cache),
         sha(legacy_manifest),
         old_helpers["publication_data"],
         inputs.generation,
         len(payloads),
         fingerprint(upgraded),
+        path_base="cache",
     )
     with session_lock(cache / "runtime"), DocumentWriter(cache / "analysis.sqlite") as writer:
         _write_configuration(writer, inputs)
@@ -696,7 +703,7 @@ def import_json_cache(preparation: Path, metrics: Path, cache: Path, legacy_mani
                 _cache_key(job.path.identity, job.receipt_sha256, job.implementation),
                 _receipt(job, values),
             )
-        writer.put(PUBLICATION_IMPORTS, fingerprint(provenance), provenance)
+        writer.put(PUBLICATION_IMPORTS, fingerprint(provenance.identity), provenance)
         _write_generation(writer, inputs, payloads, cache)
         writer.seal()
     print(

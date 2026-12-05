@@ -18,6 +18,7 @@ from common.experiments.execution import TaskAdapter, execute_tasks
 from common.experiments.lifecycle import TaskJournal, Workflow, interruptible, session_lock
 from common.experiments.plans import freeze_plan
 from common.io.json import sha
+from common.io.references import portable_path, resolve_path
 from common.runtime.process import run_isolated
 from ehk.plotting.landscape import potential_from_force
 from experiments.paper.mechanisms.force_landscape.plot import plot_results
@@ -203,9 +204,9 @@ def run(args) -> None:
         {
             "id": scenario.key,
             "scenario": asdict(scenario),
-            "workspace": str(args.workspace.resolve()),
-            "binary": str(args.probe_binary.resolve()),
-            "output": str(args.output_dir.resolve()),
+            "workspace": portable_path(args.workspace, base=control),
+            "binary": portable_path(args.probe_binary, base=control),
+            "output": portable_path(args.output_dir, base=control),
             "grid_step": args.grid_step,
             "replicates": args.replicates,
         }
@@ -213,6 +214,7 @@ def run(args) -> None:
     ]
     plan = {
         "schema": 1,
+        "reference_schema": 2,
         "study": "drift_probe",
         "tasks": tasks,
         "normalized_times": list(NORMALIZED_TIMES),
@@ -223,7 +225,9 @@ def run(args) -> None:
     results = {}
 
     def compute(task):
-        return run_isolated(probe_task, task)
+        runtime_task = {**task, **{key: str(resolve_path(task[key], base=control))
+                                  for key in ("workspace", "binary", "output")}}
+        return run_isolated(probe_task, runtime_task)
 
     def save(task, result):
         results[task["id"]] = result
