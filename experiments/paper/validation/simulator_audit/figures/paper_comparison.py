@@ -158,7 +158,7 @@ def _figure(tables, runs, curves, opinions, output):
             part = values[values.setting == setting]
             ax.scatter(part.march, part.current, s=26, marker=markers[setting], facecolors='none',
                        edgecolors=colors[setting], lw=1, alpha=.85, label=setting.title())
-        ax.set(xlabel='March reconstruction', ylabel='Current', title=title, xlim=bounds, ylim=bounds)
+        ax.set(xlabel='March reconstruction', ylabel='Refactored', title=title, xlim=bounds, ylim=bounds)
         ax.set_aspect('equal', adjustable='box')
         if metric != 'triads':
             ax.xaxis.set_major_locator(MaxNLocator(4))
@@ -178,10 +178,10 @@ def _figure(tables, runs, curves, opinions, output):
                 textcoords='axes fraction', ha='right', fontsize=10, arrowprops={'arrowstyle': '-', 'color': '.4'})
     ax.text(.98, .13, f'Median = {median:.4f}\n95th percentile = {upper:.4f}',
             transform=ax.transAxes, ha='right', va='bottom', fontsize=10)
-    ax.set(title=r'Individual $I_w$ differences', xlabel=r'$|I_w^{\mathrm{current}}-I_w^{\mathrm{March}}|$',
+    ax.set(title=r'Individual $I_w$ differences', xlabel=r'$|I_w^{\mathrm{refactored}}-I_w^{\mathrm{March}}|$',
            ylabel='Cumulative fraction of pairs', xlim=(0, absolute[-1]*1.06), ylim=(0, 1.04))
     ax.xaxis.set_major_locator(MaxNLocator(4))
-    for build, color, label in zip(VERSIONS, ('C0', 'C1'), ('March reconstruction', 'Current'), strict=True):
+    for build, color, label in zip(VERSIONS, ('C0', 'C1'), ('March reconstruction', 'Refactored'), strict=True):
         curve = curves[curves.build == build].sort_values('step')
         axes[1, 1].plot(curve.step, curve.ip, color=color, lw=1.6, label=label)
         values = opinions[opinions.build == build].sort_values('node').opinion.to_numpy()

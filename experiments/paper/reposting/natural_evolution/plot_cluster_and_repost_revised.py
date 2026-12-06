@@ -292,7 +292,7 @@ def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=N
             (
                 f,
                 "(f) Continuous qualification",
-                r"RMST$_{16}$ (native rounds)",
+                r"RMST$_{16}$ (simulation rounds)",
                 "Continuous active episodes\nRestricted mean through 16 rounds",
             ),
         )

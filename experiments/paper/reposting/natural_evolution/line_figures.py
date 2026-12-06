@@ -274,7 +274,7 @@ def draw_line_panels(
         ax.set_xticks(p_values, [f"{p:g}" for p in p_values])
         ax.set_xlim(-0.025, 0.525)
         if panel == 2:
-            ax.set_ylabel(rf"RMST$_{{{tau:g}}}$ (native rounds)")
+            ax.set_ylabel(rf"RMST$_{{{tau:g}}}$ (simulation rounds)")
             ax.set_ylim(0, tau * 1.04)
         elif panel == 1:
             ax.set_yscale("symlog", linthresh=1, linscale=0.6)
