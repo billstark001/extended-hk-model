@@ -1,5 +1,109 @@
 # Main parameter scan and formal figures
 
+## Revised seven-panel Figure 3
+
+`figure3` is the revised seven-panel figure entry. Its default
+`--history-scope original-design` uses Structure kh0 and pools Opinion kh0/kh2/kh6.
+Every finite run receives equal weight, following the original averaging rule;
+history levels are not separately reweighted. It retains the six heatmaps and adds panel g comparing observed
+mean-`Iw=.6` contours with the shift predicted by the initial `R/V` ratio.
+Heatmaps pool the selected repost probabilities; panel g fixes `p=0` by default.
+The same history scope applies to all seven panels. Use `--history-scope zero`
+for the separate kh0 comparison. Bootstrap resampling for g preserves the
+observed history counts within each algorithm/alpha/q/p cell. At initialization
+every agent has one original post under all three history settings, so the
+initial h,m calibration also applies before their post histories develop.
+The heatmaps retain a 2-by-3 block at left, with fixed square sizes and compact
+colorbars. Panel g is an independent square at right. Both of its logarithmic
+axes use the same [.005,1] range and ticks; the layout does not stretch g to
+fill the two heatmap rows.
+The original `plot` command below remains available for frozen historical redraws.
+
+```sh
+PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
+  --database /path/to/data1/stats-v3.sqlite --origin original-data1 \
+  --history-scope zero \
+  --calibration /path/to/ehk_initial_activity_20261205/summary.csv \
+  --output outputs/figure3_initial_activity_20261206
+```
+
+Repeat `--database` and `--origin` to include other authenticated batches when
+they are available. Protocols must agree, and duplicate run identities are
+rejected. The input databases must be consistent snapshots with no nonempty WAL.
+The reader uses immutable/read-only/query-only SQLite and projects scalar fields
+without decoding saved arrays. No original run or external drive is required.
+
+The calibration CSV supplies the previously measured default ER/uniform
+one-step `h,m` means. Prediction is `q_O*=q_S*(h_S/m_S)/(h_O/m_O)`, not a fitted
+contour or a claim that `R/V=1` is a pathway boundary. Only the initial ratio is
+matched in panel g. `activity_contours.csv` retains unestimated statuses,
+bootstrap estimability and cell counts. `figure3_sources.json` records the DB
+and sidecar hashes before/after, calibration, numeric summaries and code hashes.
+New receipts declare `path_base: manifest-directory`: input, calibration and
+output references use the shared portable-path writer and resolve against that
+owner. Source-code hash keys are model-repository-relative. Consumers also read
+frozen legacy absolute references through the shared explicit relocation maps.
+Source authentication compares DB bytes and hashes after relocation; local
+mtime and sidecars remain part of the live read-only before/after check.
+Exports stay under the requested output directory; nothing is copied to paper
+assets. The data1 draft has 6,144 no-history runs (12 per fixed algorithm/alpha/q/p
+cell); it is not a three-batch redraw.
+
+For the complete available scan, pass both the data1 and primary databases and
+all three origins:
+
+```sh
+PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
+  --database /path/to/data1/stats-v3.sqlite --database /path/to/primary/stats-v3.sqlite \
+  --origin original-data1 --origin original-data2 --origin original-data3 \
+  --history-scope original-design \
+  --calibration /path/to/ehk_initial_activity_20261205/summary.csv \
+  --output outputs/figure3_pooled_history_20261207
+```
+
+This snapshot contains 36,854 available runs and 18,429 matched-history runs.
+The default pooled redraw uses all 36,854. The earlier
+`outputs/figure3_full_scan_20261206` remains the separately generated zero-history
+comparison; reproduce it with `--history-scope zero` and a separate output.
+The Figure 3 colorbars retain the manuscript asset's linear limits, ticks,
+decimal formatting and 256-level RGB tables, including its 8-bit rounding.
+
+`experiments.paper.main_scan.tv_boundaries` separately compares the quantity in
+panels d--f with the same initial-activity prediction. Pass the same databases
+and origins, plus `--figure3-output outputs/figure3_full_scan_20261206` and a
+separate `--output` directory. It draws mean `TV(I_p)=1,1.2,1.4` level sets for
+both algorithms and shifts the complete Structure level set by the initial
+q factor. It retains all branches in log-parameter coordinates and reports
+levels without a contour; it does not impose a monotone boundary on TV.
+Separate zero-history exports cover pooled repost probabilities and p=0
+(the initial-activity baseline). This diagnostic does not replace any manuscript asset.
+
+`experiments.paper.main_scan.tv_thresholds --contour-directory OUTPUT` selects
+candidate levels from those saved mean-TV tables. At fixed alpha it finds the
+largest adjacent-q finite difference divided by the true log10(q) spacing,
+selecting each algorithm separately. It reports both maximum absolute change
+and maximum decrease, retains the endpoint counts, and plots the selected
+slices above same-level observed/predicted contour comparisons. The candidates
+are descriptive grid selections, not fitted universal phase thresholds.
+
+`experiments.paper.main_scan.tv_threshold_comparison --contour-directory OUTPUT`
+overlays each algorithm's contour at its own selected TV level, alongside the
+shifted Structure reference. It compares characteristic locations using
+algorithm-specific response levels; this differs from testing the initial
+activity prediction at a common TV level. The reference retains the Structure
+level and is labeled accordingly.
+
+`experiments.paper.main_scan.tv_facets` redraws the 4-by-4 TV grid with rows
+Structure kh0 / Opinion kh0 / Opinion kh2 / Opinion kh6 and columns
+p=0/.1/.25/.5. It uses the same immutable scalar reader and single-terminal-peak
+filter as Figure 3d--f. Pass the two databases, three origins,
+`--figure3-output outputs/figure3_full_scan_20261206` and `--output DIRECTORY`.
+Exports include the manuscript's .5--2 scale, a 0--2 version matching the old
+facet image, and a sample-count grid. The compact cell table retains available
+and qualifying counts and untruncated mean/SD values. Recombining the declared
+history scope and p strata by their actual counts must recover all 128 TV
+cells in the selected Figure 3 reference.
+
 ## Bounded workflow verification
 
 `python -m experiments.paper.main_scan.smoke` generates, measures and renders
@@ -27,11 +131,11 @@ The `main_scan` generation profile owns the original `12 repeats × 8 alpha × 8
 Run these commands from the model repository in PowerShell. They read existing
 statistics only; they do not start simulations or recompute state indices.
 
-The main scope is `original-design`: StructureM9 at `k_h=0`, and OpinionM9 at
+The frozen `plot` entry's default scope is `original-design`: StructureM9 at `k_h=0`, and OpinionM9 at
 `k_h=0,2,6`. This is the original asymmetric history design. Adding a historical
 post-selection rule to StructureM9 would define another mechanism. The
-auxiliary `zero` scope restricts both policies to `k_h=0`; it does not replace
-the main scope. Opinion history controls and trajectory facets remain separate.
+`zero` scope restricts both policies to `k_h=0`. The revised `figure3` entry above
+exposes both scopes and defaults to the original design. Opinion history controls and trajectory facets remain separate.
 
 ## Reproduce the frozen data2/data3 figures
 
