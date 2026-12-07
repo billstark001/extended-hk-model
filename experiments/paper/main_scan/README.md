@@ -1,5 +1,13 @@
 # Main parameter scan and formal figures
 
+The complete workflow is model-owned. Generate the initial h/m calibration
+with [`initial_activity.run`](initial_activity/README.md), then supply the
+resulting external `summary.csv` to Figure 3. The same package produces the
+12-panel initial-activity comparison and analytical alpha/q contours.
+[`activity_residuals`](activity_residuals/README.md) owns the bounded historical
+data1 residual analysis and optional read-only raw-prefix checks. No command
+needs a manuscript checkout or a manuscript artifact as an input.
+
 ## Revised seven-panel Figure 3
 
 `figure3` is the revised seven-panel figure entry. Its default
@@ -23,7 +31,7 @@ The original `plot` command below remains available for frozen historical redraw
 PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
   --database /path/to/data1/stats-v3.sqlite --origin original-data1 \
   --history-scope zero \
-  --calibration /path/to/ehk_initial_activity_20261205/summary.csv \
+  --calibration /data/initial-default/summary.csv \
   --output outputs/figure3_initial_activity_20261206
 ```
 
@@ -287,10 +295,9 @@ for each requested revision, as in `$OriginalRevisions` above. All eight entries
 accept repeated revision arguments. `EHK_ANALYSIS_ID` remains a single revision
 selector; an explicit CLI revision list takes precedence.
 
-The 2026-11-29 manuscript refresh uses all three batches for Figures 3 and 5,
-the activity-time heatmap, history bars and trajectory facets. Its commands,
-source receipts and compact summaries are recorded in the paper repository's
-[redraw artifact](../../../../extended-hk-model-paper/artifacts/ehk_formal_redraw_20261129/README.md).
+The three-batch selection above applies to Figures 3 and 5, the activity-time
+heatmap, history bars and trajectory facets. The entries in this guide produce
+their source receipts and compact summaries in the selected output directory.
 The revised manuscript Figure 4 belongs to `experiments.paper.reposting.natural_evolution`;
 the older cluster/repost plotting command above produces a separate diagnostic.
 
