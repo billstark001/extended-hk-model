@@ -21,8 +21,9 @@ from common.io.json import atomic_json, sha
 POLICIES = ("StructureM9", "OpinionM9")
 HISTORIES = (0, 2, 6)
 POSTS = (0.0, 0.1, 0.25, 0.5)
-METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
+METRICS = ("rewiring_events", "normalized_rewiring_time", "closed_triads")
 ABSOLUTE = "mean_rewire_step"
+ATTAINMENT = "first_attainment_is_0p8"
 STEM = "history_reposting"
 
 
@@ -31,7 +32,7 @@ def _six_block_row(policy, history, p, metric, blocks):
     assert len(values) == 6
     mean = float(values.mean())
     width = 2.570581835636314 * float(values.std(ddof=1)) / np.sqrt(6)
-    return dict(
+    result = dict(
         policy=policy,
         kh=history,
         p=p,
@@ -43,6 +44,9 @@ def _six_block_row(policy, history, p, metric, blocks):
         ci95_low=mean - width,
         ci95_high=mean + width,
     )
+    if metric == ATTAINMENT:
+        result.update(n_eligible=72, n_reached=72, n_unreached=0, n_excluded=0)
+    return result
 
 
 def _signed_tables(directory, *, absolute_crosses_zero=False):
@@ -56,14 +60,12 @@ def _signed_tables(directory, *, absolute_crosses_zero=False):
                 bases = dict(
                     rewiring_events=3500 + 200 * offset + 100 * history + 500 * p,
                     normalized_rewiring_time=0.08 + 0.01 * offset + history / 300 + p / 4,
-                    subjective_index_auc=0.5 + 0.02 * offset + history / 100 + p / 5,
                     closed_triads=18000 + 2000 * offset + 500 * history + 8000 * p,
                 )
                 for metric in METRICS:
                     scale = {
                         "rewiring_events": 20.0,
                         "normalized_rewiring_time": 0.005,
-                        "subjective_index_auc": 0.01,
                         "closed_triads": 100.0,
                     }[metric]
                     blocks = bases[metric] + scale * noise
@@ -76,6 +78,8 @@ def _signed_tables(directory, *, absolute_crosses_zero=False):
                 else:
                     blocks = 50 + 7 * history + 100 * p + 10 * offset + noise
                 additional.append(_six_block_row(policy, history, p, ABSOLUTE, blocks))
+                additional.append(_six_block_row(policy, history, p, ATTAINMENT,
+                                                 500 + 100*history + 1000*p + 50*offset + 10*noise))
     frames = {"means.csv": pd.DataFrame(means), "means_additional.csv": pd.DataFrame(additional)}
     for name, frame in frames.items():
         frame.to_csv(directory / name, index=False)
@@ -87,9 +91,10 @@ def _resign(directory):
     atomic_json(
         directory / "analysis_receipt.json",
         dict(
-            schema=1,
+            schema=3,
             completed_runs=1728,
             independent_blocks=6,
+            attainment={"metric": ATTAINMENT},
             selection={"purpose": "synthetic renderer contract test only"},
             files={name: sha(directory / name) for name in ("means.csv", "means_additional.csv")},
         ),
@@ -114,7 +119,8 @@ def test_single_raw_figure_has_equal_p_positions_correct_cis_and_five_panels(tmp
     layout = receipt["figure"]
     assert layout["grid"] == [2, 3] and layout["metric_panels"] == 5 and layout["legend_cell"] == [1, 2]
     panels = {panel["metric"]: panel for panel in layout["panels"]}
-    expected_positions = dict(zip((*METRICS[:2], ABSOLUTE, *METRICS[2:]), ((0, 0), (0, 1), (0, 2), (1, 0), (1, 1))))
+    expected_positions = dict(zip((*METRICS[:2], ABSOLUTE, ATTAINMENT, METRICS[2]),
+                                  ((0, 0), (0, 1), (0, 2), (1, 0), (1, 1))))
     assert set(panels) == set(expected_positions)
     for metric, position in expected_positions.items():
         panel = panels[metric]
@@ -123,7 +129,7 @@ def test_single_raw_figure_has_equal_p_positions_correct_cis_and_five_panels(tmp
         np.testing.assert_array_equal(panel["xticks"], [0, 1, 2, 3])
         assert [float(label.replace("$", "")) for label in panel["xticklabels"]] == list(POSTS)
         assert len(panel["lines"]) == 6
-        frame = tables["means_additional.csv"] if metric == ABSOLUTE else tables["means.csv"]
+        frame = tables["means_additional.csv"] if metric in (ABSOLUTE, ATTAINMENT) else tables["means.csv"]
         for line in panel["lines"]:
             assert line["p"] == list(POSTS)
             np.testing.assert_array_equal(line["base_x"], [0, 1, 2, 3])
@@ -224,3 +230,50 @@ def test_plot_api_contains_no_alternative_design_parameters():
     assert list(inspect.signature(figure.plot).parameters) == ["tables", "output"]
     assert not hasattr(figure, "_heatmap") and not hasattr(figure, "_groupedbar")
     assert not hasattr(figure, "select_candidate")
+
+
+def test_first_attainment_panel_rejects_retired_auc_exports_before_drawing(tmp_path):
+    from experiments.paper.reposting.history.figure import _read_tables
+
+    source = tmp_path / "old-analysis"
+    source.mkdir()
+    atomic_json(source / "analysis_receipt.json", {"schema": 2})
+    with pytest.raises(ValueError, match="Retired AUC.*rerun history analyze"):
+        _read_tables(source)
+
+
+def test_first_attainment_table_requires_six_populated_blocks_without_drawing(tmp_path):
+    from experiments.paper.reposting.history import figure
+
+    tables = _signed_tables(tmp_path / "analysis")
+    first = tables["means_additional.csv"].copy()
+    first.loc[first.metric == ATTAINMENT, "n_blocks"] = 5
+    with pytest.raises(ValueError, match="six populated.*attainment_seed_blocks"):
+        figure._validate_means(first, figure.ADDITIONAL_METRICS, "synthetic first-attainment table")
+
+
+def test_first_attainment_panel_has_raw_clock_and_no_retired_auc_branch():
+    from experiments.paper.reposting.history import figure
+
+    assert figure.METRICS[3] == ATTAINMENT
+    assert ATTAINMENT in figure.RAW_LABELS
+    assert "subjective_index_auc" not in figure.METRICS
+    assert "subjective_index_auc" not in figure.RAW_LABELS
+    assert figure.RAW_DIVISORS[ATTAINMENT] == 1
+    caption = figure._caption("log", "symlog")
+    assert "I_s=0.8" in caption and "terminal multiple-peak" in caption
+    assert "linearly interpolated" in caption and "Unreached" in caption
+
+
+def test_first_attainment_tables_load_authenticated_counts_without_drawing(tmp_path):
+    from experiments.paper.reposting.history import figure
+
+    tables = _signed_tables(tmp_path / "analysis")
+    frames, identities, receipt = figure._read_tables(tmp_path / "analysis")
+    assert len(frames["means.csv"]) == 72
+    assert len(frames["means_additional.csv"]) == 48
+    assert set(frames["means_additional.csv"].metric) == {ABSOLUTE, ATTAINMENT}
+    assert set(frames["means.csv"].metric) == set(METRICS)
+    assert receipt["schema"] == 3 and len(identities) == 3
+    for name, frame in frames.items():
+        pd.testing.assert_frame_equal(frame, tables[name], check_dtype=False)

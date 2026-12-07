@@ -28,7 +28,7 @@ HISTORIES = (0, 2, 6)
 REPOSTS = (0.0, 0.1, 0.25, 0.5)
 SEED_NAMESPACE = "ehk-structure-history-sbp-pilot-20261203-v1"
 PROFILES = TaskRegistry({"formal": "formal", "smoke": "smoke"})
-METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
+METRICS = ("rewiring_events", "normalized_rewiring_time", "closed_triads")
 
 
 def make_plan(profile="formal", policies=None):

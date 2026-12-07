@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from inspect import getsourcefile
 from pathlib import Path
 
 import numpy as np
@@ -15,13 +16,16 @@ from common.io.references import portable_path, resolve_path
 from common.statistics import student_t_mean_interval
 from common.storage.documents import DocumentStore, encode_document
 from common.storage.tables import write_document_table
+from ehk.analysis.trajectories import first_threshold_attainment
 
 from .design import METRICS, POLICIES
 from .store import HistoryStore
 
 INDEX = ["alpha", "q", "p", "replicate"]
 EXTRA = ("iw", "mean_rewire_step", "active_step")
-ADDITIONAL_MEAN_METRICS = ("mean_rewire_step",)
+ATTAINMENT_METRIC = "first_attainment_is_0p8"
+ATTAINMENT_THRESHOLD = .8
+ADDITIONAL_MEAN_METRICS = ("mean_rewire_step", ATTAINMENT_METRIC)
 
 
 def _record_content(record):
@@ -43,6 +47,58 @@ def estimate(values):
         raise ValueError("nonfinite independent block estimate")
     result = student_t_mean_interval(values)
     return dict(n_blocks=result.n, mean=result.mean, ci95_low=result.lo, ci95_high=result.hi)
+
+
+def _attainment(record):
+    """Derive panel d from saved samples, leaving authenticated records unchanged."""
+    indices = np.asarray(record["indices"], dtype=float)
+    peaks = record["summary"].get("opinion_peak_count")
+    if isinstance(peaks, bool) or not isinstance(peaks, (int, np.integer)) or peaks < 1:
+        raise ValueError("history d requires recorded terminal opinion_peak_count; remeasure missing endpoints")
+    crossing = first_threshold_attainment(indices[:, 0], indices[:, 2], ATTAINMENT_THRESHOLD)
+    eligible = peaks >= 2
+    return dict(
+        attainment_eligible=eligible,
+        attainment_reached=bool(eligible and crossing.reached),
+        first_attainment_is_0p8=crossing.time if eligible and crossing.reached else np.nan,
+        attainment_lower_step=crossing.lower_step if eligible and crossing.reached else np.nan,
+        attainment_upper_step=crossing.upper_step if eligible and crossing.reached else np.nan,
+        attainment_threshold=ATTAINMENT_THRESHOLD,
+    )
+
+
+def _attainment_tables(runs, replicates):
+    """Equal-block estimates conditional on observed attainment in multi-peak runs.
+
+    Missing blocks are exported with explicit coverage and no confidence limits.
+    The publication renderer requires the planned six populated blocks.
+    """
+    blocks, means = [], []
+    for identity, condition in runs.groupby(["policy", "kh", "p"]):
+        independent = []
+        for replicate in range(replicates):
+            block = condition[condition.replicate == replicate]
+            eligible = block[block.attainment_eligible]
+            reached = eligible[eligible.attainment_reached]
+            value = float(reached[ATTAINMENT_METRIC].mean()) if len(reached) else np.nan
+            if len(reached):
+                independent.append(value)
+            blocks.append(dict(zip(["policy", "kh", "p"], identity), replicate=replicate,
+                               metric=ATTAINMENT_METRIC, n_runs=len(block), n_eligible=len(eligible),
+                               n_reached=len(reached), n_unreached=len(eligible)-len(reached),
+                               n_excluded=len(block)-len(eligible), mean=value))
+        eligible = condition[condition.attainment_eligible]
+        reached = eligible[eligible.attainment_reached]
+        complete = len(independent) == replicates
+        estimate_row = (estimate(independent) if complete else
+                        dict(n_blocks=len(independent), mean=float(np.mean(independent)) if independent else np.nan,
+                             ci95_low=np.nan, ci95_high=np.nan))
+        means.append(dict(zip(["policy", "kh", "p"], identity), metric=ATTAINMENT_METRIC,
+                          n_runs=len(condition), n_eligible=len(eligible), n_reached=len(reached),
+                          n_unreached=len(eligible)-len(reached), n_excluded=len(condition)-len(eligible),
+                          population_std=float(reached[ATTAINMENT_METRIC].std(ddof=0)) if len(reached) else np.nan,
+                          **estimate_row))
+    return pd.DataFrame(blocks), pd.DataFrame(means)
 
 
 def _contrasts(frame, kind):
@@ -117,6 +173,7 @@ def analyze(directory, output):
                 kh=task["history"],
                 replicate=task["replicate"],
                 **record["summary"],
+                **_attainment(record),
             )
         )
     runs = pd.DataFrame(records)
@@ -126,7 +183,7 @@ def analyze(directory, output):
         raise ValueError("nonfinite mandatory observations")
     means = []
     for identity, block in runs.groupby(["policy", "kh", "p"]):
-        for metric in (*METRICS, *ADDITIONAL_MEAN_METRICS):
+        for metric in (*METRICS, "mean_rewire_step"):
             independent = block.groupby("replicate")[metric].mean()
             e = estimate(independent)
             means.append(
@@ -138,6 +195,8 @@ def analyze(directory, output):
                     **e,
                 )
             )
+    attainment_blocks, attainment_means = _attainment_tables(runs, plan["parameters"]["replicates"])
+    means = pd.concat([pd.DataFrame(means), attainment_means], ignore_index=True)
     policy_blocks, history_blocks = _contrasts(runs, "policy"), _contrasts(runs, "history")
     policy_contrasts, history_effects = _summarize_contrasts(policy_blocks), _summarize_contrasts(history_blocks)
     baseline = history_blocks[history_blocks.scope == "per_p"]
@@ -166,7 +225,7 @@ def analyze(directory, output):
         [dict(task=row["task"], record=fingerprint(encode_document(_record_content(row["record"])))) for row in saved]
     )
     binding = dict(
-        schema=2,
+        schema=3,
         plan_fingerprint=plan["plan_fingerprint"],
         source_documents=source_identity,
         estimator_sha256=sha(Path(__file__)),
@@ -174,12 +233,22 @@ def analyze(directory, output):
         independent_unit="initial-state seed block",
         grid_weighting="equal fixed alpha/q cells within each block",
         multiplicity="unadjusted",
-        metric_protocol="canonical B4081, completed signed Iw, Figure5 four metrics",
+        metric_protocol="canonical B4081; panel d: first sampled Is=.8 upcrossing, linearly interpolated in raw steps",
+        attainment=dict(metric=ATTAINMENT_METRIC, threshold=ATTAINMENT_THRESHOLD,
+                        helper_source_sha256=sha(Path(getsourcefile(first_threshold_attainment))),
+                        cohort="terminal opinion_peak_count >=2; observed attainers only",
+                        weighting="equal attained-cell means within each seed block, then equal block means",
+                        unreached="not assigned a terminal-step time; counts retained per block and condition",
+                        complete_blocks=bool(attainment_means.n_blocks.eq(plan["parameters"]["replicates"]).all()),
+                        incomplete_conditions=attainment_means.loc[
+                            attainment_means.n_blocks.ne(plan["parameters"]["replicates"]),
+                            ["policy", "kh", "p", "n_blocks", "n_eligible", "n_reached"]].to_dict("records")),
     )
     tables = {
         "runs": runs,
-        "means": pd.DataFrame(means).loc[lambda frame: frame.metric.isin(METRICS)],
-        "means_additional": pd.DataFrame(means).loc[lambda frame: frame.metric.isin(ADDITIONAL_MEAN_METRICS)],
+        "means": means.loc[lambda frame: frame.metric.isin(METRICS)],
+        "means_additional": means.loc[lambda frame: frame.metric.isin(ADDITIONAL_MEAN_METRICS)],
+        "attainment_seed_blocks": attainment_blocks,
         "policy_contrasts": policy_contrasts[
             (policy_contrasts.scope == "per_p") & policy_contrasts.metric.isin(METRICS)
         ].drop(columns="scope"),
@@ -218,4 +287,6 @@ def analyze(directory, output):
         completed_runs=len(runs),
         independent_blocks=plan["parameters"]["replicates"],
         analysis_receipt_sha256=sha(output / "analysis_receipt.json"),
+        attainment_complete_blocks=binding["attainment"]["complete_blocks"],
+        attainment_incomplete_conditions=binding["attainment"]["incomplete_conditions"],
     )

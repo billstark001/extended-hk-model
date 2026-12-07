@@ -1,9 +1,48 @@
+from dataclasses import dataclass
 from typing import Tuple
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import trapezoid
 from scipy.stats import gaussian_kde
+
+
+@dataclass(frozen=True, slots=True)
+class ThresholdAttainment:
+    """First detected threshold crossing and its adjacent saved observations."""
+
+    reached: bool
+    time: float | None
+    lower_step: float | None
+    upper_step: float | None
+    lower_value: float | None
+    upper_value: float | None
+
+
+def first_threshold_attainment(steps, values, threshold=.8) -> ThresholdAttainment:
+    """Estimate the first upcrossing on a saved piecewise-linear trajectory.
+
+    This uses raw simulation steps, not activity-normalized time. Initial
+    attainment is recorded at the first step; an unreached threshold has no
+    assigned time. A first crossing need not be persistent, and crossings
+    followed by a return between saved samples cannot be recovered here.
+    """
+    x = np.asarray(steps, dtype=float)
+    y = np.asarray(values, dtype=float)
+    if (x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or not len(x)
+            or not np.isfinite(x).all() or not np.isfinite(y).all()
+            or x[0] < 0 or not np.all(np.diff(x) > 0)
+            or not np.isfinite(threshold)):
+        raise ValueError("threshold attainment requires finite, aligned values and increasing nonnegative steps")
+    reached = np.flatnonzero(y >= threshold)
+    if not len(reached):
+        return ThresholdAttainment(False, None, None, None, None, None)
+    upper = int(reached[0])
+    lower = max(0, upper - 1)
+    lo, hi = float(x[lower]), float(x[upper])
+    yl, yh = float(y[lower]), float(y[upper])
+    time = hi if upper == 0 else lo + (threshold - yl) / (yh - yl) * (hi - lo)
+    return ThresholdAttainment(True, float(time), lo, hi, yl, yh)
 
 
 def linear_func(x, a, b):

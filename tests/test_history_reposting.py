@@ -978,7 +978,7 @@ def _analysis_dataset(directory, *, mismatched_certificate=False):
     return plan, offsets
 
 
-def test_analysis_uses_sqlite_without_raw_csv_or_legacy_runtime_and_exports_four_metrics(tmp_path):
+def test_analysis_uses_sqlite_without_raw_csv_or_legacy_runtime_and_exports_current_metrics(tmp_path):
     import pandas as pd
 
     from common.storage.documents import DocumentStore
@@ -1027,17 +1027,20 @@ print('analyzed canonical SQLite without raw, CSV inputs or a runtime')
     means = pd.read_csv(output / "means.csv", float_precision="round_trip")
     additional = pd.read_csv(output / "means_additional.csv", float_precision="round_trip")
     contrasts = pd.read_csv(output / "policy_contrasts.csv", float_precision="round_trip")
-    assert set(means.metric) == set(contrasts.metric) == set(METRICS)
-    assert len(means) == 2 * 3 * 4 * 4 == 96
-    assert len(contrasts) == 3 * 4 * 4 == 48
+    current_metrics = set(METRICS) - {"subjective_index_auc"}
+    assert set(means.metric) == set(contrasts.metric) == current_metrics
+    assert len(means) == 2 * 3 * 4 * 3 == 72
+    assert len(contrasts) == 3 * 4 * 3 == 36
     assert not means.duplicated(["policy", "kh", "p", "metric"]).any()
     assert not contrasts.duplicated(["kh", "p", "metric"]).any()
     assert means.n_blocks.eq(6).all() and means.n_runs.eq(6).all()
     assert contrasts.n_blocks.eq(6).all()
-    assert len(additional) == 24 and set(additional.metric) == {"mean_rewire_step"}
+    assert len(additional) == 48 and set(additional.metric) == {"mean_rewire_step", "first_attainment_is_0p8"}
     assert not additional.duplicated(["policy", "kh", "p", "metric"]).any()
     assert additional.n_blocks.eq(6).all() and additional.n_runs.eq(6).all()
     for metric, difference in offsets.items():
+        if metric == "subjective_index_auc":
+            continue
         selected = contrasts[contrasts.metric == metric]
         for field in ("mean_difference", "ci95_low", "ci95_high"):
             np.testing.assert_array_equal(selected[field].to_numpy(), np.full(12, difference))
@@ -1050,7 +1053,8 @@ print('analyzed canonical SQLite without raw, CSV inputs or a runtime')
     receipt = json.loads((output / "analysis_receipt.json").read_bytes())
     assert receipt["completed_runs"] == 144 and receipt["independent_blocks"] == 6
     assert receipt["independent_unit"] == "initial-state seed block"
-    absolute = additional[(additional.policy == "StructureM9") & (additional.kh == 0) & (additional.p == 0)].iloc[0]
+    absolute = additional[(additional.policy == "StructureM9") & (additional.kh == 0) & (additional.p == 0)
+                          & (additional.metric == "mean_rewire_step")].iloc[0]
     expected_absolute = 19500 * (0.125 + 2.5 / 128)
     absolute_half_width = 19500 / 128 * 2.570581835636314 * (3.5 / 6) ** 0.5
     assert absolute.n_blocks == 6 and absolute["mean"] == expected_absolute
@@ -1108,6 +1112,58 @@ def test_analysis_refuses_incomplete_sqlite_even_if_csvs_claim_completion(tmp_pa
     with pytest.raises(ValueError, match="incomplete"):
         analyze(dataset, output)
     assert not (output / "analysis_receipt.json").exists()
+
+
+def test_first_attainment_analysis_reads_saved_is_column_and_excludes_consensus():
+    from experiments.paper.reposting.history.analysis import _attainment
+
+    record = {"summary": {"opinion_peak_count": 2, "subjective_index_auc": .999},
+              "indices": np.array([[0, .9, .1, .2], [8, .9, .5, .2], [20, .9, .9, .2]])}
+    observed = _attainment(record)
+    assert observed["attainment_eligible"] and observed["attainment_reached"]
+    assert observed["first_attainment_is_0p8"] == pytest.approx(17)
+    assert observed["attainment_lower_step"] == 8 and observed["attainment_upper_step"] == 20
+    record["summary"]["opinion_peak_count"] = 1
+    consensus = _attainment(record)
+    assert not consensus["attainment_eligible"] and not consensus["attainment_reached"]
+    assert np.isnan(consensus["first_attainment_is_0p8"])
+    record["summary"]["opinion_peak_count"] = 2
+    record["indices"][-1, 2] = .7
+    unreached = _attainment(record)
+    assert unreached["attainment_eligible"] and not unreached["attainment_reached"]
+    assert np.isnan(unreached["first_attainment_is_0p8"])
+
+
+def test_first_attainment_analysis_preserves_equal_seed_weight_and_records_missing_blocks():
+    import pandas as pd
+
+    from experiments.paper.reposting.history.analysis import _attainment_tables
+
+    records = []
+    for replicate in range(6):
+        for cell in range(2):
+            eligible = not (replicate == 5 and cell == 1)
+            reached = eligible and not (replicate == 0 and cell == 1)
+            records.append(dict(policy="OpinionM9", kh=6, p=.1, replicate=replicate,
+                                attainment_eligible=eligible, attainment_reached=reached,
+                                first_attainment_is_0p8=10*(replicate+1)+10*cell if reached else np.nan))
+    runs = pd.DataFrame(records)
+    blocks, means = _attainment_tables(runs, 6)
+    row = means.iloc[0]
+    expected_blocks = np.array([10., 25., 35., 45., 55., 60.])
+    assert row["mean"] == pytest.approx(expected_blocks.sum()/6)
+    half_width = 2.570581835636314 * np.sqrt(((expected_blocks-expected_blocks.mean())**2).sum()/5)/np.sqrt(6)
+    assert row.ci95_low == pytest.approx(expected_blocks.mean()-half_width)
+    assert row.ci95_high == pytest.approx(expected_blocks.mean()+half_width)
+    assert (row.n_runs, row.n_eligible, row.n_reached, row.n_unreached, row.n_excluded, row.n_blocks) == (12,11,10,1,1,6)
+    assert row["mean"] != pytest.approx(runs.first_attainment_is_0p8.mean())
+    assert len(blocks) == 6 and blocks.n_unreached.sum() == 1
+    runs.loc[runs.replicate == 0, "attainment_reached"] = False
+    runs.loc[runs.replicate == 0, "first_attainment_is_0p8"] = np.nan
+    blocks, means = _attainment_tables(runs, 6)
+    assert means.iloc[0].n_blocks == 5
+    assert np.isnan(means.iloc[0].ci95_low) and np.isnan(means.iloc[0].ci95_high)
+    assert blocks.loc[blocks.replicate == 0, "n_reached"].item() == 0
 
 
 def test_history_owner_has_no_fixed_paper_repository_or_artifact_paths():

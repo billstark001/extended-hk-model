@@ -220,14 +220,22 @@ recommended. `--cutoff` takes precedence over `EHK_IW_CUTOFF`.
 
 ### Pathway-stratified formation features (2026-12-07)
 
-The current Figure 5 uses `mechanisms.network_structure.formation_features`,
-which reads the same saved measurements and the existing `_metrics` definitions.
-Activity panels a-d plot both algorithms at kh0, including the saved absolute
-mean event step alongside normalized timing. Closure panels e/f separately
-show PbS/SbP tendency groups (Iw below/at least .6), comparing Structure kh0
-with Opinion kh0/2/6 on a common vertical scale. All panels retain the four
-repost probabilities; error bars are population SD. The selected-grid history
-experiment is plotted independently by `reposting.history`.
+The current Figure 5 uses `mechanisms.network_structure.formation_features`
+directly from this model checkout and saved statistics; no paper checkout or
+paper-exported tables are needed. Panels a–c plot rewiring count, saved absolute
+mean event step and normalized timing, at kh0 for both algorithms. Panel d
+replaces the old AUC display with raw first-attainment time of `I_s=.8`, among
+terminal multiple-KDE-peak runs at Structure kh0 and Opinion kh0/2/6.
+The shared `ehk.analysis.trajectories.first_threshold_attainment` interpolates
+the first observed crossing on each saved adaptive trajectory; unreached runs
+remain missing and are counted separately. Means and population SD condition
+on observed attainment.
+
+Panel e combines PbS/SbP closure (Iw below/at least .6); the last panel slot is
+the legend. All plotted pathway groups use PbS dashed/open and SbP solid/filled.
+History 0/2/6 is distinguished by color only. All data panels retain the four
+repost probabilities. The selected-grid history experiment has its own block
+estimation and is prepared independently by `reposting.history`.
 
 ```sh
 python -m experiments.paper.mechanisms.network_structure.formation_features \
@@ -236,8 +244,10 @@ python -m experiments.paper.mechanisms.network_structure.formation_features \
   --cutoff .6 --output /external/formation-features
 ```
 
-This writes the six-panel main figure, compact means/SD/counts and a source
-receipt. It opens no raw trajectories and starts no simulations.
+This writes five data panels plus the legend, compact feature and first-attainment
+means/SD/counts, per-run threshold brackets and a source receipt. It reads saved
+trajectory samples inside the statistics database, opens no raw simulation
+records and starts no simulations.
 The older `plot` and `plot_raw`
 commands above retain their historical pooled-bar layouts.
 

@@ -30,9 +30,10 @@ from common.plotting.files import save_figure
 POLICIES = ("StructureM9", "OpinionM9")
 HISTORIES = (0, 2, 6)
 POSTS = (0.0, 0.1, 0.25, 0.5)
-CANONICAL_METRICS = ("rewiring_events", "normalized_rewiring_time", "subjective_index_auc", "closed_triads")
-ADDITIONAL_METRICS = ("mean_rewire_step",)
-METRICS = ("rewiring_events", "normalized_rewiring_time", "mean_rewire_step", "subjective_index_auc", "closed_triads")
+BASE_METRICS = ("rewiring_events", "normalized_rewiring_time", "closed_triads")
+ATTAINMENT_METRIC = "first_attainment_is_0p8"
+ADDITIONAL_METRICS = ("mean_rewire_step", ATTAINMENT_METRIC)
+METRICS = ("rewiring_events", "normalized_rewiring_time", "mean_rewire_step", ATTAINMENT_METRIC, "closed_triads")
 COLORS = {"StructureM9": "#0072B2", "OpinionM9": "#D55E00"}
 MARKERS = {0: "o", 2: "^", 6: "s"}
 LINESTYLES = {0: "-", 2: (0, (4.0, 2.0)), 6: (0, (1.0, 1.8))}
@@ -40,14 +41,14 @@ RAW_DIVISORS = {
     "rewiring_events": 1e3,
     "normalized_rewiring_time": 1.0,
     "mean_rewire_step": 1.0,
-    "subjective_index_auc": 1.0,
+    ATTAINMENT_METRIC: 1.0,
     "closed_triads": 1e4,
 }
 RAW_LABELS = {
     "rewiring_events": r"#rewiring events ($10^3$)",
     "normalized_rewiring_time": "Norm. occurrence time",
     "mean_rewire_step": "Mean rewiring-event step",
-    "subjective_index_auc": r"AUC of $I_s$",
+    ATTAINMENT_METRIC: r"Time to $I_s=0.8$",
     "closed_triads": r"#closed triads ($10^4$)",
 }
 MEAN_FIELDS = ["policy", "kh", "p", "metric", "n_runs", "n_blocks", "mean", "population_std", "ci95_low", "ci95_high"]
@@ -57,6 +58,9 @@ STATISTIC = (
     "per policy/history/p condition, but only six independent blocks; parameter cells are not "
     "independent repeats. Confidence intervals are not population standard deviations and are "
     "not adjusted for multiple comparisons."
+    " In panel (d), each block instead averages observed first attainments among terminal "
+    "multiple-peak runs; eligible, reached and unreached counts are retained separately. "
+    "All six blocks must contain at least one eligible attainer."
 )
 
 
@@ -85,10 +89,11 @@ def _validate_means(frame, metrics, label):
     numeric = sorted(set(MEAN_FIELDS) - {"policy", "metric"})
     for column in numeric:
         frame[column] = pd.to_numeric(frame[column], errors="raise")
+    if not frame.n_blocks.eq(6).all():
+        raise ValueError("The figure requires all six populated independent seed blocks; "
+                         "inspect attainment_seed_blocks.csv for panel-d eligible/reached coverage")
     if not np.isfinite(frame[numeric].to_numpy(dtype=float)).all():
         raise ValueError(f"Nonfinite {label} observations or confidence limits")
-    if not frame.n_blocks.eq(6).all():
-        raise ValueError("The figure requires all six independent seed blocks")
     if not frame.n_runs.eq(72).all() or (frame.population_std < 0).any():
         raise ValueError("Require 72 trajectories per condition and nonnegative population SD")
     tolerance = np.maximum(1.0, np.abs(frame["mean"].to_numpy(dtype=float))) * 1e-11
@@ -98,6 +103,18 @@ def _validate_means(frame, metrics, label):
     expected = {(policy, kh, p, metric) for policy in POLICIES for kh in HISTORIES for p in POSTS for metric in metrics}
     if frame.duplicated(keys).any() or set(map(tuple, frame[keys].to_numpy())) != expected:
         raise ValueError(f"The {label} table is not the complete two-policy/three-history/four-p metric grid")
+    attainment = frame[frame.metric == ATTAINMENT_METRIC]
+    if len(attainment):
+        counts = ["n_eligible", "n_reached", "n_unreached", "n_excluded"]
+        if not set(counts).issubset(frame):
+            raise ValueError("Panel d requires attainment counts; rerun history analyze from study.sqlite")
+        values = attainment[counts].apply(pd.to_numeric, errors="raise")
+        if (not np.isfinite(values.to_numpy()).all() or (values < 0).any().any()
+                or not np.equal(values, np.floor(values)).all().all()
+                or not (values.n_reached + values.n_unreached).eq(values.n_eligible).all()
+                or not (values.n_eligible + values.n_excluded).eq(attainment.n_runs).all()
+                or not values.n_reached.ge(6).all()):
+            raise ValueError("Invalid panel-d eligible/reached/unreached counts")
 
 
 def _read_tables(directory):
@@ -105,8 +122,11 @@ def _read_tables(directory):
     receipt_path = directory / "analysis_receipt.json"
     receipt_bytes = receipt_path.read_bytes()
     receipt = json.loads(receipt_bytes)
+    if receipt.get("schema", 0) < 3 or receipt.get("attainment", {}).get("metric") != ATTAINMENT_METRIC:
+        raise ValueError("Retired AUC panel-d analysis cannot supply first-attainment times; "
+                         "rerun history analyze --study DATASET --output ANALYSIS from study.sqlite")
     frames, identities = {}, {}
-    for name, metrics in (("means.csv", CANONICAL_METRICS), ("means_additional.csv", ADDITIONAL_METRICS)):
+    for name, metrics in (("means.csv", BASE_METRICS), ("means_additional.csv", ADDITIONAL_METRICS)):
         path = directory / name
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
@@ -129,7 +149,7 @@ def _records(frame):
     return frame.sort_values(["policy", "kh", "p", "metric"])[MEAN_FIELDS].to_dict("records")
 
 
-def _caption(time_scale):
+def _caption(time_scale, attainment_scale):
     scale_note = (
         "a logarithmic axis because every displayed confidence limit is positive. "
         if time_scale == "log"
@@ -138,8 +158,8 @@ def _caption(time_scale):
     return (
         "History retention and reposting under StructureM9 and OpinionM9 recommendation. "
         "Panels show (a) successful rewiring-event count, (b) mean rewiring-event step divided "
-        "by the run's activity time, (c) absolute mean rewiring-event step, (d) subjective-index "
-        "AUC over normalized activity time [0,1], and (e) terminal directed transitive closed-triad "
+        "by the run's activity time, (c) absolute mean rewiring-event step, (d) first sampled "
+        "attainment of local homogeneity I_s=0.8 among terminal multiple-peak runs, and (e) terminal directed transitive closed-triad "
         "count. Normalized event time is a relative measure and need not imply earlier absolute "
         "rewiring; panel (c) displays its absolute counterpart. Policy is encoded by color and "
         "retained-post count kh=0,2,6 by marker and line style. The categorical p values "
@@ -147,8 +167,10 @@ def _caption(time_scale):
         "intervals; connecting lines guide the eye. Points are means and error bars are 95% "
         "confidence intervals. Panel (c) uses "
         + scale_note
-        + "The other vertical axes are linear. Axis multipliers rescale original units only. "
-        "All 1,728 trajectories are retained across the 12 fixed preselected (alpha,q) settings, "
+        + f"Panel (d) uses a {attainment_scale} axis and raw simulation steps; its first-attainment "
+        "times are linearly interpolated between saved adaptive samples. Unreached runs are not "
+        "assigned terminal-step times. Panels (a,b,e) use linear vertical axes. Axis multipliers rescale original units only. "
+        "The source study contains all 1,728 trajectories across the 12 fixed preselected (alpha,q) settings, "
         "four repost probabilities, three history lengths and two policies. Each of six independent "
         "seed blocks shares its physical initial state across treatments. "
         + STATISTIC
@@ -188,7 +210,7 @@ def _axis_record(ax, *, metric, position, lines, scale_decision):
 
 def _vertical_scale(ax, metric, endpoints):
     low, high = min(endpoints), max(endpoints)
-    if metric != "mean_rewire_step":
+    if metric not in ("mean_rewire_step", ATTAINMENT_METRIC):
         span = max(high - low, abs(high) * 0.05, 0.001)
         ax.set_ylim(low - 0.1 * span, high + 0.1 * span)
         ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
@@ -225,7 +247,7 @@ def _raw_means(means, stem, numerical_sha, root):
             "legend.fontsize": 12,
         }
     )
-    fig, axes = plt.subplots(2, 3, figsize=(PAPER_WIDTH * 11 / 12, 6.0))
+    fig, axes = plt.subplots(2, 3, figsize=(PAPER_WIDTH * 11 / 12, 5.0))
     panel_lines, scale_decisions = [], []
     positions = np.arange(len(POSTS), dtype=float)
     for position, (ax, metric) in enumerate(zip(axes.flat, METRICS)):
@@ -272,15 +294,18 @@ def _raw_means(means, stem, numerical_sha, root):
                         color=COLORS[policy],
                         marker=MARKERS[kh],
                         linestyle=LINESTYLES[kh],
+                        **({name: block[name].to_list() for name in
+                            ("n_runs", "n_blocks", "n_eligible", "n_reached", "n_unreached", "n_excluded")}
+                           if metric == ATTAINMENT_METRIC else {}),
                     )
                 )
         scale_decisions.append(_vertical_scale(ax, metric, endpoints))
         panel_lines.append(lines)
         ax.set_xlim(-0.24, 3.24)
         ax.set_xticks(positions, [f"{p:g}" for p in POSTS])
-        ax.set_xlabel(r"Repost probability $p$" if position >= 3 else "")
-        ax.set_ylabel(RAW_LABELS[metric])
-        ax.set_title(f"({chr(97 + position)})", loc="left")
+        ax.set_xlabel(r"Repost probability $p$" if position >= 3 else "", labelpad=3)
+        ax.set_ylabel(RAW_LABELS[metric], labelpad=3)
+        ax.set_title(f"({chr(97 + position)})", loc="left", pad=3)
         if metric in ("rewiring_events", "closed_triads"):
             ax.yaxis.set_major_formatter(StrMethodFormatter("{x:.1f}"))
         ax.grid(axis="y", alpha=0.22, ls="--", linewidth=0.7)
@@ -301,8 +326,8 @@ def _raw_means(means, stem, numerical_sha, root):
         for policy in POLICIES
         for kh in HISTORIES
     ]
-    legend_ax.legend(handles=handles, loc="center", frameon=False, handlelength=2.5, labelspacing=0.8, borderaxespad=0)
-    fig.tight_layout(h_pad=1.9, w_pad=1.5)
+    legend_ax.legend(handles=handles, loc="center", frameon=False, handlelength=2.5, labelspacing=0.35, borderaxespad=0)
+    fig.tight_layout(pad=0.55, h_pad=0.75, w_pad=1.25)
     fig.set_dpi(300)
     fig.canvas.draw()
     panels = [
@@ -336,7 +361,7 @@ def _raw_means(means, stem, numerical_sha, root):
         info["files"][suffix] = dict(path=path.relative_to(root).as_posix(), sha256=sha(path))
     caption = stem.with_name(stem.name + "_caption.txt")
     with atomic_path(caption) as temporary:
-        temporary.write_text(_caption(scale_decisions[2]["scale"]), encoding="utf-8")
+        temporary.write_text(_caption(scale_decisions[2]["scale"], scale_decisions[3]["scale"]), encoding="utf-8")
     info["files"]["caption"] = dict(path=caption.relative_to(root).as_posix(), sha256=sha(caption))
     plt.close(fig)
     return info
@@ -344,7 +369,6 @@ def _raw_means(means, stem, numerical_sha, root):
 
 def plot(tables: Path, output: Path):
     """Render one five-panel raw-mean figure from two authenticated mean tables."""
-    tables = resolve_path(tables, base=Path.cwd())
     tables = resolve_path(tables, base=Path.cwd())
     frames, source_files, source_receipt = _read_tables(tables)
     output = Path(output).expanduser().resolve()
@@ -357,7 +381,7 @@ def plot(tables: Path, output: Path):
     figure = _raw_means(means, output / "history_reposting", numerical["plotted_means"], output)
     receipt = dict(
         schema=2,
-        renderer="history-reposting-raw-means-v2",
+        renderer="history-reposting-raw-means-v3-first-attainment",
         code_sha256=sha(Path(__file__)),
         plotting_sources_sha256={
             module.__name__: sha(Path(module.__file__)) for module in (plotting_core, plotting_files)
