@@ -119,12 +119,20 @@ def test_single_raw_figure_has_equal_p_positions_correct_cis_and_five_panels(tmp
     layout = receipt["figure"]
     assert layout["grid"] == [2, 3] and layout["metric_panels"] == 5 and layout["legend_cell"] == [1, 2]
     panels = {panel["metric"]: panel for panel in layout["panels"]}
-    expected_positions = dict(zip((*METRICS[:2], ABSOLUTE, ATTAINMENT, METRICS[2]),
+    expected_positions = dict(zip((METRICS[0], ABSOLUTE, METRICS[1], ATTAINMENT, METRICS[2]),
                                   ((0, 0), (0, 1), (0, 2), (1, 0), (1, 1))))
+    expected_labels = {
+        METRICS[0]: r"Rewiring events ($10^3$)",
+        ABSOLUTE: "Mean event step",
+        METRICS[1]: r"Mean event step / $t_a$",
+        ATTAINMENT: r"Time to $I_s=0.8$ (steps)",
+        METRICS[2]: r"Closed triads ($10^4$)",
+    }
     assert set(panels) == set(expected_positions)
     for metric, position in expected_positions.items():
         panel = panels[metric]
         assert (panel["row"], panel["column"]) == position
+        assert panel["ylabel"] == expected_labels[metric]
         assert bool(panel["xlabel"]) is (position[0] == 1)
         np.testing.assert_array_equal(panel["xticks"], [0, 1, 2, 3])
         assert [float(label.replace("$", "")) for label in panel["xticklabels"]] == list(POSTS)
@@ -143,6 +151,7 @@ def test_single_raw_figure_has_equal_p_positions_correct_cis_and_five_panels(tmp
     assert absolute["yscale"] == "log"
     assert absolute["raw_ylim"][0] > 0
     normalized = panels["normalized_rewiring_time"]
+    assert normalized["yscale"] == "linear"
     original_low = float(tables["means.csv"].loc[lambda f: f.metric == "normalized_rewiring_time", "ci95_low"].min())
     assert original_low < 0 and normalized["raw_ylim"][0] <= original_low
     assert {path.name for path in output.rglob("*.pdf")} == {STEM + ".pdf"}
@@ -242,14 +251,115 @@ def test_first_attainment_panel_rejects_retired_auc_exports_before_drawing(tmp_p
         _read_tables(source)
 
 
-def test_first_attainment_table_requires_six_populated_blocks_without_drawing(tmp_path):
+@pytest.mark.parametrize("blocks", (-1, 0.5, 7, np.nan))
+def test_first_attainment_table_rejects_invalid_block_counts_without_drawing(tmp_path, blocks):
     from experiments.paper.reposting.history import figure
 
     tables = _signed_tables(tmp_path / "analysis")
     first = tables["means_additional.csv"].copy()
-    first.loc[first.metric == ATTAINMENT, "n_blocks"] = 5
-    with pytest.raises(ValueError, match="six populated.*attainment_seed_blocks"):
+    first["n_blocks"] = first.n_blocks.astype(float)
+    first.loc[first.metric == ATTAINMENT, "n_blocks"] = blocks
+    with pytest.raises(ValueError, match="integer n_blocks"):
         figure._validate_means(first, figure.ADDITIONAL_METRICS, "synthetic first-attainment table")
+
+
+def _incomplete_attainment_tables(source):
+    tables = _signed_tables(source)
+    frame = tables["means_additional.csv"]
+    missing = frame.metric.eq(ATTAINMENT) & frame.policy.eq("OpinionM9") & frame.p.eq(0)
+    frame.loc[missing, ["n_blocks", "n_eligible", "n_reached", "n_unreached", "n_excluded"]] = [0, 0, 0, 0, 72]
+    frame.loc[missing, ["mean", "population_std", "ci95_low", "ci95_high"]] = np.nan
+    # A finite five-block mean must still be hidden. Put the missing point inside
+    # the line to verify that the renderer cannot connect across its position.
+    partial = frame.metric.eq(ATTAINMENT) & frame.policy.eq("StructureM9") & frame.kh.eq(6) & frame.p.eq(.1)
+    frame.loc[partial, ["n_blocks", "n_eligible", "n_reached", "n_unreached", "n_excluded"]] = [5, 60, 60, 0, 12]
+    frame.loc[partial, "mean"] = 1e12
+    frame.loc[partial, ["ci95_low", "ci95_high"]] = np.nan
+    frame.to_csv(source / "means_additional.csv", index=False)
+    _resign(source)
+    return tables
+
+
+def test_incomplete_attainment_is_blank_breaks_lines_and_records_coverage(tmp_path, monkeypatch):
+    from matplotlib.axes import Axes
+
+    source, output = tmp_path / "analysis", tmp_path / "publication"
+    tables = _incomplete_attainment_tables(source)
+    calls = []
+    original = Axes.errorbar
+
+    def capture(ax, x, y, **kwargs):
+        result = original(ax, x, y, **kwargs)
+        calls.append(result.lines[0].get_ydata().copy())
+        return result
+
+    monkeypatch.setattr(Axes, "errorbar", capture)
+    receipt = _render(source, output)
+    layout = receipt["figure"]
+    coverage = layout["attainment_coverage"]
+    assert coverage["required_blocks"] == 6 and coverage["total_conditions"] == 24
+    assert coverage["displayed_conditions"] == 20
+    assert len(coverage["omitted_conditions"]) == 4
+    assert {row["n_blocks"] for row in coverage["omitted_conditions"]} == {0, 5}
+    assert layout["source_rows"] == 120 and layout["plotted_rows"] == 116
+    panels = {panel["metric"]: panel for panel in layout["panels"]}
+    partial = next(line for line in panels[ATTAINMENT]["lines"] if line["policy"] == "StructureM9" and line["kh"] == 6)
+    assert partial["displayed"] == [True, False, True, True]
+    for name in ("mean", "ci95_low", "ci95_high", "display_mean", "display_ci95_low", "display_ci95_high"):
+        assert partial[name][1] is None
+    assert np.isnan(calls[20][1]) and np.isfinite(calls[20][[0, 2, 3]]).all()
+    assert panels[ATTAINMENT]["raw_ylim"][1] < 1e12
+    for line in panels[ATTAINMENT]["lines"]:
+        if line["policy"] == "OpinionM9":
+            assert line["mean"][0] is None and line["n_eligible"][0] == 0
+    for metric, panel in panels.items():
+        if metric != ATTAINMENT:
+            for line in panel["lines"]:
+                assert line["displayed"] == [True] * 4
+    caption = (output / (STEM + "_caption.txt")).read_text()
+    assert "omits 4 of 24 conditions" in caption and "5/6 populated blocks" in caption
+    assert "OpinionM9 kh=0, p=0" in caption and "StructureM9 kh=6, p=0.1" in caption
+    assert sha(source / "means_additional.csv") == receipt["source_files"]["means_additional.csv"]["sha256"]
+
+
+@pytest.mark.parametrize("corruption", ("nonfinite_complete", "infinite_incomplete", "nonfinite_absolute", "missing_absolute", "counts", "too_many_reached", "missing_condition"))
+def test_incomplete_attainment_does_not_relax_other_validation(tmp_path, corruption):
+    from experiments.paper.reposting.history import figure
+
+    tables = _incomplete_attainment_tables(tmp_path / "analysis")
+    frame = tables["means_additional.csv"].copy()
+    if corruption == "nonfinite_complete":
+        frame.loc[frame.metric.eq(ATTAINMENT) & frame.p.eq(.5), "ci95_low"] = np.nan
+    elif corruption == "infinite_incomplete":
+        frame.loc[frame.metric.eq(ATTAINMENT) & frame.n_blocks.eq(5), "mean"] = np.inf
+    elif corruption == "nonfinite_absolute":
+        frame.loc[frame.metric.eq(ABSOLUTE), "mean"] = np.nan
+    elif corruption == "missing_absolute":
+        frame.loc[frame.metric.eq(ABSOLUTE), "n_blocks"] = 5
+    elif corruption == "counts":
+        frame.loc[frame.metric.eq(ATTAINMENT), "n_unreached"] = 1
+    elif corruption == "too_many_reached":
+        frame.loc[frame.metric.eq(ATTAINMENT) & frame.n_blocks.eq(5), "n_blocks"] = 4
+    else:
+        frame = frame.iloc[1:]
+    with pytest.raises(ValueError):
+        figure._validate_means(frame, figure.ADDITIONAL_METRICS, "synthetic incomplete table")
+
+
+def test_panel_without_any_complete_attainment_conditions_stays_empty(tmp_path):
+    source, output = tmp_path / "analysis", tmp_path / "publication"
+    tables = _signed_tables(source)
+    frame = tables["means_additional.csv"]
+    selected = frame.metric.eq(ATTAINMENT)
+    frame.loc[selected, ["n_blocks", "n_eligible", "n_reached", "n_unreached", "n_excluded"]] = [0, 0, 0, 0, 72]
+    frame.loc[selected, ["mean", "population_std", "ci95_low", "ci95_high"]] = np.nan
+    frame.to_csv(source / "means_additional.csv", index=False)
+    _resign(source)
+    receipt = _render(source, output)
+    panel = next(panel for panel in receipt["figure"]["panels"] if panel["metric"] == ATTAINMENT)
+    assert panel["yscale"] == "linear" and panel["raw_ylim"] == [0, 1]
+    assert all(line["display_mean"] == [None] * 4 for line in panel["lines"])
+    assert receipt["figure"]["attainment_coverage"]["displayed_conditions"] == 0
 
 
 def test_first_attainment_panel_has_raw_clock_and_no_retired_auc_branch():
