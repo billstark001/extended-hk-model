@@ -210,6 +210,29 @@ recommended. `--cutoff` takes precedence over `EHK_IW_CUTOFF`.
 
 ## Read separate statistics databases
 
+### Pathway-stratified formation features (2026-12-07)
+
+The current Figure 5 uses `mechanisms.network_structure.formation_features`,
+which reads the same saved measurements and the existing `_metrics` definitions.
+Activity panels a-d plot both algorithms at kh0, including the saved absolute
+mean event step alongside normalized timing. Closure panels e/f separately
+show PbS/SbP tendency groups (Iw below/at least .6), comparing Structure kh0
+with Opinion kh0/2/6 on a common vertical scale. All panels retain the four
+repost probabilities; error bars are population SD. The selected-grid history
+experiment is plotted independently by `reposting.history`.
+
+```sh
+python -m experiments.paper.mechanisms.network_structure.formation_features \
+  --database /data/data1/stats-v3.sqlite --database /data/primary/stats-v3.sqlite \
+  --origin original-data1 --origin original-data2 --origin original-data3 \
+  --cutoff .6 --output /external/formation-features
+```
+
+This writes the six-panel main figure, compact means/SD/counts and a source
+receipt. It opens no raw trajectories and starts no simulations.
+The older `plot` and `plot_raw`
+commands above retain their historical pooled-bar layouts.
+
 All original figure entries and `mechanisms.network_structure.grouped_summary` accept repeated
 `--database` arguments. For the separate data1 and data2/data3 databases, select
 the physical inputs and the three origins explicitly:
