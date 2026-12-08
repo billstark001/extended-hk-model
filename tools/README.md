@@ -1,5 +1,9 @@
 # Workflow tools
 
+The Python [offline data migration](data/README.md) normalizes ordinary source
+metadata for already sealed, portable raw data. It defaults to a read-only
+dry-run and is separate from every runtime reader.
+
 These are independent Go command modules. Build from each tool's directory; the Python project does not install them. macOS, Linux and Windows are supported; BSD variants retain a polling implementation but are not runtime-tested here.
 
 | Tool | Purpose | Go version |
