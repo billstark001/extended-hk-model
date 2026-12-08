@@ -1,18 +1,18 @@
 """Bounded SQLite row tables and streaming CSV exports for derived records."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import closing
 import csv
-from itertools import islice
-from pathlib import Path
 import re
 import sqlite3
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from itertools import islice
+from pathlib import Path
 from typing import Any
 
 from common.io.atomic import atomic_path
 from common.io.json import fingerprint
 from common.storage.documents import encode_document
+from common.storage.sqlite_lifecycle import backup_database, seal_connection
 
 TABLE_CHUNK_ROWS = 4096
 
@@ -90,6 +90,8 @@ class RowTables:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True) if readonly else sqlite3.connect(self.path)
         self._closed = False
+        self._close_error = None
+        self._initialized = False
         try:
             self.connection.row_factory = sqlite3.Row
             actual = self.connection.execute("PRAGMA user_version").fetchone()[0]
@@ -99,8 +101,12 @@ class RowTables:
             if not readonly:
                 self.connection.execute(f"PRAGMA user_version={int(schema_version)}")
                 self.connection.execute("PRAGMA temp_store=FILE")
-        except BaseException:
-            self.close()
+            self._initialized = True
+        except BaseException as error:
+            try:
+                self.close()
+            except BaseException as close_error:
+                raise BaseExceptionGroup("row-table initialization and close failed", [error, close_error]) from None
             raise
         self._columns: dict[str, list[str]] = {}
 
@@ -108,18 +114,42 @@ class RowTables:
         return self
 
     def __exit__(self, kind, value, traceback):
-        if self._closed:
-            return
+        errors = []
+        if not self._closed:
+            try:
+                self.connection.commit() if kind is None else self.connection.rollback()
+            except BaseException as error:
+                errors.append(error)
         try:
-            self.connection.commit() if kind is None else self.connection.rollback()
-        finally:
             self.close()
+        except BaseException as error:
+            errors.append(error)
+        if errors:
+            if value is not None:
+                errors.insert(0, value)
+            if len(errors) == 1:
+                raise errors[0]
+            raise BaseExceptionGroup("row-table transaction and close failed", errors) from None
 
     def close(self) -> None:
-        """Release the connection without committing an unfinished transaction."""
+        """Seal committed data and close, reporting any unfinished write transaction."""
         if not self._closed:
-            self.connection.close()
+            errors = []
+            if not self.readonly and self._initialized:
+                try:
+                    self.seal()
+                except BaseException as error:
+                    errors.append(error)
+            try:
+                self.connection.close()
+            except BaseException as error:
+                errors.append(error)
             self._closed = True
+            if errors:
+                self._close_error = (errors[0] if len(errors) == 1 else
+                                     BaseExceptionGroup("row-table seal and close failed", errors))
+        if self._close_error is not None:
+            raise self._close_error
 
     def columns(self, name: str) -> list[str]:
         if name not in self._columns:
@@ -162,20 +192,19 @@ class RowTables:
     def commit(self) -> None:
         self.connection.commit()
 
-    def backup(self, destination: Path) -> None:
+    def backup(self, destination: Path, **options) -> dict[str, object]:
         """Copy the complete SQLite database, preserving schema and scalar values.
 
         Read-only sources are supported. Commit or roll back a writable source
         first; SQLite backup cannot progress inside its own write transaction.
         """
-        destination = Path(destination).resolve()
-        if destination == self.path or (destination.exists() and destination.samefile(self.path)):
-            raise ValueError("backup destination must differ from source")
-        if self.connection.in_transaction:
-            raise ValueError("commit or roll back the source transaction before backup")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(destination)) as connection:
-            self.connection.backup(connection)
+        return backup_database(self.connection, self.path, destination, readonly=self.readonly, **options)
+
+    def seal(self):
+        """Explicitly checkpoint committed data while preserving journal mode."""
+        if self.readonly:
+            raise RuntimeError("row tables are read-only")
+        return seal_connection(self.connection)
 
     def count(self, name: str) -> int:
         return int(self.connection.execute(f"SELECT COUNT(*) FROM {_identifier(name)}").fetchone()[0])

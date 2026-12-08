@@ -9,15 +9,16 @@ import math
 import sqlite3
 import time
 import zlib
-from dataclasses import dataclass, fields, is_dataclass
-from typing import Generic, TypeVar
 from concurrent.futures import Future
-from contextlib import closing
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from queue import Queue
-from threading import Thread
+from threading import Lock, Thread
+from typing import Generic, TypeVar
 
 import numpy as np
+
+from common.storage.sqlite_lifecycle import backup_database, configure_wal, seal_connection
 
 DocumentValue = TypeVar("DocumentValue")
 
@@ -34,6 +35,7 @@ class WriterRequest:
     operation: str
     arguments: tuple[object, ...]
     completion: Future
+    keywords: dict[str, object] | None = None
 
 
 def encode_document(value):
@@ -78,19 +80,29 @@ class DocumentStore:
     def __init__(self, path, *, readonly=False):
         self.path = Path(path).resolve()
         self.readonly = readonly
-        if readonly:
-            self.connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
-        else:
+        if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.connection = sqlite3.connect(self.path)
-            self.connection.execute("PRAGMA journal_mode=WAL")
-            self.connection.execute("PRAGMA synchronous=FULL")
-            with self.connection:
-                self.connection.execute(
-                    "CREATE TABLE IF NOT EXISTS documents ("
-                    "namespace TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, "
-                    "updated_ns INTEGER NOT NULL, PRIMARY KEY(namespace, key))"
-                )
+        self.connection = (sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
+                           if readonly else sqlite3.connect(self.path))
+        self._closed = False
+        self._close_error = None
+        self._initialized = False
+        try:
+            if not readonly:
+                configure_wal(self.connection)
+                with self.connection:
+                    self.connection.execute(
+                        "CREATE TABLE IF NOT EXISTS documents ("
+                        "namespace TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, "
+                        "updated_ns INTEGER NOT NULL, PRIMARY KEY(namespace, key))"
+                    )
+            self._initialized = True
+        except BaseException as error:
+            try:
+                self.close()
+            except BaseException as close_error:
+                raise BaseExceptionGroup("document initialization and close failed", [error, close_error]) from None
+            raise
 
     def get(self, namespace, key):
         row = self.connection.execute(
@@ -116,19 +128,15 @@ class DocumentStore:
                 rows,
             )
 
-    def backup(self, destination):
-        """Create a consistent portable database, including committed WAL pages."""
-        destination = Path(destination).resolve()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(destination)) as target:
-            self.connection.backup(target)
-            target.execute("PRAGMA journal_mode=DELETE")
+    def backup(self, destination, **options):
+        """Atomically publish committed data; preserve WAL unless explicitly requested otherwise."""
+        return backup_database(self.connection, self.path, destination, readonly=self.readonly, **options)
 
     def seal(self):
-        """Finish a portable snapshot without sidecar journals or live writers."""
+        """Checkpoint committed data without changing journal mode or a source transaction."""
         if self.readonly:
             raise RuntimeError("document store is read-only")
-        self.connection.execute("PRAGMA journal_mode=DELETE")
+        return seal_connection(self.connection)
 
     def values(self, namespace):
         for (body,) in self.connection.execute(
@@ -137,13 +145,35 @@ class DocumentStore:
             yield decode_document(json.loads(body))
 
     def close(self):
-        self.connection.close()
+        """Close once; a successful writer close guarantees committed data in main."""
+        if not self._closed:
+            errors = []
+            if not self.readonly and self._initialized:
+                try:
+                    self.seal()
+                except BaseException as error:
+                    errors.append(error)
+            try:
+                self.connection.close()
+            except BaseException as error:
+                errors.append(error)
+            self._closed = True
+            if errors:
+                self._close_error = (errors[0] if len(errors) == 1 else
+                                     BaseExceptionGroup("document seal and close failed", errors))
+        if self._close_error is not None:
+            raise self._close_error
 
     def __enter__(self):
         return self
 
-    def __exit__(self, *args):
-        self.close()
+    def __exit__(self, kind, value, traceback):
+        try:
+            self.close()
+        except BaseException as error:
+            if value is not None:
+                raise BaseExceptionGroup("document body and close failed", [value, error]) from None
+            raise
 
 
 class DocumentWriter:
@@ -153,16 +183,23 @@ class DocumentWriter:
         self.path = Path(path).resolve()
         self._queue = Queue(maxsize=32)
         self._ready = Future()
+        self._stopped = Future()
+        self._state_lock = Lock()
         self._closed = False
         self._thread = Thread(target=self._serve, name="sqlite-document-writer", daemon=True)
         self._thread.start()
-        self._ready.result()
+        try:
+            self._ready.result()
+        except BaseException:
+            self._thread.join()
+            raise
 
     def _serve(self):
         try:
             store = DocumentStore(self.path)
         except BaseException as error:
             self._ready.set_exception(error)
+            self._stopped.set_exception(error)
             return
         self._ready.set_result(None)
         try:
@@ -172,18 +209,24 @@ class DocumentWriter:
                     break
                 operation, args, future = entry.operation, entry.arguments, entry.completion
                 try:
-                    value = getattr(store, operation)(*args)
+                    value = getattr(store, operation)(*args, **(entry.keywords or {}))
                     future.set_result(list(value) if operation == "values" else value)
                 except BaseException as error:
                     future.set_exception(error)
         finally:
-            store.close()
+            try:
+                store.close()
+            except BaseException as error:
+                self._stopped.set_exception(error)
+            else:
+                self._stopped.set_result(None)
 
-    def _call(self, operation, *args):
-        if self._closed:
-            raise RuntimeError("document writer is closed")
+    def _call(self, operation, *args, **keywords):
         future = Future()
-        self._queue.put(WriterRequest(operation, args, future))
+        with self._state_lock:
+            if self._closed:
+                raise RuntimeError("document writer is closed")
+            self._queue.put(WriterRequest(operation, args, future, keywords))
         return future.result()
 
     def get(self, namespace, key):
@@ -198,20 +241,27 @@ class DocumentWriter:
     def put_many(self, documents):
         return self._call("put_many", list(documents))
 
-    def backup(self, destination):
-        return self._call("backup", destination)
+    def backup(self, destination, **options):
+        return self._call("backup", destination, **options)
 
     def seal(self):
         return self._call("seal")
 
     def close(self):
-        if not self._closed:
-            self._closed = True
-            self._queue.put(None)
-            self._thread.join()
+        with self._state_lock:
+            if not self._closed:
+                self._closed = True
+                self._queue.put(None)
+        self._thread.join()
+        self._stopped.result()
 
     def __enter__(self):
         return self
 
-    def __exit__(self, *args):
-        self.close()
+    def __exit__(self, kind, value, traceback):
+        try:
+            self.close()
+        except BaseException as error:
+            if value is not None:
+                raise BaseExceptionGroup("document body and close failed", [value, error]) from None
+            raise

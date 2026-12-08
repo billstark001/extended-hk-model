@@ -1,10 +1,10 @@
 """Streaming row storage, scalar preservation and SQL-filtered reads."""
-from pathlib import Path
-from contextlib import closing
 import hashlib
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 from common.storage.tables import RowTables
@@ -105,20 +105,39 @@ class RowTableTests(unittest.TestCase):
     def test_backup_always_closes_destination_and_propagates_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             with RowTables(Path(temporary) / "source.sqlite") as tables:
+                tables.append("data", [dict(value=1)])
+                tables.commit()
+                original_connect = sqlite3.connect
                 for error in (None, sqlite3.OperationalError("backup failed")):
                     with self.subTest(error=error):
-                        destination_connection = Mock()
-                        with patch.object(tables, "connection") as source_connection:
-                            source_connection.in_transaction = False
-                            source_connection.backup.side_effect = error
-                            with patch("common.storage.tables.sqlite3.connect", return_value=destination_connection):
+                        closed = []
+
+                        class Target(sqlite3.Connection):
+                            def close(self):
+                                super().close()
+                                closed.append(True)
+
+                        class Source:
+                            def __getattr__(self, name):
+                                return getattr(connection, name)
+
+                            def backup(self, target, **options):
+                                if error is not None:
+                                    raise error
+                                return connection.backup(target, **options)
+
+                        connection = tables.connection
+                        with patch.object(tables, "connection", Source()):
+                            with patch("common.storage.sqlite_lifecycle.sqlite3.connect",
+                                       side_effect=lambda *args, **kwargs: original_connect(*args, **kwargs, factory=Target)):
+                                destination = Path(temporary) / ("success.sqlite" if error is None else "failure.sqlite")
                                 if error is None:
-                                    tables.backup(Path(temporary) / "copy.sqlite")
+                                    tables.backup(destination)
                                 else:
                                     with self.assertRaisesRegex(sqlite3.OperationalError, "backup failed"):
-                                        tables.backup(Path(temporary) / "copy.sqlite")
-                            source_connection.backup.assert_called_once_with(destination_connection)
-                        destination_connection.close.assert_called_once_with()
+                                        tables.backup(destination)
+                                    self.assertFalse(destination.exists())
+                        self.assertEqual(closed, [True])
 
     def test_many_records_are_rows_and_optional_fields_are_not_dropped(self):
         with tempfile.TemporaryDirectory() as temporary:
