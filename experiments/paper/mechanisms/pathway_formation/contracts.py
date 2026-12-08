@@ -1,6 +1,7 @@
 """Typed snapshots, measurements and receipts for process controls."""
 from __future__ import annotations
 from dataclasses import dataclass
+from common.io.json import fingerprint
 from smp_bindings.domain import SavedPost
 from ehk.domain import InputIdentity, ScenarioMetadata
 from ehk.metrics.protocol import MetricProtocol
@@ -68,6 +69,14 @@ class ArmIdentity:
     arm: str
     source: InputIdentity
     analysis: AnalysisProtocol
+
+
+def arm_identity_key(identity: ArmIdentity) -> str:
+    """Bind the scientific analysis and raw bytes independently of their location."""
+    return fingerprint(dict(plan_fingerprint=identity.plan_fingerprint,
+                            pair_id=identity.pair_id, arm=identity.arm,
+                            source_fingerprint=identity.source.fingerprint,
+                            analysis=identity.analysis))
 
 @dataclass(frozen=True, slots=True)
 class ArmJob:

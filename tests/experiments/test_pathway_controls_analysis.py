@@ -2,12 +2,17 @@
 import numpy as np
 import pandas as pd
 import pytest
+import os
+import shutil
 from dataclasses import replace
-from common.io.json import atomic_json
+from common.io.json import atomic_json, fingerprint
 from common.storage.documents import DocumentStore
 from experiments.paper.mechanisms.pathway_formation import __main__ as cli, study
 from experiments.paper.mechanisms.pathway_formation.design import make_plan, arm_metadata
-from experiments.paper.mechanisms.pathway_formation.contracts import SnapshotIndex, SnapshotEntry, SnapshotInput
+from experiments.paper.mechanisms.pathway_formation.contracts import (ArmIdentity, ArmMeasurement, IntegralRow,
+    SnapshotIndex, SnapshotEntry, SnapshotInput, arm_identity_key)
+from ehk.analysis.models import AnalysisProtocol
+from ehk.analysis.statistics import source_identity
 
 
 @pytest.mark.parametrize("endpoint_complement,expected", [(True,.325),(False,.075)])
@@ -40,6 +45,10 @@ def test_control_analysis_records_the_selected_endpoint_policy_and_resumes(tmp_p
     assert first.arms == 1
     study.analyze(tmp_path, endpoint_complement=endpoint_complement)
     assert calls == ["compute"]
+    moved = tmp_path.with_name(tmp_path.name + "-moved")
+    shutil.copytree(tmp_path, moved, copy_function=shutil.copy)
+    study.analyze(moved, endpoint_complement=endpoint_complement)
+    assert calls == ["compute"]
     (raw / "additional-channel.dat").write_bytes(b"source changed")
     study.analyze(tmp_path, endpoint_complement=endpoint_complement)
     assert calls == ["compute","compute"]
@@ -50,6 +59,43 @@ def test_control_analysis_records_the_selected_endpoint_policy_and_resumes(tmp_p
         receipt = next(store.values("controls.receipts"))
     assert receipt["endpoint_complement"] == endpoint_complement
     assert receipt["metric_protocol"]["endpoint_complement"] == endpoint_complement
+
+
+def test_arm_measurement_storage_authenticates_portable_content_and_preserves_protocol(tmp_path):
+    dataset = tmp_path / "first"
+    raw = dataset / "raw/one"
+    raw.mkdir(parents=True)
+    payload = raw / "events.bin"
+    payload.write_bytes(b"observed")
+    protocol = AnalysisProtocol(common_statistics=("saved historical metric",), versions={"producer": "original"})
+    identity = ArmIdentity("frozen-plan", "pair", "full", source_identity(raw), protocol)
+    measurement = ArmMeasurement(identity, (), IntegralRow("pair", "baseline", 0, "full", 8, .25, True))
+    key = arm_identity_key(identity)
+    with DocumentStore(dataset / "analysis/analysis.sqlite") as store:
+        assert study.put_arm_measurement(store, measurement) == key
+        saved = store.get("controls.arm_metrics", key)
+        assert saved["identity"]["source"]["directory"] == "../raw/one"
+        assert fingerprint(saved["identity"]["analysis"]) == fingerprint(protocol)
+
+    moved = tmp_path / "different location"
+    shutil.copytree(dataset, moved, copy_function=shutil.copy)
+    target = moved / "raw/one/events.bin"
+    timestamp = target.stat()
+    os.utime(target, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns + 5_000_000_000))
+    current = replace(identity, source=source_identity(target.parent))
+    assert arm_identity_key(current) == key
+    assert arm_identity_key(replace(current, analysis=replace(protocol, endpoint_complement=False))) != key
+    with DocumentStore(moved / "analysis/analysis.sqlite", readonly=True) as store:
+        restored = study.get_arm_measurement(store, key)
+        assert restored.identity.source.directory == str(target.parent.resolve())
+        assert arm_identity_key(restored.identity) == key
+        assert restored.integral == measurement.integral
+        assert fingerprint(restored.identity.analysis) == fingerprint(protocol)
+        timestamp = target.stat()
+        target.write_bytes(b"tampered")
+        os.utime(target, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns))
+        with pytest.raises(ValueError, match="SHA256"):
+            study.get_arm_measurement(store, key)
 
 
 @pytest.mark.parametrize("flag,expected", [([],True),(["--no-endpoint-complement"],False)])

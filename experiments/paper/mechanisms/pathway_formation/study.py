@@ -12,16 +12,17 @@ from common.experiments.lifecycle import interruptible, session_lock
 from common.experiments.plans import freeze_manifest
 from common.experiments.progress import Progress
 from common.io.json import fingerprint, sha
+from common.io.references import portable_path, resolve_path
 from common.storage.documents import DocumentStore, DocumentWriter
 from ehk.domain import FullResult, freeze_plan, parse_dataclass, parse_metadata, read_plan, rows_frame
 from ehk.micro.persistent import observe_persistent
 from ehk.analysis.models import AnalysisOptions
-from ehk.analysis.statistics import analysis_protocol, source_identity
+from ehk.analysis.statistics import analysis_protocol, authenticate_source_identity, source_identity
 from ehk.analysis.storage import write_table
 from ehk.micro import paired as runtime
 from ehk.micro.original import execution_provenance
 from experiments.paper.mechanisms.pathway_formation.contracts import (AnalysisSummary, ArmIdentity, ArmJob, ArmMeasurement, IndexRow, IntegralRow,
-                        MetricReceipt, SnapshotEntry, SnapshotIndex, SnapshotInput, SnapshotPosts)
+                        MetricReceipt, SnapshotEntry, SnapshotIndex, SnapshotInput, SnapshotPosts, arm_identity_key)
 from experiments.paper.mechanisms.pathway_formation.design import ARMS, ControlDesign, arm_metadata
 
 
@@ -30,6 +31,31 @@ def freeze(directory, binary, design: ControlDesign | None = None):
     plan = freeze_plan(directory / "plan.json", (design or ControlDesign()).plan())
     freeze_manifest(directory / "runtime" / "binding.json", execution_provenance(binary))
     return plan
+
+
+def put_arm_measurement(store, record: ArmMeasurement) -> str:
+    """Persist a measurement with source locations relative to its database owner."""
+    source = record.identity.source
+    directory = resolve_path(source.directory, base=store.path.parent)
+    source = replace(source, directory=portable_path(directory, base=store.path.parent))
+    stored = replace(record, identity=replace(record.identity, source=source))
+    key = arm_identity_key(stored.identity)
+    store.put("controls.arm_metrics", key, stored)
+    return key
+
+
+def get_arm_measurement(store, key: str) -> ArmMeasurement | None:
+    """Resolve and authenticate stored content before returning a runtime identity."""
+    saved = store.get("controls.arm_metrics", key)
+    if saved is None:
+        return None
+    record = parse_dataclass(ArmMeasurement, saved)
+    if arm_identity_key(record.identity) != key:
+        raise ValueError("control cached identity differs from its content key")
+    source = record.identity.source
+    directory = resolve_path(source.directory, base=store.path.parent)
+    current = authenticate_source_identity(source, directory)
+    return replace(record, identity=replace(record.identity, source=current))
 
 
 def _checkpoint(directory, task, arm, step):
@@ -151,8 +177,7 @@ def _compute_arm(job: ArmJob) -> ArmMeasurement:
                      for step, ih, ip, is_ in zip(steps, h, p, s, strict=True))
         integral = IntegralRow(job.identity.pair_id, job.case, job.replicate, job.identity.arm,
             record.max_step, float(pathway_index(p, h, endpoint_complement=job.endpoint_complement)), job.endpoint_complement)
-    if source_identity(job.identity.source.directory) != job.identity.source:
-        raise RuntimeError(f"control raw inputs changed during analysis: {job.id}")
+    authenticate_source_identity(job.identity.source, job.identity.source.directory)
     return ArmMeasurement(job.identity, rows, integral)
 
 
@@ -180,20 +205,21 @@ def analyze(directory, *, endpoint_complement=True, concurrency=1, force=False):
                 identity = ArmIdentity(plan.plan_fingerprint, task.id, arm,
                                        source_identity(directory / "raw" / metadata.UniqueName), protocol)
                 jobs.append(ArmJob(str(directory), metadata, task.coordinates.case, task.coordinates.replicate,
-                                   plan.protocol.horizon, endpoint_complement, identity, fingerprint(identity)))
+                                   plan.protocol.horizon, endpoint_complement, identity, arm_identity_key(identity)))
         completed: dict[str, ArmMeasurement] = {}
         with DocumentWriter(output / "analysis.sqlite") as store:
             def cached(job):
-                saved = store.get("controls.arm_metrics", job.key)
-                if saved is None:
+                record = get_arm_measurement(store, job.key)
+                if record is None:
                     return False
-                record = parse_dataclass(ArmMeasurement, saved)
-                if record.identity != job.identity:
+                if arm_identity_key(record.identity) != arm_identity_key(job.identity):
                     raise ValueError(f"control cached identity differs: {job.id}")
                 completed[job.id] = record
                 return True
             def save(job, record):
-                store.put("controls.arm_metrics", job.key, record)
+                if arm_identity_key(record.identity) != job.key:
+                    raise ValueError(f"control computed identity differs: {job.id}")
+                put_arm_measurement(store, record)
                 completed[job.id] = record
             execute_tasks(jobs, TaskAdapter(lambda job: job.id, cached, _compute_arm, save),
                           concurrency=concurrency, executor="process" if concurrency > 1 else "thread", force=force)
