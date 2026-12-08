@@ -3,12 +3,15 @@
 import json
 import os
 import shutil
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from common.io.json import fingerprint
+from common.storage.sqlite_lifecycle import seal_connection
 from ehk.analysis.records import StatisticsStore
 from ehk.analysis.statistics import analyze_statistics, authenticate_source_identity, source_identity
 from ehk.micro.scenarios import create_scenario_metadata
@@ -46,6 +49,58 @@ def test_bulk_bytes_are_authenticated_even_if_size_and_mtime_are_unchanged(tmp_p
     os.utime(path, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns))
     current = source_identity(tmp_path)
     assert current.fingerprint != previous.fingerprint
+
+
+def test_sealed_sqlite_source_authenticates_after_copy(tmp_path):
+    raw = tmp_path / "first/raw"
+    raw.mkdir(parents=True)
+    database = raw / "events.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE events(value TEXT)")
+        connection.executemany("INSERT INTO events VALUES (?)", [("first",), ("second",)])
+        connection.commit()
+        seal_connection(connection)
+    original = source_identity(raw)
+    assert {item.path for item in original.files} == {"events.db"}
+
+    moved = tmp_path / "another location/raw"
+    shutil.copytree(raw, moved, copy_function=shutil.copy)
+    with closing(sqlite3.connect((moved / "events.db").as_uri() + "?immutable=1", uri=True)) as check:
+        assert check.execute("SELECT value FROM events ORDER BY rowid").fetchall() == [("first",), ("second",)]
+    assert authenticate_source_identity(original, moved).fingerprint == original.fingerprint
+
+
+def test_checkpointed_sqlite_requires_current_content_descriptors(tmp_path):
+    database = tmp_path / "events.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA wal_autocheckpoint=0")
+        connection.execute("CREATE TABLE events(value TEXT)")
+        connection.execute("INSERT INTO events VALUES ('committed')")
+        connection.commit()
+        original = source_identity(tmp_path)
+        assert {item.path for item in original.files} == {"events.db", "events.db-wal"}
+
+        seal_connection(connection)
+
+        with pytest.raises(ValueError, match="size|SHA256"):
+            authenticate_source_identity(original, tmp_path)
+        current = source_identity(tmp_path)
+        assert {item.path for item in current.files} == {"events.db", "events.db-wal"}
+        assert current.fingerprint != original.fingerprint
+        assert authenticate_source_identity(current, tmp_path).fingerprint == current.fingerprint
+
+
+def test_appledouble_tree_is_excluded_from_source_identity(tmp_path):
+    (tmp_path / "payload").write_bytes(b"observations")
+    original = source_identity(tmp_path)
+    (tmp_path / "__MACOSX/nested").mkdir(parents=True)
+    (tmp_path / "__MACOSX/nested/unprefixed").write_bytes(b"metadata")
+    (tmp_path / "._directory").mkdir()
+    (tmp_path / "._directory/payload").write_bytes(b"metadata")
+    (tmp_path / "._payload").write_bytes(b"metadata")
+    assert source_identity(tmp_path).fingerprint == original.fingerprint
 
 
 def test_legacy_timestamp_change_needs_an_authenticated_content_crosswalk(tmp_path, monkeypatch):

@@ -80,7 +80,7 @@ def test_comparison_graph_authenticates_added_sqlite_lifecycle_dependencies(tmp_
     binary = tmp_path / 'probe'
     binary.write_bytes(b'probe identity; no process is executed')
     current = make_protocol(binary, base=tmp_path).source_sha256
-    helpers = {'model/src/common/storage/sqlite_lifecycle.py', 'model/src/ehk/analysis/sqlite_repairs.py'}
+    helpers = {'model/src/common/storage/sqlite_lifecycle.py'}
     assert helpers <= current.keys()
     old = {key: value for key, value in current.items() if key not in helpers}
     path = tmp_path / 'review.json'

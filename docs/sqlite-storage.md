@@ -1,4 +1,4 @@
-# SQLite completion and repair receipts
+# SQLite completion and snapshots
 
 WAL is committed database state during a run. Keep the main database and its
 WAL together until the owner has successfully sealed the database. A successful
@@ -59,36 +59,18 @@ environment. Validation of the model helpers used Python 3.12.3 with SQLite
 The checked busy-reader tests cover that lifecycle. Python environment
 upgrades and use with concurrent checkpointers require their own validation.
 
-## Historical repairs
+## Source authentication
 
-A checkpoint changes the physical main-file hash even when the rows are
-unchanged. Keep original main/WAL bytes and frozen source descriptors. Never
-rewrite an old scientific manifest to claim that the new bytes are original.
+Source descriptors authenticate the actual member set and bytes, including any
+nonempty WAL. AppleDouble metadata and transient SHM files are excluded. A
+checkpoint changes the physical main-file hash even when its rows are unchanged;
+the resulting data requires descriptors of its current content. Original frozen
+manifests and producer identities remain provenance of the original data.
 
-An operator may explicitly select a reviewed container repair catalog with
-`EHK_SQLITE_REPAIR_RECEIPTS=../data/repairs/catalog.json`. Catalogs use
-`ehk-sqlite-repair-catalog/v1`; `root` is relative to the catalog's parent and
-each `database` is a canonical POSIX path relative to that root. There are no
-required drive letters. A repair records:
-
-- Original main/WAL sizes, timestamps and SHA256 values, plus archive locations.
-- Repaired main and retained WAL sizes and SHA256 values.
-- Checked checkpoint status and tool/SQLite identity.
-- Integrity and foreign-key checks, and a complete serialized SQLite snapshot digest proving
-  both the main file alone and the main with its retained WAL match the original
-  logical database.
-
-The reader rehashes the current main and any nonempty WAL. Only matching,
-explicitly trusted repairs permit the old container descriptors to authenticate
-the repaired files. All other members retain their usual content or legacy
-size/timestamp checks. The proven redundant WAL is omitted from new input
-identities, making those identities stable if that WAL is later absent. Changed
-main bytes or a changed nonempty WAL fail authentication. AppleDouble metadata
-is excluded from raw input identities.
-
-Receipts describe a storage transformation, not a new scientific calculation or
-the identity of the original simulation producer. Source-code compatibility
-receipts remain separate and require their own exact reviewed source maps.
+Publish a transformed dataset through its ordinary manifests and content
+fingerprints. Keep original files and transformation audit records outside the
+active dataset. Source-code compatibility is separate and requires exact reviewed
+source maps.
 
 After successful sealing, a disconnected copy of the main file can be read
 without the WAL. Never remove a WAL from an active writer, including a process
