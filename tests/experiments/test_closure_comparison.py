@@ -4,11 +4,23 @@ from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 
-from ehk.analysis.records import ScenarioStatistics
 from common.io.latex import write_tabular
+from ehk.analysis.records import ScenarioStatistics
 from experiments.paper.mechanisms.network_structure import closure_comparison as closure
+
+
+@pytest.mark.parametrize("x,y,a,b,expected", [
+    ([0, 1, 3], [0, 2, -2], .5, 2, 1.75),
+    ([0, 1, 3], [0, 2, -2], 2, .5, 1.75),
+    ([0, 1, 3], [0, 2, -2], -1, 4, .5),
+    ([-1, 0, 2], [-2, 0, 2], -.5, 1, .25),
+    ([0, 1, 3], [0, 2, -2], 2, 2, 0),
+])
+def test_clipped_piecewise_integral_preserves_nonuniform_and_signed_segments(x, y, a, b, expected):
+    assert closure.piecewise_linear_integral_trapz(np.array(x), np.array(y), a, b) == pytest.approx(expected)
 
 
 def _row(history, algorithm="Random", value=1.0, step=100):

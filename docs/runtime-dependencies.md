@@ -10,15 +10,18 @@ The three repositories have separate responsibilities. Keep them as separate che
 
 ## Install
 
-Use Python >=3.11 and a Go version satisfying both runtimes' `go.mod` and the experiment engine (currently Go >=1.26.7). The micro command uses CGO/SQLite; install a C compiler for those CLI builds. The default mesoscopic backend is pure Go; Accelerate/OpenBLAS are optional and are not required here.
+Use Python >=3.11, NumPy >=2.0 and a Go version satisfying both runtimes' `go.mod` and the experiment engine (currently Go >=1.26.7). The micro command uses CGO/SQLite; install a C compiler for those CLI builds. The default mesoscopic backend is pure Go; Accelerate/OpenBLAS are optional and are not required here.
+
+Create the project virtual environment without `--system-site-packages`, so an older Anaconda or user-site scientific stack cannot silently supply its dependencies. NumPy 2 is required by the analysis APIs, including `numpy.trapezoid`; upgrade the installed environment when updating the declared dependencies. Scientific protocols record the actual package versions: an environment upgrade creates a new analysis identity and does not rewrite or exempt frozen historical protocols.
+
+Go 1.27 is the validated build series. Its `encoding/json` uses the new backend by default while retaining the existing v1 API and semantics; the [Go 1.27 release notes](https://go.dev/doc/go1.27#encodingjson) describe this change. The `go` versions in individual modules are compatibility minima, not a request to downgrade an installed compiler. Keep the recorded producer binary when resuming frozen runs; rebuild with the current toolchain for new runs.
 
 For sibling checkouts, run these commands from the model repository root:
 
 ```sh
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e . -e ../social-media-models -e ../social-media-mesoscopic-models
-python -m pip install pytest
+python -m pip install -e '.[test,typecheck]' -e ../social-media-models -e ../social-media-mesoscopic-models
 cp .env.example .env
 
 go -C ../social-media-models build -o smp ./cmd/smp

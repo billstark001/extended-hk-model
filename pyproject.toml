@@ -11,14 +11,15 @@ dependencies = [
   "igraph",
   "leidenalg",
   "lz4",
-  "matplotlib",
+  "matplotlib>=3.8.4",
   "msgpack",
   "zstandard",
   "networkx>=3.5",
-  "numpy",
-  "pandas",
+  "numpy>=2.0",
+  "pandas>=2.2.2",
   "python-dotenv",
-  "scipy",
+  "scipy>=1.13",
+  "scikit-learn>=1.4.2",
   "seaborn",
   "sqlalchemy",
   "tqdm",
@@ -26,6 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+test = ["pytest>=7", "psutil"]
 typecheck = ["mypy>=1.11"]
 
 [project.scripts]

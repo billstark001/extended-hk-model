@@ -61,7 +61,7 @@ def piecewise_linear_integral_trapz(x: np.ndarray, y: np.ndarray, a: float, b: f
     y_new = y_new[mask]
 
     # Integrate the clipped curve.
-    return np.trapz(y_new, x_new)
+    return np.trapezoid(y_new, x_new)
 
 
 METRICS = ("pathway_integral", "last_community_count", "last_opinion_peak_count", "triads")

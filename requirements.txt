@@ -1,14 +1,18 @@
-numpy
-networkx
-matplotlib
+numpy>=2.0
+networkx>=3.5
+matplotlib>=3.8.4
+pandas>=2.2.2
 seaborn
 tqdm
-scipy
+scipy>=1.13
+scikit-learn>=1.4.2
 msgpack
 lz4
+zstandard
 igraph
 leidenalg
 sqlalchemy
 python-dotenv
+typing_extensions>=4.12
 # smp_bindings is from social-media-models; see docs/runtime-dependencies.md
 # Install via: pip install git+https://github.com/billstark001/social-media-models
