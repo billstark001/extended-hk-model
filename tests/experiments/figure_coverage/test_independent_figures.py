@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from common.io.references import resolve_path
 from ehk.analysis.models import AnalysisProtocol
 from ehk.analysis.records import StatisticsStore
 from ehk.domain import to_wire
@@ -98,9 +99,11 @@ def test_compressed_inputs_and_separate_output_without_manuscript(tmp_path):
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    manifest = json.loads((output / "figure_manifest.json").read_text())
-    assert Path(manifest["plot_data"]).samefile(inputs / "plot_data.json.gz")
-    assert Path(manifest["layout"]).samefile(inputs / "layout.json")
+    manifest_path = output / "figure_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for key, expected in (("plot_data", inputs / "plot_data.json.gz"), ("layout", inputs / "layout.json")):
+        assert not Path(manifest[key]).is_absolute() and "\\" not in manifest[key]
+        assert resolve_path(manifest[key], base=manifest_path.parent).samefile(expected)
     for suffix in ("pdf", "svg", "png"):
         assert (output / "figures" / f"staged_policy_effects.{suffix}").stat().st_size > 1000
     _, saved = read_plot_data(inputs)

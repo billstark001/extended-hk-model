@@ -7,7 +7,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from common.io.json import atomic_json
+from common.io.json import atomic_json, sha
+from common.io.references import resolve_path
 from experiments.paper.reposting.natural_evolution.fixed_subset.plots import render_scan, scan_tables
 from tests.experiments.fixed_subset_fixtures import complete_profile, write_store_fixture
 
@@ -63,7 +64,12 @@ class SQLitePlotTests(unittest.TestCase):
         with closing(sqlite3.connect(self.out / "plot_tables.sqlite")) as connection:
             self.assertEqual(connection.execute("SELECT mean_n_agents FROM plot_runs").fetchone()[0], 0.5)
             self.assertEqual(connection.execute("SELECT count(*) FROM time_checks").fetchone()[0], 2)
-        self.assertTrue(all(Path(row["path"]).stat().st_size > 1000 for row in receipt["files"]))
+        for row in receipt["files"]:
+            self.assertFalse(Path(row["path"]).is_absolute())
+            self.assertNotIn("\\", row["path"])
+            path = resolve_path(row["path"], base=self.out)
+            self.assertGreater(path.stat().st_size, 1000)
+            self.assertEqual(sha(path), row["sha256"])
 
     def test_csv_is_explicit_export(self):
         render_scan(

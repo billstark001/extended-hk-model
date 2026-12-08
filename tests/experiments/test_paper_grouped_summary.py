@@ -1,12 +1,15 @@
 """Recompute named contrasts for explicit history scopes and denominators."""
 
-import numpy as np
-import json
 import hashlib
+import json
 from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 import pytest
 
+from common.io.references import resolve_path
 from ehk.analysis.records import ScenarioStatistics
 from experiments.paper.mechanisms.network_structure.grouped_summary import summarize
 
@@ -29,9 +32,11 @@ def test_combined_source_receipt_distinguishes_available_and_selected_counts(tmp
     result = analyze(database, tmp_path / "groups", cutoff=.6, origins=("raw-a", "raw-b"),
                      analysis_id="fixture", history_scope="zero")
     assert result["runs"] == 1
-    receipt = json.loads((tmp_path / "groups/grouped_summary_receipt.json").read_text())
+    receipt_path = tmp_path / "groups/grouped_summary_receipt.json"
+    receipt = json.loads(receipt_path.read_text())
     assert receipt["schema"] == 3
-    assert receipt["databases"] == [str(database.resolve())]
+    assert all(not Path(value).is_absolute() and "\\" not in value for value in receipt["databases"])
+    assert [resolve_path(value, base=receipt_path.parent) for value in receipt["databases"]] == [database.resolve()]
     assert receipt["analysis_ids"] == ["fixture"]
     assert receipt["origins"] == {"raw-a": 1, "raw-b": 1}
     assert receipt["selected_origins"] == {"raw-b": 1}
@@ -76,8 +81,10 @@ def test_separate_database_summary_receipt_records_all_inputs_and_origins(tmp_pa
                      origins=("original-data1", "original-data2"),
                      analysis_id=["fixture-original-data1", "fixture-original-data2"])
     assert result["runs"] == 2
-    receipt = json.loads((tmp_path / "summary/grouped_summary_receipt.json").read_text())
-    assert receipt["databases"] == [str(path.resolve()) for path in databases]
+    receipt_path = tmp_path / "summary/grouped_summary_receipt.json"
+    receipt = json.loads(receipt_path.read_text())
+    assert all(not Path(value).is_absolute() and "\\" not in value for value in receipt["databases"])
+    assert [resolve_path(value, base=receipt_path.parent) for value in receipt["databases"]] == [path.resolve() for path in databases]
     assert receipt["schema"] == 3
     assert receipt["analysis_ids"] == ["fixture-original-data1", "fixture-original-data2"]
     assert receipt["origins"] == {"original-data1": 1, "original-data2": 1}
