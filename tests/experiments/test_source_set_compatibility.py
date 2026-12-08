@@ -72,3 +72,25 @@ def test_graph_registration_does_not_hide_a_shared_source_change(receipt):
         "old_sha256": old[key], "new_sha256": updated[key], "reason": "transport-only"})
     atomic_json(path, document)
     assert compatible_source_hashes(old, updated) == sha(path)
+
+
+def test_comparison_graph_authenticates_added_sqlite_lifecycle_dependencies(tmp_path, monkeypatch):
+    from experiments.paper.validation.pathway_metrics.collection import make_protocol
+
+    binary = tmp_path / 'probe'
+    binary.write_bytes(b'probe identity; no process is executed')
+    current = make_protocol(binary, base=tmp_path).source_sha256
+    helpers = {'model/src/common/storage/sqlite_lifecycle.py', 'model/src/ehk/analysis/sqlite_repairs.py'}
+    assert helpers <= current.keys()
+    old = {key: value for key, value in current.items() if key not in helpers}
+    path = tmp_path / 'review.json'
+    atomic_json(path, dict(schema=1, sources=[], source_sets=[dict(
+        reason='transport-only', old=old, new=current,
+        old_fingerprint=fingerprint(old), new_fingerprint=fingerprint(current),
+    )]))
+    monkeypatch.setenv('EHK_SOURCE_COMPATIBILITY', str(path))
+    assert compatible_source_hashes(old, current) == sha(path)
+    for key in helpers:
+        edited = {**current, key: '0' * 64}
+        with pytest.raises(ValueError, match='unreviewed'):
+            compatible_source_hashes(old, edited)

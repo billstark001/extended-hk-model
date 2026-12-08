@@ -460,8 +460,10 @@ def history_measurement_protocol() -> dict[str, Any]:
             versions=dict(
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, networkx=nx.__version__
             ),
-            metric_sources={path.name: sha(path) for path in sorted(metrics.glob("*.py"))},
-            numerics_sources={path.name: sha(path) for path in sorted(numerics.glob("*.py"))},
+            metric_sources={path.name: sha(path) for path in sorted(metrics.glob("*.py"))
+                            if not path.name.startswith("._")},
+            numerics_sources={path.name: sha(path) for path in sorted(numerics.glob("*.py"))
+                              if not path.name.startswith("._")},
             history_source_sha256=sha(Path(__file__)),
             observable_source_sha256=sha(Path(observable_module.__file__)),
             figure5_auc_source_sha256=sha(Path(trajectory_module.__file__)),

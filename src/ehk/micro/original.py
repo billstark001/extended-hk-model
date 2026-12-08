@@ -3,21 +3,19 @@
 Scientific task generation belongs to the caller; this adapter never imports experiments.
 """
 
-from common.runtime.concurrency import validate_concurrency
-
 import platform
 import subprocess
 from pathlib import Path
-from ehk.domain import Plan, Binding, GitProvenance, freeze_plan
 
 from common.experiments.execution import execute_tasks
 from common.experiments.lifecycle import TaskJournal, Workflow, interruptible, session_lock
 from common.experiments.plans import freeze_manifest
-from common.io.json import sha, fingerprint
+from common.io.json import fingerprint, sha
+from common.runtime.concurrency import validate_concurrency
 from common.runtime.git import git_fingerprint
-from ehk.micro.simulation import SimulationAdapter
-
 from ehk.analysis.models import AnalysisOutcome
+from ehk.domain import Binding, GitProvenance, Plan, freeze_plan
+from ehk.micro.simulation import SimulationAdapter
 
 
 def execution_provenance(binary, *, source_root=None):
@@ -25,10 +23,11 @@ def execution_provenance(binary, *, source_root=None):
     binary = Path(binary).resolve()
     root = Path(source_root).resolve() if source_root is not None else Path(__file__).resolve().parents[3]
     sources = {
-        str(path.relative_to(root)): sha(path)
+        path.relative_to(root).as_posix(): sha(path)
         for directory in (root / "src", root / "experiments")
         for path in sorted(directory.rglob("*.py"))
-        if "__pycache__" not in path.parts
+        if not any(part.startswith("._") or part in ("__pycache__", "__MACOSX", ".DS_Store")
+                   for part in path.relative_to(root).parts)
     }
     build = subprocess.run(["go", "version", "-m", str(binary)], text=True, capture_output=True, check=False)
     return Binding(binary_sha256=sha(binary), binary_build_info=build.stdout.strip(),

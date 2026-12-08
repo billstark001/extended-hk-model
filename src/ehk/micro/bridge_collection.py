@@ -25,7 +25,9 @@ def probe_inputs(micro_root: Path, *, external=False) -> dict[str, Any]:
     sources = source_manifest(micro_root)
     bindings_root = Path(smp_bindings.__file__).resolve().parent
     bindings = {p.relative_to(bindings_root).as_posix(): sha(p)
-                for p in sorted(bindings_root.rglob('*.py')) if '__pycache__' not in p.parts}
+                for p in sorted(bindings_root.rglob('*.py'))
+                if not any(part.startswith('._') or part in ('__pycache__', '__MACOSX', '.DS_Store')
+                           for part in p.relative_to(bindings_root).parts)}
     return dict(source=fingerprint(sources), sources=sources, bindings=fingerprint(bindings),
                     binding_files=bindings, go_version=subprocess.check_output(['go', 'version'], text=True).strip(),
                     build_flags=['-trimpath', '-buildvcs=false'],

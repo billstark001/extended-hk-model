@@ -223,7 +223,8 @@ def _check_binding(manifest: StudyManifest, study: Path) -> None:
     actual = {
         p.relative_to(binding_root).as_posix(): sha(p)
         for p in sorted(binding_root.rglob("*.py"))
-        if "__pycache__" not in p.parts
+        if not any(part.startswith("._") or part in ("__pycache__", "__MACOSX", ".DS_Store")
+                   for part in p.relative_to(binding_root).parts)
     }
     reviewed = _transport_compatibility(manifest, actual_sources, fingerprint(actual))
     if reviewed is not None:

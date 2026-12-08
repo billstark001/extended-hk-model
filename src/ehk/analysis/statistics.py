@@ -27,6 +27,7 @@ from ehk.analysis.models import (
     ProbeIdentity,
 )
 from ehk.analysis.records import ScenarioStatistics, StatisticsStore
+from ehk.analysis.sqlite_repairs import authenticated_replacements, normalize_repaired_files
 from ehk.domain import FileIdentity, InputIdentity
 from ehk.metrics.protocol import METRIC_REVISION, metric_protocol
 
@@ -39,6 +40,9 @@ def source_identity(directory) -> InputIdentity:
         for path in sorted(directory.rglob("*")):
             if not path.is_file() or path.name.endswith((".log", "-shm")) or path.name.startswith("."):
                 continue
+            if any(part.startswith("._") or part in ("__MACOSX", ".DS_Store")
+                   for part in path.relative_to(directory).parts):
+                continue
             if path.name in ("session.lock", "active.lock", "job.lock", "logfile.log"):
                 continue
             info = path.stat()
@@ -46,6 +50,7 @@ def source_identity(directory) -> InputIdentity:
                 continue
             content_hash = sha(path)
             files.append(FileIdentity(path=path.relative_to(directory).as_posix(), size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=content_hash))
+    files = normalize_repaired_files(directory, files)
     identity = [(item.path, item.size, item.sha256) for item in files]
     return InputIdentity(directory=str(directory.resolve()), files=tuple(files), fingerprint=fingerprint(identity),
                           identity_method="sha256-content-v2; directory and mtime_ns are provenance only")
@@ -61,7 +66,14 @@ def authenticate_source_identity(recorded: InputIdentity, directory) -> InputIde
     current = source_identity(directory)
     before = {item.path: item for item in recorded.files}
     after = {item.path: item for item in current.files}
-    if before.keys() != after.keys():
+    if len(before) != len(recorded.files):
+        raise ValueError("duplicate raw source member")
+    if recorded.identity_method.startswith("sha256-content-v2") and recorded.fingerprint != fingerprint(
+            [(item.path, item.size, item.sha256) for item in recorded.files]):
+        raise ValueError("recorded raw source content identity is inconsistent")
+    replacements = authenticated_replacements(directory, before)
+    redundant_wals = {name + "-wal" for name in replacements}
+    if before.keys() - redundant_wals != after.keys():
         raise ValueError("raw source file set changed")
     receipt_path = os.environ.get("EHK_CONTENT_RECEIPT")
     proof = None
@@ -73,6 +85,8 @@ def authenticate_source_identity(recorded: InputIdentity, directory) -> InputIde
         if proof is not None and proof.get("legacy_descriptor_sha256") != fingerprint(recorded.files):
             raise ValueError("raw-content receipt does not authenticate the recorded descriptor")
     for name, original in before.items():
+        if name in redundant_wals or name in replacements:
+            continue
         observed = after[name]
         if observed.size != original.size:
             raise ValueError(f"raw source size changed: {name}")
@@ -87,7 +101,8 @@ def authenticate_source_identity(recorded: InputIdentity, directory) -> InputIde
                 raise ValueError(f"raw source SHA256 changed: {name}")
         elif observed.mtime_ns != original.mtime_ns:
             raise ValueError(f"legacy raw source timestamp changed without a content copy receipt: {name}")
-    if recorded.identity_method.startswith("sha256-content-v2") and current.fingerprint != recorded.fingerprint:
+    if (not replacements and recorded.identity_method.startswith("sha256-content-v2")
+            and current.fingerprint != recorded.fingerprint):
         raise ValueError("raw source content identity changed")
     return current
 
@@ -105,6 +120,7 @@ def analysis_protocol(options: AnalysisOptions | None = None) -> AnalysisProtoco
         "src/common/numerics/adaptive.py", "src/common/numerics/arrays.py", "src/common/numerics/kde.py",
         "src/common/pipeline.py", "src/ehk/analysis/statistics.py", "src/ehk/analysis/records.py",
         "src/common/storage/documents.py",
+        "src/common/storage/sqlite_lifecycle.py", "src/ehk/analysis/sqlite_repairs.py",
     )]
     versions = {"python": sys.version.split()[0]}
     for package in ("numpy", "scipy", "networkx", "igraph", "leidenalg"):
@@ -129,7 +145,8 @@ def analysis_protocol(options: AnalysisOptions | None = None) -> AnalysisProtoco
         active_threshold=options.active_threshold, min_inactive_value=options.min_inactive_value,
         extra_statistics=options.extra_statistics, skip_existing=options.skip_existing,
         analysis_sources={path.relative_to(root).as_posix(): sha(path) for path in sources},
-        binding_sources={path.name: sha(path) for path in sorted(binding_root.glob("*.py"))},
+        binding_sources={path.name: sha(path) for path in sorted(binding_root.glob("*.py"))
+                         if not path.name.startswith("._")},
         versions=versions, native_probe=native_probe,
     )
 

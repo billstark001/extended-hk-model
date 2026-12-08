@@ -16,6 +16,8 @@ PRIMARY_READER_SOURCES = (
     "src/ehk/analysis/locations.py",
     "src/ehk/analysis/records.py",
     "src/common/storage/documents.py",
+    "src/common/storage/sqlite_lifecycle.py",
+    "src/ehk/analysis/sqlite_repairs.py",
 )
 
 
