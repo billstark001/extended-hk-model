@@ -51,13 +51,13 @@ the completed simulation. A malformed receipt or one belonging to another
 producer fails authentication. Historical read-only observation keeps its
 recorded producer and does not require a retrospective readiness receipt.
 
-The Go event driver is pinned to `go-sqlite3 v1.14.36`, embedding patched SQLite
-3.51.3; native readiness validation requires SQLite 3.51.3 or later. Python's
-`sqlite3` runtime is supplied separately by its Python environment. Validation
-of the model helpers used Python 3.12.3 with SQLite 3.47.0, keeping one owning
-writer and quiescent storage through seal/close. The checked busy-reader tests
-cover that lifecycle. Python environment upgrades and use with concurrent
-checkpointers require their own validation.
+The Go event driver is pinned to `go-sqlite3 v1.14.53`, embedding SQLite
+3.54.1; native readiness validation requires the WAL fixes in SQLite 3.51.3 or
+later. Python's `sqlite3` runtime is supplied separately by its Python
+environment. Validation of the model helpers used Python 3.12.3 with SQLite
+3.47.0, keeping one owning writer and quiescent storage through seal/close.
+The checked busy-reader tests cover that lifecycle. Python environment
+upgrades and use with concurrent checkpointers require their own validation.
 
 ## Historical repairs
 

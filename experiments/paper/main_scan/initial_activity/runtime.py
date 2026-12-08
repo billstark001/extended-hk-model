@@ -32,6 +32,7 @@ def build_collector(destination: Path, micro_source: Path, *, base: Path):
     module.write_text((NATIVE / "go.mod").read_text() + "\nreplace smp => " + json.dumps(str(micro_source)) + "\n")
     (destination / "go.sum").write_bytes((NATIVE / "go.sum").read_bytes())
     environment = runtime_environment()
+    subprocess.run(["go", "mod", "tidy", "-modfile", str(module)], cwd=NATIVE, env=environment, check=True)
     binary = destination / "collector"
     with build_executable(binary, environment) as (target, env):
         subprocess.run(
