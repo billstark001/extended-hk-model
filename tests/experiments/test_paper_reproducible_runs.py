@@ -2,16 +2,16 @@
 
 import json
 from dataclasses import replace
-from common.io.json import atomic_json, canonical
-from ehk.domain import Coordinates, to_wire
 
 import pytest
 
+from common.io.json import atomic_json, canonical
+from ehk.domain import Coordinates
 from ehk.micro.simulation import SimulationAdapter
 from experiments.paper.mechanisms.pathway_formation.design import ARMS, arm_metadata
 from experiments.paper.mechanisms.pathway_formation.design import make_plan as control_plan
-from experiments.paper.protocols import execution_tasks, generate_tasks
-from experiments.paper.protocols import make_plan
+from experiments.paper.protocols import execution_tasks, generate_tasks, make_plan
+from tests.storage_fixtures import write_storage_ready
 
 
 def test_seeded_execution_retains_historical_names_and_has_independent_coordinates():
@@ -58,6 +58,12 @@ def test_seeded_runner_cannot_cache_unseeded_or_differently_seeded_output(tmp_pa
     actual = json.loads(canonical(task.metadata))
     actual.pop("ViewPostsDetails")
     atomic_json(path, actual)
+    # A legacy finish mark can be reopened for seal, but cannot be cached as a
+    # storage-complete result before a verified receipt exists.
+    assert not adapter.is_cached(task)
+    binary = tmp_path / "smp"
+    binary.write_bytes(b"test producer")
+    write_storage_ready(binary, tmp_path, task.id)
     assert adapter.is_cached(task)
     actual["RNG"]["Seed1"] = "0x0000000000000000"
     atomic_json(path, actual)
@@ -75,15 +81,22 @@ def test_original_run_plan_prints_without_resolving_private_workspace(capsys):
 
 def test_primary_smp_adapter_isolates_mutable_metadata_in_parallel(tmp_path, monkeypatch):
     from copy import deepcopy
-    from common.experiments.execution import execute_tasks
+
     import smp_bindings.simulation as binding
+
+    from common.experiments.execution import execute_tasks
 
     tasks = execution_tasks("pathway_cases")[:2]
     originals = deepcopy([task.metadata for task in tasks])
     finished = set()
+    (tmp_path / "smp").write_bytes(b"test producer")
 
     def single(binary, workspace, metadata, show_progress, print_lock, **kwargs):
+        directory = tmp_path / metadata.UniqueName
+        directory.mkdir(parents=True)
+        atomic_json(directory / "metadata.json", metadata)
         metadata.RNG.Seed1 = "0xffffffffffffffff"
+        write_storage_ready(binary, workspace, metadata.UniqueName)
         finished.add(metadata.UniqueName)
         return metadata.UniqueName
 
@@ -92,3 +105,48 @@ def test_primary_smp_adapter_isolates_mutable_metadata_in_parallel(tmp_path, mon
     execute_tasks(tasks, SimulationAdapter(tmp_path / "smp", tmp_path), concurrency=2)
     assert finished == {task.id for task in tasks}
     assert [task.metadata for task in tasks] == originals
+
+
+def test_new_run_hashes_once_but_later_cache_checks_still_reauthenticate(tmp_path, monkeypatch):
+    import os
+
+    import smp_bindings.simulation as binding
+    import smp_bindings.storage as storage
+
+    task = execution_tasks("pathway_cases")[0]
+    binary = tmp_path / "smp"
+    binary.write_bytes(b"test producer")
+    digest = storage._digest
+    reads = []
+
+    def counted(path):
+        reads.append(path)
+        return digest(path)
+
+    def complete(binary, workspace, metadata, *args, **kwargs):
+        directory = tmp_path / metadata.UniqueName
+        directory.mkdir()
+        atomic_json(directory / "metadata.json", metadata)
+        (directory / "finished-fixture").touch()
+        write_storage_ready(binary, workspace, metadata.UniqueName)
+        # Preserve the public SDK contract in this process fixture.
+        storage.validate_storage_ready(binary, workspace, metadata.UniqueName)
+        return metadata.UniqueName
+
+    monkeypatch.setattr(storage, "_digest", counted)
+    monkeypatch.setattr(binding, "run_simulation", complete)
+    adapter = SimulationAdapter(binary, tmp_path)
+    result = adapter.run_one(task)
+    adapter.persisted(task, result)
+    assert [path.name for path in reads] == ["smp", "events.db"]
+    assert adapter.is_cached(task)
+    assert len(reads) == 4
+
+    database = tmp_path / task.id / "events.db"
+    before = database.stat()
+    data = bytearray(database.read_bytes())
+    data[-1] ^= 1
+    database.write_bytes(data)
+    os.utime(database, ns=(before.st_atime_ns, before.st_mtime_ns))
+    with pytest.raises(storage.StorageReadyError, match="main database"):
+        adapter.is_cached(task)

@@ -9,8 +9,9 @@ from common.experiments.plans import read_plan
 from common.io.json import atomic_json, sha
 from common.runtime.failures import ProtocolError
 from experiments.paper.mechanisms.pathway_formation import figure1_design as design
-from experiments.paper.protocols import execution_tasks
 from experiments.paper.mechanisms.pathway_formation.design import historical_tasks
+from experiments.paper.protocols import execution_tasks
+from tests.storage_fixtures import write_storage_ready
 
 
 def test_figure1_metadata_matches_verified_repost_variants_without_changing_legacy_cases():
@@ -44,6 +45,7 @@ def test_figure1_cli_runs_then_caches_and_rejects_changed_binding(tmp_path, monk
         directory.mkdir(parents=True)
         atomic_json(directory / "metadata.json", metadata)
         (directory / "finished-000001.msgpack").touch()
+        write_storage_ready(binary_path, base_path, metadata.UniqueName)
         return metadata.UniqueName
 
     monkeypatch.setattr(binding, "run_simulation", simulate)

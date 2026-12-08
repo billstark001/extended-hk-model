@@ -23,7 +23,7 @@ def fake_smp(tmp_path, monkeypatch):
     binary = tmp_path / "smp"
     binary.write_text(
         f"#!{sys.executable}\n"
-        "import gzip, json, signal, sys, time\n"
+        "import gzip, hashlib, json, signal, sqlite3, sys, time\n"
         "from pathlib import Path\n"
         "assert sys.argv[1] == '--job'\n"
         "job = json.loads(Path(sys.argv[2]).read_text())\n"
@@ -57,6 +57,13 @@ def fake_smp(tmp_path, monkeypatch):
         "    result['exposure_trace'] = {'version': 1, 'path': str(path), 'updates': (steps[-1] - steps[0]) * n, 'slots': 2 * (steps[-1] - steps[0]) * n}\n"
         "(run / 'trajectory.json').write_text('{}')\n"
         "(run / 'finished-000001.msgpack').touch()\n"
+        "database = run / 'events.db'\n"
+        "with sqlite3.connect(database) as db: db.execute('CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY)')\n"
+        "owner = run.parent / '.smp-storage' / run.name\n"
+        "owner.mkdir(parents=True, exist_ok=True)\n"
+        "digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()\n"
+        "receipt = dict(schema='smp-storage-ready-v1',path_base='receipt',run_directory='../../'+run.name,database='../../'+run.name+'/events.db',simulation_complete=True,storage_ready=True,step=steps[-1],data_version=2,stop_reason='horizon',producer_sha256=digest(Path(sys.argv[0])),main_bytes=database.stat().st_size,main_sha256=digest(database),wal_bytes=0,wal_sha256='',checkpoint=dict(mode='RESTART',busy=0,log_frames=0,checkpointed_frames=0,sqlite_version='3.51.3',event_counts=dict(events=0,rewiring_events=0,post_events=0,view_posts_events=0)))\n"
+        "if run.name != 'legacy-no-seal': (owner / 'storage-ready.json').write_text(json.dumps(receipt))\n"
         "print(json.dumps({'type': 'research_result', 'protocol': job['result_protocol'], 'result': result}))\n"
     )
     binary.chmod(0o755)
@@ -155,3 +162,11 @@ def test_persistent_adapter_requires_complete_raw_record(fake_smp, tmp_path, mon
     monkeypatch.setattr(persistent.json, "loads", invalid_summary)
     with pytest.raises(ValueError, match="incomplete persistent observation"):
         observe_persistent(fake_smp, tmp_path / "raw", replace(create_scenario_metadata("incomplete"),NodeCount=3), [0, 2])
+
+
+def test_successful_legacy_producer_cannot_claim_storage_completion(fake_smp, tmp_path):
+    from smp_bindings.storage import StorageReadyError
+
+    with pytest.raises(StorageReadyError, match="storage-ready"):
+        observe_persistent(fake_smp, tmp_path / "raw",
+                           replace(create_scenario_metadata("legacy-no-seal"), NodeCount=3), [0, 2])

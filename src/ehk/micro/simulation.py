@@ -5,11 +5,11 @@ import sys
 import threading
 from copy import deepcopy
 from dataclasses import fields
-from ehk.domain import Task, parse_metadata
 from pathlib import Path
 
 from common.experiments.execution import TaskAdapter
-from common.runtime.process import cancellation_event, run_isolated
+from common.runtime.process import cancellation_event
+from ehk.domain import parse_metadata
 
 
 class SimulationAdapter(TaskAdapter):
@@ -27,9 +27,18 @@ class SimulationAdapter(TaskAdapter):
 
     def is_cached(self, task):
         from smp_bindings.simulation import is_simulation_finished
+        from smp_bindings.storage import validate_storage_ready
 
         self.validate_existing(task)
-        return is_simulation_finished(str(self.workspace), task.metadata)
+        if not is_simulation_finished(str(self.workspace), task.metadata):
+            return False
+        receipt = self.workspace / ".smp-storage" / task.metadata.UniqueName / "storage-ready.json"
+        if not receipt.exists():
+            # A legacy finished marker describes simulation completion only.
+            # The native retry loads it without advancing and seals storage.
+            return False
+        validate_storage_ready(self.binary, self.workspace, task.metadata.UniqueName)
+        return True
 
     def validate_existing(self, task):
         """Prevent a seeded recalculation from adopting unrelated legacy output."""
@@ -71,7 +80,17 @@ class SimulationAdapter(TaskAdapter):
         )
 
     def persisted(self, task, result):
-        if result != task.id or not self.is_cached(task):
+        from smp_bindings.simulation import is_simulation_finished
+
+        # The public SDK returns only after fully validating storage-ready and
+        # all content hashes. This is the immediate save callback of that same
+        # execution, so do not read the executable and complete event DB again.
+        # Independent cache checks still perform full content authentication.
+        self.validate_existing(task)
+        directory = self.workspace / task.metadata.UniqueName
+        receipt = self.workspace / ".smp-storage" / task.metadata.UniqueName / "storage-ready.json"
+        if (result != task.id or not is_simulation_finished(str(self.workspace), task.metadata)
+                or not (directory / "events.db").is_file() or not receipt.is_file()):
             raise ValueError(f"simulation did not commit a finished record: {task.id}")
 
     def cancel_active(self):

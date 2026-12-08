@@ -161,5 +161,8 @@ def observe_persistent(
         raise ValueError("native research result has an invalid protocol")
     summary = message.result
     _validate_summary(summary, metadata, steps, directory, exposure_trace, fixed_horizon=fixed_horizon)
+    from smp_bindings.storage import validate_storage_ready
+
+    validate_storage_ready(binary, base_path, name, step=summary.stopped_at, stop_reason=summary.stop_reason)
     summary.run_directory = str(directory)
     return summary
