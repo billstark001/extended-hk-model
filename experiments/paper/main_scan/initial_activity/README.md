@@ -11,7 +11,7 @@ From the model root, with the SMP Python bindings available:
 export PYTHONPATH="src:/path/to/social-media-models"
 .venv/bin/python -B -m experiments.paper.main_scan.initial_activity.run \
   --micro-source /path/to/social-media-models --design default \
-  --repeats 256 --output /data/initial-default
+  --repeats 256 --concurrency 4 --output /data/initial-default
 .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
   --database /data/data1/stats-v3.sqlite --origin original-data1 \
   --calibration /data/initial-default/summary.csv --output /data/figure3
@@ -23,6 +23,11 @@ parameter cells): confidence radius at three exposure budgets, q/alpha at
 three geometric rate scales, and k_N/k_R at three total budgets. The fixed
 256 seed pairs start at `(20261205, 1844712)` and are reused across policies
 and cells; reducing repeats gives a bounded smoke run, not the formal study.
+
+Execution uses `--concurrency N` (default 4), following the repository's
+[concurrency policy](../../../../docs/concurrency.md). It limits simultaneous
+native collector processes; native thread settings remain separate.
+The retired `--workers` spelling is rejected.
 
 ```sh
 .venv/bin/python -B -m experiments.paper.main_scan.initial_activity.run \

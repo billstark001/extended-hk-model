@@ -25,6 +25,7 @@ from pathlib import Path
 
 from common.io.paths import reject_output_overlap
 from common.io.references import portable_path, resolve_path, source_hashes
+from common.runtime.concurrency import parse_concurrency
 from common.settings import REPOSITORY_ROOT
 from experiments.paper.main_scan.initial_activity.analytic import (
     Parameters,
@@ -215,15 +216,13 @@ def validate(all_data, cells, repeats):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=256)
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--concurrency", type=parse_concurrency, default=4)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--micro-source", type=Path, required=True, help="Explicit original SMP Go source checkout")
     parser.add_argument("--design", choices=("sweep", "default"), default="sweep")
     args = parser.parse_args()
     if args.repeats < 2:
         parser.error("at least two independent initializations are required")
-    if args.workers < 1:
-        parser.error("workers must be positive")
     args.output = args.output.expanduser().resolve()
     args.micro_source = resolve_path(args.micro_source, base=Path.cwd())
     reject_output_overlap(args.output, (REPOSITORY_ROOT / "src", REPOSITORY_ROOT / "experiments", args.micro_source))
@@ -245,7 +244,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ehk-initial-build-") as temporary:
         binary, binding = build_collector(Path(temporary), args.micro_source, base=args.output)
         all_data, records = {}, {}
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
             pending = {pool.submit(run_cell, binary, row, args.repeats, payload): k for k, row in unique.items()}
             for i, future in enumerate(as_completed(pending), 1):
                 k, data, record = future.result()
