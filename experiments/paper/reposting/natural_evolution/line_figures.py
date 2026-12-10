@@ -234,17 +234,23 @@ def draw_line_panels(
     tau=16,
     labels=("d", "e", "f"),
     show_legends=True,
+    channels=CHANNELS,
+    channel_spacing=0.,
 ) -> None:
     """Draw median/IQR curves, breaking lines at NA rather than inventing zero."""
     if len(axes) != 3 or len(labels) != 3:
         raise ValueError("three bridge axes and labels required")
-    chosen = [row for row in summaries if row["policy"] == policy]
+    if not channels or len(set(channels)) != len(channels) or any(channel not in CHANNELS for channel in channels):
+        raise ValueError("unique, nonempty bridge channels required")
+    if not math.isfinite(channel_spacing) or channel_spacing < 0:
+        raise ValueError("channel spacing must be finite and nonnegative")
+    chosen = [row for row in summaries if row["policy"] == policy and row["channel"] in channels]
     lookup = {(row["p"], row["channel"], row["metric"]): row for row in chosen}
     if not chosen or len(lookup) != len(chosen):
         raise ValueError("nonempty, unique bridge line summaries required")
     p_values = sorted({row["p"] for row in chosen})
     for panel, (ax, metrics, title, label) in enumerate(zip(axes, PANEL_METRICS, TITLES, labels)):
-        for metric, channel in product(metrics, CHANNELS):
+        for metric, channel in product(metrics, channels):
             records = [lookup.get((p, channel, metric)) for p in p_values]
             available = [
                 row is not None
@@ -258,7 +264,7 @@ def draw_line_panels(
             if np.any(low > centers) or np.any(high < centers):
                 raise ValueError("bridge quartiles do not bracket their median")
             ax.errorbar(
-                p_values,
+                np.asarray(p_values) + (channels.index(channel) - (len(channels) - 1) / 2) * channel_spacing,
                 centers,
                 yerr=np.array([centers - low, high - centers]),
                 color=CHANNEL_COLORS[channel],
@@ -287,7 +293,7 @@ def draw_line_panels(
         ax.set_axisbelow(True)
     if show_legends:
         axes[0].legend(
-            handles=[Line2D([], [], color=CHANNEL_COLORS[c], label=c) for c in CHANNELS],
+            handles=[Line2D([], [], color=CHANNEL_COLORS[c], label=c) for c in channels],
             loc="lower left",
             ncol=3,
             fontsize=8,

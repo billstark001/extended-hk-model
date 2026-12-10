@@ -120,14 +120,22 @@ async function main() {
           nonSvg: [...svg.querySelectorAll('*')].filter(el => el.namespaceURI !== 'http://www.w3.org/2000/svg').map(el => el.tagName)
         };
       }
-      result.bridgePanels = ['a2', 'a3', 'a4'].map(id => {
+      result.bridgePanels = ['a1', 'a2', 'a3', 'a4'].map(id => {
         const panel = app.figures.figure4.querySelector(`[data-panel="${id}"]`);
         if (!panel) throw new Error(`Missing bridge panel ${id}`);
         return {
           id,
           holder: Number(panel.querySelector('[data-role="bridge-holder"]').getAttribute('data-opinion')),
           post: Number(panel.querySelector('[data-role="bridge-post"]').getAttribute('data-opinion')),
+          opinionQualified: panel.getAttribute('data-opinion-qualified') === 'true',
+          postQualified: panel.getAttribute('data-post-qualified') === 'true',
           possibleUnfollow: panel.querySelectorAll('[data-role="possible-unfollow"]').length,
+          possibleFollow: panel.querySelectorAll('g[data-role="possible-follow"]').length,
+          currentFollow: panel.querySelectorAll('g[data-role="bridge-follow"]').length,
+          possibleFollowCompatible: [...panel.querySelectorAll('[data-role="group-agent"]')]
+            .filter((_, index) => index === 1 || index === 3)
+            .every(node => Math.abs(Number(node.getAttribute('data-opinion')) - Number(panel.querySelector('[data-role="bridge-post"]').getAttribute('data-opinion'))) <= .45),
+          classification: panel.querySelector('[data-role="holder-classification"]').textContent,
           agents: panel.querySelectorAll('[data-role="group-agent"]').length
         };
       });
@@ -140,10 +148,17 @@ async function main() {
     }
     for (const p of structure.bridgePanels) {
       assert.equal(p.agents, 8, `${p.id}: expected four agents in each camp`);
-      assert.equal(p.holder, 0, `${p.id}: bridge holder must remain neutral`);
-      assert.equal(p.holder === p.post, p.id !== 'a4', `${p.id}: post must be distinguished from holder opinion`);
+      assert.equal(p.holder, p.id === 'a4' ? .55 : 0, `${p.id}: holder opinion must match the example`);
+      assert.equal(p.holder === p.post, ['a1', 'a2'].includes(p.id), `${p.id}: post must be distinguished from holder opinion`);
+      assert.ok(Math.abs(p.holder - p.post) <= .45, `${p.id}: repost must be within the holder's confidence radius`);
+      assert.equal(p.opinionQualified, p.id !== 'a4', `${p.id}: opinion qualification must match the example`);
+      assert.equal(p.postQualified, p.id !== 'a3', `${p.id}: post qualification must match the example`);
+      assert.equal(p.classification, p.id === 'a3' ? 'O only' : p.id === 'a4' ? 'P only' : 'O/P', `${p.id}: classification must match current qualification`);
+      assert.equal(p.possibleFollow, p.id === 'a4' ? 2 : 0, `${p.id}: only a4 has potential follow ties`);
     }
-    assert.ok(structure.bridgePanels[2].possibleUnfollow >= 1, 'a4 must mark potentially removed follow ties');
+    assert.ok(structure.bridgePanels[2].possibleUnfollow >= 1, 'a3 must mark potentially removed follow ties');
+    assert.equal(structure.bridgePanels[3].currentFollow, 2, 'a4 potential follow ties must not count as current followers');
+    assert.ok(structure.bridgePanels[3].possibleFollowCompatible, 'a4 potential followers must find the repost compatible');
 
     // Generate actual PDFs through svg2pdf/jsPDF drawing commands.
     for (const key of ['figure2', 'figure4', 'networks', 'pathway']) {

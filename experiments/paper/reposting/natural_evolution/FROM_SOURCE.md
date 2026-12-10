@@ -1,6 +1,6 @@
 # Generate the complete Figure 4 without archived data
 
-This recipe starts with the model and SMP source checkouts and empty data directories. It generates an original-design main scan, computes its primary statistics, measures the fixed six-point bridge sample, and renders all six panels of `cluster_and_retweet_revised`. No manuscript checkout, old plotting input, native collection or archived statistics database is required.
+This recipe starts with the model and SMP source checkouts and empty data directories. It generates an original-design main scan, computes its primary statistics, measures the fixed six-point bridge sample, and combines the maintained bridge schematic with the three quantitative panels of `cluster_and_retweet_revised`. The former six-panel analysis and policy-separated bridge supplement are retained. No manuscript checkout, old plotting input, native collection or archived statistics database is required.
 
 The main scan has 12 repeats, eight alpha values, eight q values, four p values and St0/Op0/Op2/Op6: **12,288 new trajectories**. Its saved-run IDs also include the six bridge points `(.03,.01),(.03,.03),(.03,.1),(.1,.03),(.1,.1),(.1,.3)`. The bridge sample uses all 12 repeats, both policies at history zero and all four p values: **576 selected source records**. Primary scalar/trajectory statistics and native bridge measurements are different stages; neither replaces the other.
 
@@ -49,13 +49,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Bridge acquisition incomplete; resume collect'
 & $Python -m experiments.paper.reposting.natural_evolution analyze `
   --study $Bridge --output $BridgeAnalysis
 if ($LASTEXITCODE -ne 0) { throw 'Bridge analysis incomplete' }
+$Schematics = (Resolve-Path './experiments/paper/mechanisms/pathway_formation/illustrations').Path
+$SchematicOutput = "$Root/schematics"
+npm --prefix $Schematics ci
+if ($LASTEXITCODE -ne 0) { throw 'Schematic dependency installation failed' }
+npm --prefix $Schematics run build
+if ($LASTEXITCODE -ne 0) { throw 'Schematic build failed' }
+node "$Schematics/scripts/export.cjs" --config "$Schematics/config/paper-202605.json" --output $SchematicOutput
+if ($LASTEXITCODE -ne 0) { throw 'Schematic export failed' }
 & $Python -m experiments.paper.reposting.natural_evolution.plot_cluster_and_repost_revised `
   --database $Primary --origin $Origin --analysis-id $PrimaryAnalysisId `
-  --bridge-analysis $BridgeAnalysis --output $Figures
+  --bridge-analysis $BridgeAnalysis --output $Figures `
+  --compact --bridge-schematic "$SchematicOutput/figure4_bridge_mechanism.pdf"
 if ($LASTEXITCODE -ne 0) { throw 'Complete Figure 4 rendering failed' }
 ```
 
-The full figure and the policy-separated bridge supplement have PDF/PNG/SVG exports. Source counts, support, weights, actual axis limits and output hashes are recorded alongside them. Panels a-c read the newly generated primary statistics; d-f read the separately authenticated bridge analysis. Rendering does not relaunch either acquisition stage.
+The formal figure, retained full analysis and policy-separated bridge supplement have PDF/PNG/SVG exports. Source counts, support, weights, actual axis limits and output hashes are recorded alongside them. Panel (a) is the schematic; (b,c) read the separately authenticated bridge analysis, and (d) reads the newly generated primary statistics. Rendering does not relaunch either acquisition stage.
 
 For a source-only main scan with several independent batches, choose a different seed namespace, source origin and directory for every batch, analyze each explicitly, then pass repeated database/origin/analysis-ID arguments. Repeating the same seeded scan in different folders does not create independent batches. Bridge preparation selects one explicit batch and matching source root; batch names such as `data2` are not mandatory.
 

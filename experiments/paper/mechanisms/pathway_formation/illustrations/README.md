@@ -2,6 +2,8 @@
 
 This directory owns the combined Figure 2 pathway schematic and the separate Figure 4 bridge-mechanism schematic. Its source HTML, SVG drawing modules, fonts and export code build one offline editor, `mechanism_figures.html`. The generated editor is ignored by Git and retained locally after a build.
 
+Figure 4 uses four examples: (a1) an external holder whose opinion and own post qualify for both cores; (a2) convergence under sustained compatible input; (a3) a compatible right-core repost that removes P qualification while O remains; and (a4) an external holder gaining one-sided P qualification by reposting intermediate content. The adopted examples use core opinions near ±.36 and confidence radius .45, stated in the paper caption. Reposts .36 and .11 are compatible with their respective holders at 0 and .55. The .11 post is also compatible with the two left-core agents at -.325 that may follow the holder. Gray within-core acceptance does not itself confer bridge qualification. Red dashed follow ties indicate possible subsequent unfollowing; green dashed arrows indicate possible future following and are excluded from the current qualification calculation. No panel fixes the repost probability: convergence can also occur with reposting, and qualification gain or loss depends on the shared content.
+
 ## Build and use the editor
 
 Run these commands in this directory:

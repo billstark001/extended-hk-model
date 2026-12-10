@@ -1,13 +1,13 @@
 (function () {
   'use strict';
   const defaults = {
-    version: 1, seed: 202603, nodes: 24, edges: 46, crossLinks: 18, sbpMiddleLinks: 4, nodeRadius: 5, fontScale: 1, lineWidth: 1, bridgeGap: .36, postOpinion: .75, stateSeeds: { 1: 0, 2: 5, 3: 0, 4: 0, 5: 0 }, nodePositions: {},
+    version: 1, seed: 202603, nodes: 24, edges: 46, crossLinks: 18, sbpMiddleLinks: 4, nodeRadius: 5, fontScale: 1, lineWidth: 1, bridgeGap: .36, postOpinion: .36, stateSeeds: { 1: 0, 2: 5, 3: 0, 4: 0, 5: 0 }, nodePositions: {},
     points: { 1: { x: 10, y: 10 }, 2: { x: 29, y: 65 }, 3: { x: 60, y: 26 }, 4: { x: 53, y: 85 }, 5: { x: 95, y: 85 } },
     tangents: { 12: { out: { angle: 80, length: 100 }, in: { angle: 220, length: 65 } }, 13: { out: { angle: 0, length: 120 }, in: { angle: 210, length: 80 } }, 24: { out: { angle: 45, length: 50 }, in: { angle: 195, length: 50 } }, 25: { out: { angle: 30, length: 120 }, in: { angle: 180, length: 100 } }, 34: { out: { angle: 50, length: 80 }, in: { angle: -20, length: 50 } }, 35: { out: { angle: 40, length: 70 }, in: { angle: 260, length: 70 } }, 45: { out: { angle: 0, length: 40 }, in: { angle: 180, length: 40 } } }
   };
   const clone = value => JSON.parse(JSON.stringify(value));
   let config = clone(defaults), selected = 'figure2';
-  const numberFields = { seed: [0, 4294967295], nodes: [12, 40], edges: [24, 100], crossLinks: [2, 40], sbpMiddleLinks: [0, 16], nodeRadius: [3, 9], fontScale: [.8, 1.15], lineWidth: [.6, 1.8], bridgeGap: [.25, .4], postOpinion: [.65, .95] };
+  const numberFields = { seed: [0, 4294967295], nodes: [12, 40], edges: [24, 100], crossLinks: [2, 40], sbpMiddleLinks: [0, 16], nodeRadius: [3, 9], fontScale: [.8, 1.15], lineWidth: [.6, 1.8], bridgeGap: [.25, .4], postOpinion: [.25, .4] };
   const status = text => document.getElementById('status').textContent = text;
   function validate(value) {
     const next = { ...clone(defaults), ...value };

@@ -1,8 +1,10 @@
-"""Render revised Figure 4 and its policy-separated bridge supplement.
+"""Render Figure 4 and its retained activity and bridge figures.
 
-The upper row reads certified paper statistics; the lower row reads an
-authenticated six-point bridge analysis. ``--preview`` draws an explicitly
-incomplete layout without reading either source.
+``--compact`` combines the bridge schematic with terminal peaks and O/P
+stock/duration panels. The default retains the earlier six-panel layout.
+Both read certified paper statistics and an authenticated six-point bridge
+analysis; ``--recompose`` reuses saved components or small summary tables.
+``--preview`` draws an incomplete six-panel layout without reading either source.
 """
 
 from __future__ import annotations
@@ -11,8 +13,11 @@ import argparse
 import csv
 import json
 import math
+import subprocess
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 
@@ -42,6 +47,7 @@ REPOST_COLORS = ("tab:blue", "tab:orange")
 ACTIVITY_COLORS = ("tab:blue", "tab:cyan", "tab:red", "tab:orange")
 STEM = "cluster_and_retweet_revised"
 SUPPLEMENT_STEM = "bridge_dynamics_by_policy"
+COMPACT_PANELS = {"a": "bridge mechanism schematic", "b": "O/P bridge stock", "c": "O/P continuous qualification", "d": "terminal opinion peaks"}
 
 
 def select_cohort(records):
@@ -162,22 +168,8 @@ def pending(ax, text, *, yscale_unknown=True):
         ax.set_yticks([])
 
 
-def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=None):
-    if not math.isfinite(cutoff):
-        raise ValueError("cutoff must be finite")
-    rows = select_cohort(records) if records is not None else None
-    peaks = terminal_counts(rows, cutoff) if rows is not None else []
-    windows = window_cohort(rows) if rows is not None else None
-    activity = merged_windows(windows, cutoff) if windows is not None else []
-    setup_paper_params()
-    fig, axes = plt.subplots(2, 3, figsize=(13.8, 6.9), layout="constrained")
-    engine = fig.get_layout_engine()
-    if isinstance(engine, ConstrainedLayoutEngine):
-        engine.set(w_pad=0.07, h_pad=0.10, wspace=0.06, hspace=0.13)
-    if sample_label:
-        fig.suptitle(sample_label, fontsize=10, color=".35")
-    a, b, c, d, e, f = axes.flat
-
+def draw_terminal_panel(a, peaks, cutoff=.6):
+    """Draw the unchanged terminal composition from its small summary table."""
     a.set_title("(a) Terminal opinion peaks", loc="left", pad=6)
     a.set_ylabel("Terminal peak composition")
     a.set_xticks(range(4), ["PbS, !R", "PbS, R", "SbP, !R", "SbP, R"])
@@ -200,7 +192,7 @@ def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=N
     a.set_ylim(0, 1.3)
     a.set_yticks(np.linspace(0, 1, 5))
     a.yaxis.set_major_formatter(PercentFormatter(xmax=1))
-    if rows is None:
+    if peaks is None:
         for preview_x in range(4):
             for offset in (-0.18, 0.18):
                 a.add_patch(
@@ -226,6 +218,25 @@ def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=N
                     value = record[f"share_peaks_{category}"]
                     a.bar(x, value, 0.30, bottom=bottom, color=color, edgecolor="white", linewidth=0.5)
                     bottom += value
+
+
+def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=None, bridge_channels=bridge_lines.CHANNELS, bridge_channel_spacing=0.):
+    if not math.isfinite(cutoff):
+        raise ValueError("cutoff must be finite")
+    rows = select_cohort(records) if records is not None else None
+    peaks = terminal_counts(rows, cutoff) if rows is not None else []
+    windows = window_cohort(rows) if rows is not None else None
+    activity = merged_windows(windows, cutoff) if windows is not None else []
+    setup_paper_params()
+    fig, axes = plt.subplots(2, 3, figsize=(13.8, 6.9), layout="constrained")
+    engine = fig.get_layout_engine()
+    if isinstance(engine, ConstrainedLayoutEngine):
+        engine.set(w_pad=0.07, h_pad=0.10, wspace=0.06, hspace=0.13)
+    if sample_label:
+        fig.suptitle(sample_label, fontsize=10, color=".35")
+    a, b, c, d, e, f = axes.flat
+
+    draw_terminal_panel(a, peaks if rows is not None else None, cutoff)
 
     b.set_title("(b) Mean opinion change", loc="left", pad=6)
     b.set_ylabel("Mean cumulative opinion change")
@@ -315,7 +326,10 @@ def render_revised(records=None, cutoff=0.6, *, sample_label=None, bridge_data=N
             fontsize=9,
         )
     else:
-        bridge_lines.draw_line_panels((d, e, f), bridge_data["summaries"], policy="pooled", tau=bridge_data["tau"])
+        bridge_lines.draw_line_panels(
+            (d, e, f), bridge_data["summaries"], policy="pooled", tau=bridge_data["tau"],
+            channels=bridge_channels, channel_spacing=bridge_channel_spacing,
+        )
     for ax in axes.flat:
         ax.grid(True, alpha=0.3)
         ax.set_axisbelow(True)
@@ -331,6 +345,170 @@ def write_csv(path, records):
         writer.writerows(records)
 
 
+def _retain_axes(figure, indices, *, labels, width=13.8, height=3.45, vertical_bounds=(.205, .895)):
+    """Reflow existing panel artists without changing their plotted statistics."""
+    figure.set_layout_engine(None)
+    axes = tuple(figure.axes)
+    chosen = [axes[index] for index in indices]
+    for axis in axes:
+        if axis not in chosen:
+            axis.remove()
+    figure.set_size_inches(width, height)
+    left, right, gap = .065, .990, .095
+    bottom, top = vertical_bounds
+    panel_width = (right - left - gap * (len(chosen) - 1)) / len(chosen)
+    for index, (axis, label) in enumerate(zip(chosen, labels)):
+        axis.set_position((left + index * (panel_width + gap), bottom, panel_width, top - bottom))
+        title = axis.get_title(loc="left")
+        axis.set_title(f"({label})" + title[title.index(")") + 1:], loc="left", pad=6)
+    return figure
+
+
+def export_compact(records, cutoff, bridge_data, schematic, output):
+    """Keep O/P stock and duration beside terminal peaks; add a vector schematic."""
+    quantitative, _ = render_revised(
+        records, cutoff, bridge_data=bridge_data, bridge_channels=("O", "P"), bridge_channel_spacing=.008
+    )
+    _retain_axes(quantitative, (3, 5, 0), labels=("b", "c", "d"), height=3.25, vertical_bounds=(.19, .90))
+    stock_axis = quantitative.axes[1]
+    stock_display = dict(scale=stock_axis.get_yscale(), limits=list(stock_axis.get_ylim()), ticks=list(stock_axis.get_yticks()))
+    activity, _ = render_revised(records, cutoff, bridge_data=bridge_data)
+    _retain_axes(activity, (1, 2), labels=("a", "b"), width=9.2)
+    files = []
+    for figure, name in ((quantitative, STEM + "_quantitative"), (activity, "reposting_opinion_activity")):
+        for suffix in (".pdf", ".png", ".svg"):
+            path = output / (name + suffix)
+            figure.savefig(path, dpi=220, bbox_inches=None)
+            files.append(path.name)
+        plt.close(figure)
+    main_files, composition = compose_compact(schematic, output)
+    files.extend(main_files)
+    return files, dict(
+        panels=COMPACT_PANELS,
+        quantitative_canvas_inches=[13.8, 3.25],
+        bridge_channels=["O", "P"],
+        channel_horizontal_offsets={"O": -.004, "P": .004},
+        retained_activity_asset="reposting_opinion_activity",
+        activity_inserted_in_paper=False,
+        retained_full_figure=STEM + "_full",
+        stock_axis=stock_display,
+        **composition,
+    )
+
+
+def compose_compact(schematic, output):
+    """Combine existing vector components without opening any scientific data."""
+    from pypdf import PdfReader, PdfWriter, Transformation
+
+    diagram_page = PdfReader(schematic).pages[0]
+    plots_page = PdfReader(output / (STEM + "_quantitative.pdf")).pages[0]
+    width, lower_height = float(plots_page.mediabox.width), float(plots_page.mediabox.height)
+    scale = width / float(diagram_page.mediabox.width)
+    upper_height = float(diagram_page.mediabox.height) * scale
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=width, height=lower_height + upper_height)
+    page.merge_page(plots_page)
+    page.merge_transformed_page(diagram_page, Transformation().scale(scale).translate(0, lower_height))
+    main_pdf = output / (STEM + ".pdf")
+    with main_pdf.open("wb") as stream:
+        writer.write(stream)
+    # Nested SVG viewports retain both sources' vector text and drawing elements.
+    namespace = "http://www.w3.org/2000/svg"
+    ET.register_namespace("", namespace)
+    combined = ET.Element(f"{{{namespace}}}svg", dict(
+        width=f"{width}pt", height=f"{lower_height + upper_height}pt",
+        viewBox=f"0 0 {width} {lower_height + upper_height}",
+    ))
+    for source, y, height in (
+        (schematic.with_suffix(".svg"), 0, upper_height),
+        (output / (STEM + "_quantitative.svg"), upper_height, lower_height),
+    ):
+        part = ET.parse(source).getroot()
+        part.attrib.update(x="0", y=str(y), width=str(width), height=str(height))
+        combined.append(part)
+    ET.ElementTree(combined).write(output / (STEM + ".svg"), encoding="utf-8", xml_declaration=True)
+    subprocess.run([
+        "pdftoppm", "-f", "1", "-singlefile", "-scale-to", "2200", "-png", str(main_pdf), str(output / STEM)
+    ], check=True, capture_output=True)
+    return [STEM + suffix for suffix in (".pdf", ".png", ".svg")], dict(
+        schematic_pdf=str(schematic), schematic_sha256=sha(schematic),
+        schematic_svg_sha256=sha(schematic.with_suffix(".svg")),
+        figure_size_inches=[width / 72, (lower_height + upper_height) / 72],
+        vector_composition=True,
+    )
+
+
+def recompose_compact(schematic, output, *, redraw_quantitative=False):
+    """Refresh only the schematic and composite after checking saved components."""
+    receipt_path = output / (STEM + "_receipt.json")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    if receipt.get("layout", {}).get("bridge_channels") != ["O", "P"]:
+        raise ValueError("recomposition requires an existing compact O/P figure receipt")
+    for suffix in (".pdf", ".svg"):
+        name = STEM + "_quantitative" + suffix
+        if sha(output / name) != receipt["figure_files"][name]:
+            raise ValueError(f"saved quantitative component differs from its receipt: {name}")
+    if redraw_quantitative:
+        for kind in ("terminal_counts", "bridge_summaries"):
+            name = STEM + "_" + kind + ".csv"
+            if sha(output / name) != receipt["source_tables"][name]:
+                raise ValueError(f"saved scientific summary differs from its receipt: {name}")
+        with (output / (STEM + "_terminal_counts.csv")).open(encoding="utf-8", newline="") as stream:
+            peaks: list[dict[str, Any]] = list(csv.DictReader(stream))
+        for row in peaks:
+            row["n_observed"] = int(row["n_observed"])
+            for category in (1, 2, 3):
+                field = f"share_peaks_{category}"
+                row[field] = float(row[field]) if row[field] else None
+        with (output / (STEM + "_bridge_summaries.csv")).open(encoding="utf-8", newline="") as stream:
+            summaries: list[dict[str, Any]] = list(csv.DictReader(stream))
+        for row in summaries:
+            for field in ("p", "median", "q1", "q3"):
+                row[field] = float(row[field]) if row[field] else None
+        setup_paper_params()
+        quantitative, axes = plt.subplots(1, 4, figsize=(13.8, 3.45))
+        draw_terminal_panel(axes[0], peaks, receipt["cutoff"])
+        bridge_lines.draw_line_panels(
+            axes[1:], summaries, policy="pooled", tau=receipt["bridge"]["tau"],
+            channels=("O", "P"), channel_spacing=.008,
+        )
+        _retain_axes(quantitative, (1, 3, 0), labels=("b", "c", "d"), height=3.25, vertical_bounds=(.19, .90))
+        axes[0].grid(True, alpha=.3)
+        axes[0].set_axisbelow(True)
+        for suffix in (".pdf", ".png", ".svg"):
+            name = STEM + "_quantitative" + suffix
+            quantitative.savefig(output / name, dpi=220, bbox_inches=None)
+            receipt["figure_files"][name] = sha(output / name)
+        plt.close(quantitative)
+        receipt["layout"]["channel_horizontal_offsets"] = {"O": -.004, "P": .004}
+        receipt["layout"]["panels"] = COMPACT_PANELS
+        receipt["layout"]["quantitative_canvas_inches"] = [13.8, 3.25]
+        receipt["layout"]["quantitative_redrawn_from_saved_summaries"] = True
+        receipt["full_layout"].setdefault("bridge_renderer_sha256", receipt["bridge"]["renderer_sha256"])
+        receipt["bridge"]["renderer_sha256"] = sha(bridge_lines.__file__)
+    files, composition = compose_compact(schematic, output)
+    receipt["figure_size_inches"] = composition.pop("figure_size_inches")
+    receipt["layout"].update(composition)
+    receipt["layout"]["recomposed_from_saved_quantitative"] = True
+    receipt["renderer_sha256"] = sha(__file__)
+    receipt["figure_files"].update({name: sha(output / name) for name in files})
+    atomic_json(receipt_path, receipt)
+    return receipt
+
+
+def record_compact_layout(receipt, compact_layout):
+    """Keep retained six-panel display metadata separate from the compact main."""
+    historical_fields = (
+        "figure_size_inches", "panel_c_axes_fraction", "lower_panels", "layout", "intervals",
+        "late_interval", "activity_spread", "activity_groups", "activity_y_limits", "panel_c",
+    )
+    receipt["full_layout"] = {key: receipt.pop(key) for key in historical_fields}
+    receipt["full_layout"]["stock_axis"] = receipt["bridge"]["stock_axes"]["main"]
+    receipt["bridge"]["stock_axes"]["main"] = compact_layout.pop("stock_axis")
+    receipt["figure_size_inches"] = compact_layout.pop("figure_size_inches")
+    receipt["layout"] = compact_layout
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, action="append")
@@ -341,13 +519,38 @@ def main(argv=None):
     parser.add_argument(
         "--bridge-analysis",
         type=Path,
-        help="Authenticated bridge analysis directory for d–f; no acquisition is started",
+        help="Authenticated bridge analysis for the quantitative panels; no acquisition is started",
     )
     parser.add_argument("--output", type=Path, help="Directory for the main/supplement PDF/PNG/SVG and source tables")
+    parser.add_argument("--compact", action="store_true", help="Render Figure 4 with its schematic and O/P panels; retain the earlier full layout separately")
+    parser.add_argument("--recompose", action="store_true", help="Refresh Figure 4 from saved components; read no source databases")
+    parser.add_argument("--redraw-quantitative", action="store_true", help="With --recompose, redraw O/P panels from saved small summary CSVs")
+    parser.add_argument("--bridge-schematic", type=Path, help="Vector bridge schematic PDF with a same-stem SVG; required by --compact or --recompose")
     parser.add_argument(
         "--preview", action="store_true", help="Explicitly draw missing-data panels; read no statistics"
     )
     args = parser.parse_args(argv)
+    if args.recompose:
+        if args.preview or args.compact or args.database or args.origins or args.analysis_id or args.bridge_analysis:
+            parser.error("--recompose cannot be combined with scientific source selections or other rendering modes")
+        if args.output is None or args.bridge_schematic is None:
+            parser.error("--recompose requires --output and --bridge-schematic")
+        schematic = args.bridge_schematic.resolve()
+        if not schematic.is_file() or not schematic.with_suffix(".svg").is_file():
+            parser.error("--bridge-schematic requires an existing PDF and same-stem SVG")
+        receipt = recompose_compact(schematic, args.output.resolve(), redraw_quantitative=args.redraw_quantitative)
+        print(json.dumps(dict(output=str(args.output.resolve() / STEM), **receipt), indent=2))
+        return receipt
+    if args.redraw_quantitative:
+        parser.error("--redraw-quantitative requires --recompose")
+    if args.compact:
+        if args.preview or args.bridge_schematic is None:
+            parser.error("--compact requires complete statistics and --bridge-schematic")
+        args.bridge_schematic = args.bridge_schematic.resolve()
+        if not args.bridge_schematic.is_file() or not args.bridge_schematic.with_suffix(".svg").is_file():
+            parser.error("--bridge-schematic requires an existing PDF and same-stem SVG")
+    elif args.bridge_schematic is not None:
+        parser.error("--bridge-schematic requires --compact")
     if args.bridge_analysis is not None:
         args.bridge_analysis = resolve_path(args.bridge_analysis, base=Path.cwd())
     if args.preview and (args.database or args.origins or args.analysis_id or args.bridge_analysis):
@@ -392,7 +595,7 @@ def main(argv=None):
         lower_panels=(
             "d/e/f: median lines and Q1–Q3 bars; equal cell-by-policy mixture; no run scatter"
             if bridge_data
-            else "Data pending: planned six-point study, 576 runs; line plots, policies pooled"
+            else "Data pending: fixed six-point design, 576 runs; line plots, policies pooled"
         ),
         history_scope="Structure k_h=0; Opinion k_h=0,2,6; all saved runs equally weighted",
         terminal_axis="Each policy/pathway/repost bar normalized to 100%; terminal peaks 1, 2, >=3",
@@ -412,7 +615,7 @@ def main(argv=None):
         panel_c="Original moving-curve algorithm, second normalized-time window; unchanged smoothing and band",
         source_counts=dict(Counter(row.origin for row in data["rows"])) if data["rows"] is not None else {},
     )
-    figures = [(fig, stem)]
+    figures = [(fig, output / (STEM + "_full") if args.compact else stem)]
     if bridge_data is not None:
         figures.append((bridge_lines.render_policy_supplement(bridge_data), output / SUPPLEMENT_STEM))
         source = bridge_data["receipt"]
@@ -464,6 +667,10 @@ def main(argv=None):
             figure.savefig(filename, dpi=220, bbox_inches=None)
             figure_files.append(Path(filename).name)
         plt.close(figure)
+    if args.compact:
+        compact_files, compact_layout = export_compact(records, args.cutoff, bridge_data, args.bridge_schematic, output)
+        figure_files.extend(compact_files)
+        record_compact_layout(receipt, compact_layout)
     write_csv(output / (STEM + "_terminal_counts.csv"), data["peaks"])
     write_csv(output / (STEM + "_activity.csv"), data["activity"])
     if bridge_data is not None:

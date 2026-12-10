@@ -54,9 +54,10 @@ def main() -> None:
         "p=0": (r"p=0", "p equals zero"),
         "p>0": (r"p>0", "p greater than zero"),
         "x_j=0": (r"x_j=0", "bridge opinion x subscript j equals zero"),
+        "x_j=0.55": (r"x_j=0.55", "holder opinion x subscript j equals 0.55"),
         "tau=0": (r"\tau(a)=0", "post opinion tau of a equals zero"),
     }
-    for value in range(65, 96):
+    for value in [*range(65, 96), 11, *range(25, 41)]:
         number = f"{value / 100:.2f}"
         formulas[f"tau={number}"] = (rf"\tau(a)={number}", f"post opinion tau of a equals {number}")
 

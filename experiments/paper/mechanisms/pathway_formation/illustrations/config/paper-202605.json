@@ -9,7 +9,7 @@
   "fontScale": 1,
   "lineWidth": 1,
   "bridgeGap": 0.36,
-  "postOpinion": 0.75,
+  "postOpinion": 0.36,
   "stateSeeds": {
     "1": 0,
     "2": 5,

@@ -145,4 +145,4 @@ Run the focused checks without research-volume access:
 
 Generated studies, executables, native SQLite payloads and figures stay outside Git. Source, fixed designs, tests and documentation are versioned.
 
-The [revised complete Figure 4 entry point](FIGURE4.md) combines these authenticated tables with the original-paper statistics for a–c. Its main d–f panels pool the two policies and show median lines with Q1–Q3 bars; its separate 2×3 supplement retains OpinionM9 above StructureM9. These are alternative displays of the existing per-run summaries, with no reacquisition.
+The [Figure 4 entry point](FIGURE4.md) combines the maintained bridge schematic (a), pooled O/P stock and continuous qualification (b,c), and terminal composition from the original-paper statistics (d). Bridge lines show medians with Q1–Q3 bars; the separate 2×3 supplement retains U/O/P with OpinionM9 above StructureM9. The former six-panel layout is retained for reproduction. These displays reuse the existing per-run summaries, with no reacquisition.
