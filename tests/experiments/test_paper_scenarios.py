@@ -29,7 +29,7 @@ def test_generated_tasks_preserve_every_ordered_metadata_field(name, count, iden
 
 def test_task_names_and_axis_order_are_explicit():
     assert TASKS.names == ("main_scan", "confidence_boundary", "pathway_cases", "closure_comparison",
-                           "confidence_boundary_kh0_local", "closure_comparison_kh0")
+                           "confidence_boundary_kh0_local", "closure_comparison_kh0", "activity_platform")
     assert tuple(TASKS.select("main_scan")[0].axes) == ("replicate", "rewiring", "influence", "repost", "recommendation")
     assert tuple(TASKS.select("confidence_boundary")[0].axes) == ("replicate", "tolerance")
     assert tuple(TASKS.select("closure_comparison")[0].axes) == ("replicate", "recommendation")

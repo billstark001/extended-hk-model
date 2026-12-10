@@ -8,6 +8,8 @@ resulting external `summary.csv` to Figure 3. The same package produces the
 data1 residual analysis and optional read-only raw-prefix checks. No command
 needs a manuscript checkout or a manuscript artifact as an input.
 
+[`activity_platform`](activity_platform/README.md) owns the sixteen diagonal/antidiagonal pairs at `k_h=0`, all four repost probabilities, raw R/V collection, early-plateau lengths and common-window algorithm multiples. Its fresh `activity_platform` simulation profile and saved-cache import routes feed the same analysis and external plotting commands; primary outputs use R,V directly.
+
 ## Revised seven-panel Figure 3
 
 `figure3` is the revised seven-panel figure entry. Its default

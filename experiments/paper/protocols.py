@@ -5,10 +5,12 @@ from functools import partial
 from typing import Callable
 
 from common.experiments.registry import TaskRegistry
-from ehk.domain import OriginalProtocol, Plan, RANKED_TIE_RULE, ScenarioMetadata, Task
+from ehk.domain import RANKED_TIE_RULE, OriginalProtocol, Plan, ScenarioMetadata, Task
+
 from .main_scan import design as main_scan
-from .mechanisms.pathway_formation import design as pathway_formation
+from .main_scan.activity_platform import design as activity_platform
 from .mechanisms.network_structure import closure_design
+from .mechanisms.pathway_formation import design as pathway_formation
 from .sensitivity.confidence_boundary import design as confidence_boundary
 
 SEED_NAMESPACE = "ehk-paper-recalculation-v1"
@@ -38,6 +40,8 @@ TASKS = TaskRegistry({
     "closure_comparison_kh0": StudyDesign(partial(closure_design.historical_tasks, history=0),
                                           partial(closure_design.execution_tasks, history=0),
                                           closure_design.AXES, "replicate", True),
+    "activity_platform": StudyDesign(activity_platform.historical_tasks, activity_platform.execution_tasks,
+                                      activity_platform.AXES, "gradation"),
 })
 
 
