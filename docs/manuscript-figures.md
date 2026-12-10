@@ -25,14 +25,14 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 | `intuition.pdf` | `experiments.paper_theory plot` | Authenticated main CSV bundle and separate `network_snapshot` bundle |
 | `matched.pdf` | Same command; frozen selected layout | Main CSV bundle, including matched curves and conditional areas |
 | `scaling.pdf` | Same command | Main CSV bundle |
-| `recommendation.pdf` | Frozen selected combined layout, also used by technical notes; current generic renderer does not reproduce this layout | Main CSV bundle |
+| `recommendation.pdf` | Same command; `evidence.selected_figures` combines areas and original log ratios for the frozen manuscript plan; also used by technical notes | Main CSV bundle |
 | `population.pdf` | Same command | Main CSV bundle |
 | `response_factors.pdf`, `structure.pdf`, `variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
 | `numerical_controls.pdf` | Same command, under `supplementary/` | Main CSV bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
 | `finite_exposure.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
 | `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
 
-The selected paper asset `theory/figs/recommendation.pdf` has HK and Deffuant rows and node-area, edge-area and Random-relative response columns. The current `experiments.paper_theory plot` renderer instead writes `recommendation_absolute.pdf` and `recommendation_relative.pdf`, each with confidence-radius columns. These generic outputs preserve their respective calculations and do not replace the selected combined publication layout.
+The selected paper asset `theory/figs/recommendation.pdf` has HK and Deffuant rows and columns for node areas, edge areas and their original log ratio. Zero in the ratio column denotes equal node and edge areas; Random is an ordinary comparison curve. For the frozen manuscript plan, `experiments.paper_theory plot` writes this combined layout through `evidence.selected_figures`. It also retains the generic `recommendation_absolute.pdf` and `recommendation_relative.pdf`, each with confidence-radius columns.
 
 The frozen manuscript main bundle identifies dataset `20261012_040418_paper_8arWRU`, plan fingerprint `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. The renderer authenticates `plan.json`, `data_manifest.json`, `analysis_manifest.json`, `report.json` and the tables. The separate snapshot bundle also retains its `network_manifest.json`. Input identities are checked by the readers; a matching directory name alone does not authenticate a bundle. The selected supplementary layouts are bound to this historical plan, not the revised 1794-task plan.
 

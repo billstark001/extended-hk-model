@@ -28,6 +28,8 @@ BLUE = "#0072b2"
 ORANGE = "#d55e00"
 GREEN = "#136f55"
 RED = "#b44a56"
+PURPLE = "#7b61a8"
+GRAY = "#6b7280"
 
 
 def exposure_lists(law, length):
@@ -100,8 +102,8 @@ def plot_exposures(ax):
 def plot_counts(ax, counts):
     ax.grid(False)
     ax.tick_params(length=0)
-    # The top-right block has a discordant followee and a concordant recommendation.
-    for xy, width, height, color in (((0.5, -0.5), K_R, K_N, GREEN), ((-0.5, -0.5), 1, 1, RED)):
+    # The lower-right block has a discordant followee and a concordant recommendation.
+    for xy, width, height, color in (((0.5, -0.5), K_R, K_N, PURPLE), ((-0.5, -0.5), 1, 1, GRAY)):
         ax.add_patch(
             Rectangle(xy, width, height, facecolor=to_rgba(color, 0.12), edgecolor=color, linewidth=0.75, zorder=2)
         )
@@ -115,7 +117,7 @@ def plot_counts(ax, counts):
         xlabel=r"Recommendations $v$",
         ylabel=r"Followees $u$",
         xlim=(-0.5, K_R + 0.5),
-        ylim=(K_N + 0.5, -0.5),
+        ylim=(-0.5, K_N + 0.5),
         xticks=range(K_R + 1),
         yticks=range(K_N + 1),
     )

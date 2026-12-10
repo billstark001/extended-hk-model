@@ -1135,6 +1135,8 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
     # These layouts document the frozen manuscript cohort; other profiles retain their own panels.
     if data.plan["plan_fingerprint"] == "7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef":
         selected_names = (
+            "mean_release.csv",
+            "recommendation.csv",
             "conditional_means.csv",
             "matched_curves.csv",
             "population_structure.csv",
@@ -1143,7 +1145,7 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
             "micro_branches.csv",
         )
         selected_tables = {name: data.rows(name, None) for name in selected_names}
-        selected_layouts.update(render_selected(selected_tables, output, include={"matched"}))
+        selected_layouts.update(render_selected(selected_tables, output, include={"matched", "recommendation"}))
         supplement = output / "supplementary"
         selected_layouts.update(
             render_selected(
@@ -1151,7 +1153,7 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
             )
         )
         for name, metadata in selected_layouts.items():
-            destination = output if name == "matched" else supplement
+            destination = output if name in {"matched", "recommendation"} else supplement
             caption = metadata["caption"]
             (destination / (name + ".txt")).write_text(caption + "\n", encoding="utf-8")
             captions[str(destination / name)] = caption
