@@ -8,4 +8,3 @@ NETWORK_STRUCTURE_OUTPUT = register_path("EHK_NETWORK_STRUCTURE_OUTPUT_DIR", "ou
 PATHWAY_FORMATION_OUTPUT = register_path("EHK_PATHWAY_FORMATION_OUTPUT_DIR", "outputs/experiments/paper/mechanisms/pathway_formation")
 REPOSTING_OUTPUT = register_path("EHK_REPOSTING_OUTPUT_DIR", "outputs/experiments/paper/reposting/natural_evolution")
 FORCE_LANDSCAPE_OUTPUT = register_path("EHK_FORCE_LANDSCAPE_OUTPUT_DIR", "outputs/experiments/paper/mechanisms/force_landscape")
-ILLUSTRATION_OUTPUT = register_path("EHK_ILLUSTRATION_OUTPUT_DIR", "outputs/experiments/paper/mechanisms/pathway_formation/illustrations")
