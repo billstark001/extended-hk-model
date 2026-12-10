@@ -9,7 +9,7 @@ The [asset inventory](paper-ehk-figure-coverage.md) names the compiled assets; t
 | Asset group | Fresh source design and downstream owner |
 |---|---|
 | Figure 1, `mech_map_baseline_cmp` | [`figure1_design` and `plot_baseline`](../experiments/paper/mechanisms/pathway_formation/FIGURE1.md) |
-| Two Figure 2 schematics | [`pathway_formation.illustrations.plot`](../experiments/paper/mechanisms/pathway_formation/illustrations/plot.py), source formulas/layout and explicit graph seed |
+| Combined Figure 2 schematic | [SVG editor and vector export](../experiments/paper/mechanisms/pathway_formation/illustrations/README.md), using the retained `config/paper-202605.json`; no experiment data required |
 | Main-scan Figure 3, activity time, index trajectories, Figure 5 and its raw bars | `python -m experiments.paper.run main_scan --run-dir RAW --smp-binary SMP --concurrency N`; measure `gradation`; render [`main_scan`](../experiments/paper/main_scan/README.md) and [`network_structure`](../experiments/paper/mechanisms/network_structure/README.md) |
 | Epsilon-selection figure | `confidence_boundary`; measure `epsilon`; [`confidence_boundary.plot`](../experiments/paper/sensitivity/confidence_boundary/README.md) |
 | Closure-comparison figure | `closure_comparison`; measure `replicate`; [`network_structure.closure_comparison`](../experiments/paper/mechanisms/network_structure/README.md) |

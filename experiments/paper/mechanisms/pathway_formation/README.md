@@ -1,6 +1,6 @@
 # Pathway formation and process controls
 
-This study owns the paired full/q-zero/alpha-zero mechanism control and [Figure 1](FIGURE1.md). Canonical generation of the historical mechanism case list uses `python -m experiments.paper.run pathway_cases`; general seeded-run and data selection instructions are in the [reproduction guide](../../../../docs/paper-reproduction.md).
+This study owns the paired full/q-zero/alpha-zero mechanism control, [Figure 1](FIGURE1.md), and the [SVG pathway and bridge schematics](illustrations/README.md). Canonical generation of the historical mechanism case list uses `python -m experiments.paper.run pathway_cases`; general seeded-run and data selection instructions are in the [reproduction guide](../../../../docs/paper-reproduction.md).
 
 ## Paired process controls
 

@@ -1,0 +1,22 @@
+{
+  "name": "paper-svg-schematics",
+  "version": "1.0.0",
+  "description": "Offline SVG editors and vector PDF export for pathway and bridge schematics",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "export": "node scripts/export.cjs",
+    "preexport": "npm run build",
+    "check": "npm run build && node tests/browser.cjs",
+    "check:networks": "node tests/networks.cjs"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "jspdf": "4.2.1",
+    "svg2pdf.js": "2.9.0"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

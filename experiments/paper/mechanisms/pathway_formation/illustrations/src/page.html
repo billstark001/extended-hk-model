@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pathway and bridge mechanisms · SVG editor</title>
+  <style>
+    * {
+      box-sizing: border-box
+    }
+
+    body {
+      margin: 0;
+      background: #edf0f3;
+      color: #242d38;
+      font: 14px system-ui, sans-serif
+    }
+
+    header {
+      padding: 20px 28px 14px;
+      background: #fff;
+      border-bottom: 1px solid #dce0e6
+    }
+
+    h1 {
+      font-size: 21px;
+      margin: 0 0 7px;
+      font-weight: 650
+    }
+
+    p {
+      margin: 5px 0;
+      color: #5b6674;
+      line-height: 1.6
+    }
+
+    main {
+      padding: 18px 24px;
+      max-width: 1800px;
+      margin: auto
+    }
+
+    .toolbar,
+    .settings {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      align-items: center;
+      background: #fff;
+      padding: 14px 16px;
+      border: 1px solid #dce0e6;
+      border-radius: 7px;
+      margin-bottom: 12px
+    }
+
+    label {
+      display: flex;
+      gap: 7px;
+      align-items: center
+    }
+
+    button,
+    select,
+    input,
+    textarea {
+      font: inherit
+    }
+
+    button,
+    select {
+      padding: 7px 12px;
+      border: 1px solid #c8d0da;
+      border-radius: 5px;
+      background: white;
+      color: #26394f
+    }
+
+    button {
+      cursor: pointer
+    }
+
+    button:hover {
+      background: #edf4fa
+    }
+
+    button.primary {
+      background: #244e79;
+      color: #fff;
+      border-color: #244e79
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: wait
+    }
+
+    input {
+      width: 74px;
+      padding: 5px;
+      border: 1px solid #c8d0da;
+      border-radius: 3px
+    }
+
+    #seed {
+      width: 115px
+    }
+
+    #preview {
+      background: white;
+      border: 1px solid #dce0e6;
+      border-radius: 5px;
+      padding: 9px;
+      overflow: auto;
+      min-height: 230px
+    }
+
+    #preview>svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      touch-action: none
+    }
+
+    #status {
+      display: block;
+      min-height: 28px;
+      padding: 8px 2px;
+      color: #5b6674;
+      font-size: 12px
+    }
+
+    details {
+      background: white;
+      border: 1px solid #dce0e6;
+      border-radius: 5px;
+      padding: 12px 16px;
+      margin-top: 10px
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 600
+    }
+
+    details p {
+      font-size: 13px
+    }
+
+    .advanced {
+      display: grid;
+      gap: 12px;
+      margin-top: 12px
+    }
+
+    .rows {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px
+    }
+
+    .rows input {
+      width: 61px
+    }
+
+    .tangents {
+      display: grid;
+      gap: 8px
+    }
+
+    .tangents label {
+      flex-wrap: wrap
+    }
+
+    textarea {
+      width: 100%;
+      height: 190px;
+      padding: 10px;
+      border: 1px solid #c8d0da;
+      font: 12px ui-monospace, monospace
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin: 8px 0
+    }
+
+    #vector-store {
+      position: fixed;
+      left: -20000px;
+      top: 0;
+      pointer-events: none
+    }
+
+    footer {
+      padding: 5px 2px;
+      color: #6c7682;
+      font-size: 12px
+    }
+
+    @media(max-width:800px) {
+      header {
+        padding: 16px
+      }
+
+      main {
+        padding: 12px
+      }
+
+      .toolbar,
+      .settings {
+        gap: 10px;
+        padding: 12px
+      }
+
+      #preview {
+        padding: 0
+      }
+
+      #preview>svg {
+        min-width: 1000px
+      }
+
+      h1 {
+        font-size: 18px
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Evolutionary pathways and bridge mechanisms · SVG editor</h1>
+    <p>Figure 2 combines the network schematics and index diagram. Figure 4 panels a1–a4 distinguish a bridge holder's
+      opinion from its shared content. All figure layouts, labels and legends use SVG.</p>
+  </header>
+  <main>
+    <div class="toolbar"><label>Preview<select id="figure-select">
+          <option value="figure2">Figure 2 · Combined panels</option>
+          <option value="figure4">Figure 4 · Bridge mechanism a1–a4</option>
+          <option value="networks">Figure 2(a) · Networks and pathways</option>
+          <option value="pathway">Figure 2(b) · Index diagram</option>
+        </select></label><label>Seed<input type="number" id="seed" min="0" max="4294967295" step="1"></label><button
+        id="next-seed">Next seed</button><button id="export-svg">Export SVG</button><button id="export-pdf"
+        class="primary">Export vector PDF</button></div>
+    <div class="settings"><label>Node radius<input id="nodeRadius" type="number" min="3" max="9"
+          step=".5"></label><label>Text scale<input id="fontScale" type="number" min=".8" max="1.15"
+          step=".05"></label><label>Line scale<input id="lineWidth" type="number" min=".6" max="1.8"
+          step=".1"></label><button id="reset-layout">Reset positions</button><button id="reset">Reset all</button>
+    </div>
+    <div id="preview"></div><output id="status" aria-live="polite">Loading embedded fonts…</output>
+    <details>
+      <summary>Network and mechanism settings</summary>
+      <div class="advanced">
+        <div class="rows"><label>Nodes per network<input id="nodes" type="number" min="12" max="40"
+              step="2"></label><label>Within-group / random edges<input id="edges" type="number" min="24" max="100"
+              step="1"></label><label>SbP extra middle ties<input id="sbpMiddleLinks" type="number" min="0" max="16"
+              step="1"></label><label>PbS cross-group ties<input id="crossLinks" type="number" min="2" max="40"
+              step="1"></label><label>Group opinions ±<input id="bridgeGap" type="number" min=".25" max=".4"
+              step=".01"></label><label>Reposted opinion<input id="postOpinion" type="number" min=".65" max=".95"
+              step=".01"></label></div>
+        <div class="rows"><button data-regenerate="1">Next sub-seed: network 1</button><button data-regenerate="2">Next
+            sub-seed: network 2</button><button data-regenerate="3">Next sub-seed: network 3</button><button
+            data-regenerate="4">Next sub-seed: network 4</button><button data-regenerate="5">Next sub-seed: network
+            5</button></div>
+      </div>
+      <p>Drag network nodes and index points in Figure 2; the connections update when released. Seeds, sub-seeds,
+        dragged positions and curve parameters are saved with the configuration. These are mechanism schematics; the p
+        labels indicate pathway tendencies.</p>
+    </details>
+    <details>
+      <summary>Index coordinates and curves</summary>
+      <div class="advanced">
+        <div id="point-controls" class="rows"></div>
+        <div id="tangent-controls" class="tangents"></div>
+      </div>
+      <p>Index point coordinates range from 0 to 100. Adjust the outgoing and incoming tangent angles and lengths for
+        each curve.</p>
+    </details>
+    <details>
+      <summary>Full configuration · JSON import / export</summary>
+      <p>Exported SVG files embed the full configuration and fonts. The same configuration reproduces the same figure.
+      </p><textarea id="config-json" aria-label="Full configuration JSON" spellcheck="false"></textarea>
+      <div class="actions"><button id="apply-config">Apply JSON configuration</button><button id="save-config">Download
+          configuration</button></div>
+    </details>
+    <footer>DejaVu Serif + Computer Modern (matching the paper's statistical figures) · svg2pdf.js + jsPDF · Supports
+      offline file:// use and local HTTP serving</footer>
+  </main>
+  <div id="vector-store" aria-hidden="true"></div>
+  <!-- BUNDLED_SCRIPTS -->
+</body>
+
+</html>
