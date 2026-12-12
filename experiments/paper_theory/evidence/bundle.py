@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 
-from common.experiments.plans import freeze_plan, read_plan
+from common.experiments.plans import freeze_plan, read_plan, unique_tasks
 from common.io.json import atomic_json, fingerprint, sha
 from common.io.tables import csv_dict_reader
 from common.runtime.failures import ProtocolError
@@ -184,15 +184,65 @@ def write_frames(directory, frames, alpha, bins):
     return {"series": str(directory / "series.csv.gz"), "arrays": fields}
 
 
-def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=True):
-    """Authenticate native/legacy records once; export every recorded scalar and field."""
+def _subset_plan(plan, task_ids):
+    """Describe a portable view while retaining the complete authenticated source."""
+    identifiers = list(task_ids)
+    if not identifiers or any(not isinstance(identifier, str) or not identifier for identifier in identifiers):
+        raise ValueError("task_ids must contain nonempty task identifiers")
+    wanted = set(identifiers)
+    if len(wanted) != len(identifiers):
+        raise ValueError("task_ids contains duplicate identifiers")
+    unknown = wanted - {task["id"] for task in plan["tasks"]}
+    if unknown:
+        raise ValueError(f"task_ids outside the frozen plan: {', '.join(sorted(unknown))}")
+    selected = [task for task in plan["tasks"] if task["id"] in wanted]
+    return {
+        **{name: value for name, value in plan.items() if name != "plan_fingerprint"},
+        "tasks": selected,
+        "task_subset": {"source_plan": plan, "task_ids": [task["id"] for task in selected]},
+    }
+
+
+def _validate_subset_plan(plan):
+    """Authenticate a view's source and exact intended coverage without raw access."""
+    subset = plan.get("task_subset")
+    if subset is None:
+        return None
+    try:
+        source = subset["source_plan"]
+        content = {name: value for name, value in source.items() if name != "plan_fingerprint"}
+        if fingerprint(content) != source["plan_fingerprint"]:
+            raise ProtocolError("task subset source plan content/hash mismatch")
+        unique_tasks(source["tasks"])
+        _validate_subset_plan(source)
+        candidate = _subset_plan(source, subset["task_ids"])
+        if fingerprint(candidate) != plan["plan_fingerprint"]:
+            raise ProtocolError("task subset differs from its declared source tasks")
+    except (KeyError, TypeError, ValueError) as error:
+        if isinstance(error, ProtocolError):
+            raise
+        raise ProtocolError("invalid task subset source plan") from error
+    return {"source_plan_fingerprint": source["plan_fingerprint"], "task_ids": subset["task_ids"]}
+
+
+def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=True, task_ids=None):
+    """Export authenticated observations, optionally as a frozen task subset.
+
+    Selected tasks without a raw result remain in the exported plan as missing.
+    Source tasks, producer bindings and raw identities are never rewritten.
+    """
     from common.io.records import content_fingerprint, record_path
     from theory.runtime.records import read_micro
 
     source, destination = Path(source).resolve(), Path(destination).resolve()
     plan = read_plan(source / "plan.json")
+    if task_ids is not None:
+        if source == destination:
+            raise ValueError("task subset export must use a different destination")
+        plan = _subset_plan(plan, task_ids)
     destination.mkdir(parents=True, exist_ok=True)
-    freeze_plan(destination / "plan.json", plan)
+    plan = freeze_plan(destination / "plan.json", plan)
+    subset = _validate_subset_plan(plan)
     stage = Path(tempfile.mkdtemp(prefix=".csv-export-", dir=destination))
     entries, pairs, provenance = {}, {}, []
     previous = None
@@ -417,6 +467,7 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
             {
                 "schema": SCHEMA,
                 "plan_fingerprint": plan["plan_fingerprint"],
+                **({"task_subset": subset} if subset is not None else {}),
                 "records": json_value(relative(entries)),
                 "pairs": json_value(relative(pairs)),
                 "files": file_hashes,
@@ -457,9 +508,12 @@ class Bundle:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self.plan = read_plan(self.root / "plan.json")
+        subset = _validate_subset_plan(self.plan)
         self.manifest = json.loads((self.root / "data_manifest.json").read_text())
         if self.manifest["schema"] not in READABLE_SCHEMAS or self.manifest["plan_fingerprint"] != self.plan["plan_fingerprint"]:
             raise ProtocolError("CSV bundle schema/plan mismatch")
+        if subset is not None and self.manifest.get("task_subset") != subset:
+            raise ProtocolError("CSV bundle task subset/source mismatch")
         if "composition_sha256" in self.manifest and sha(self.root / "composition.json") != self.manifest["composition_sha256"]:
             raise ProtocolError("composition source manifest content changed")
         self.tasks = {t["id"]: t for t in self.plan["tasks"]}

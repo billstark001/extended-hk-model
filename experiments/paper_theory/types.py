@@ -78,12 +78,18 @@ class AnalysisProtocol(ReleaseProtocol):
     measure_stopping: str
 
 
+class TaskSubset(TypedDict):
+    source_plan: "FrozenMainPlan"
+    task_ids: list[str]
+
+
 class MainPlan(TypedDict):
     schema: Literal[1]
     profile: MainProfile
     analysis_protocol: AnalysisProtocol
     tasks: list[Task]
     selection: NotRequired[dict[str, Any]]
+    task_subset: NotRequired[TaskSubset]
 
 
 class FrozenMainPlan(MainPlan):
