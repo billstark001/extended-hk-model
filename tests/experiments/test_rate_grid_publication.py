@@ -9,6 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.text import Text
 
 from common.io.json import fingerprint
 from experiments.paper_theory.evidence.rate_grid_plots import (
@@ -125,92 +126,131 @@ def test_recommendation_legend_has_three_separate_groups_on_two_rows(unknown):
 
 def numerical_rows():
     rows = []
+    controls = ((81, 33, 1.), (161, 33, 1.), (321, 33, 1.), (241, 9, 1.), (241, 33, .5))
+    changes = (94., 4.6, .22, .005, .81)
     for rule in ("hk", "deffuant"):
         for rec, exponent in (("opinion_random", 4), ("structure_random_l0", 4)):
-            for channel in ("node", "edge"):
-                for bins in (81, 161, 241):
-                    p = parameters()
-                    p.update(dynamics=rule, recommender=rec, steepness=exponent, bins=bins)
-                    rows.append({**p, "channel": channel, "reference_bins": 321,
-                                 "relative_max": bins / 10000, "mean_relative_change": bins / 20000,
-                                 "terminal_peak_count": 3 if bins == 81 else 2,
-                                 "reference_terminal_peak_count": 2,
-                                 "peak_agreement": "different_peaks" if bins == 81 else "same_peaks"})
+            for epsilon in (.2, .4, .8):
+                for channel in ("node", "edge"):
+                    for index, (bins, quadrature, dt) in enumerate(controls):
+                        p = parameters(dynamics=rule, recommender=rec, steepness=exponent, epsilon=epsilon,
+                                       bins=bins, quadrature=quadrature, dt=dt)
+                        rows.append({**p, "channel": channel, "reference_bins": 241,
+                                     "reference_quadrature": 33, "reference_dt": 1.,
+                                     "relative_max": 99., "mean_relative_change": changes[index] * epsilon / 40,
+                                     "terminal_peak_count": 3 if index in (0, 4) else 2,
+                                     "reference_terminal_peak_count": 2,
+                                     "request_specification": fingerprint({"dt": dt}),
+                                     "initial_specification": fingerprint({}),
+                                     "peak_agreement": "different_peaks" if index in (0, 4) else "same_peaks"})
     return rows
 
 
-def test_s3_separates_same_and_different_peak_cells_and_uses_paper_fonts():
-    fig, caption, metadata = draw_numerical_controls(numerical_rows(), .4)
-    assert metadata["grids"] == [81, 161, 241, 321]
-    assert metadata["reference_bins"] == 321
-    assert metadata["peak_groups"] == ["same_peaks", "different_peaks"]
-    same = fig.axes[0].images[0].get_array()
-    different = fig.axes[2].images[0].get_array()
+def test_s3_uses_three_confidences_and_law_blocks_with_split_area_only_panels():
+    fig, caption, metadata = draw_numerical_controls(numerical_rows())
+    assert metadata["confidence_radii"] == [.2, .4, .8]
+    assert metadata["reference_bins"] == 241
+    assert metadata["law_order"] == ["Structure4", "Opinion4"]
+    assert metadata["control_labels"] == ["B81", "B161", "B321", "Q9", "dt0.5"]
+    assert metadata["metric"] == "mean_relative_change"
+    heatmaps = [ax for ax in fig.axes if ax.images]
+    assert len(heatmaps) == 12
+    assert heatmaps[0].get_title(loc="left").startswith("(a1) Structure4")
+    assert heatmaps[3].get_title(loc="left").startswith("(a2)")
+    assert heatmaps[6].get_title(loc="left").startswith("(d1) Opinion4")
+    assert [item["same_peaks"] for item in metadata["panel_labels"]] == ["a1", "b1", "c1", "d1", "e1", "f1"]
+    same, different = (heatmaps[index].images[0].get_array() for index in (0, 3))
     assert np.all(np.ma.getmaskarray(same)[0])
-    assert np.all(np.ma.getmaskarray(different)[1:])
-    assert np.all(np.ma.getmaskarray(same)[-1])  # no invented reference self-observation
-    assert fig.axes[0].title.get_fontfamily() == ["serif"]
-    assert fig.axes[0].title.get_fontsize() == 8
-    assert "B=321" in caption
+    assert np.all(np.ma.getmaskarray(different)[1:4])
+    assert all(ax.images[0].norm is heatmaps[0].images[0].norm for ax in heatmaps)
+    assert max(float(ax.images[0].norm.vmax) for ax in heatmaps) < 200  # energy gap is not used
+    assert [label.get_text() for label in heatmaps[0].get_yticklabels()] == metadata["control_labels"]
+    assert [label.get_text() for label in heatmaps[3].get_xticklabels()] == ["HK n", "HK e", "D n", "D e"]
+    assert heatmaps[0].title.get_fontfamily() == ["serif"]
+    assert heatmaps[0].title.get_fontsize() == 8
+    assert "Hegselmann-Krause" in caption and "reference does not occupy" in caption
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for row_index in range(4):
+        titles = [next(text for text in ax.findobj(Text) if text.get_text() == ax.get_title(loc="left"))
+                  for ax in heatmaps[3 * row_index:3 * row_index + 3]]
+        boxes = [text.get_window_extent(renderer) for text in titles]
+        assert all(left.x1 < right.x0 for left, right in zip(boxes, boxes[1:]))
+    plt.close(fig)
+
+
+def test_s3_scalar_or_parameter_confidence_selects_an_explicit_subset():
+    for epsilon, parameters in ((.4, None), (None, {"epsilon": .4})):
+        fig, _, metadata = draw_numerical_controls(numerical_rows(), epsilon, parameters=parameters)
+        assert metadata["confidence_radii"] == [.4]
+        assert len([ax for ax in fig.axes if ax.images]) == 4
+        plt.close(fig)
+    with pytest.raises(ValueError, match="conflicting confidence"):
+        draw_numerical_controls(numerical_rows(), .4, parameters={"epsilon": .2})
+
+
+def test_s3_missing_peaks_stay_unclassified_with_explicit_question_marks():
+    rows = numerical_rows()
+    rows[0].pop("peak_agreement")
+    fig, caption, metadata = draw_numerical_controls(rows)
+    assert metadata["peak_groups"][-1] == "unknown"
+    assert len(metadata["unknown_cells"]) == 1
+    assert metadata["unknown_cells"][0]["area_change_percent"] is not None
+    assert sum(text.get_text() == "?" for ax in fig.axes for text in ax.texts) == 2
+    assert "? explicitly marks unavailable peak counts" in caption
+    plt.close(fig)
+    rows.append(deepcopy(rows[0]))
+    with pytest.raises(ValueError, match="duplicate comparisons"):
+        draw_numerical_controls(rows)
+
+
+def test_s3_rejects_different_rates_or_initial_laws_instead_of_pooling():
+    for identity in ("ratio", "initial_specification"):
+        rows = numerical_rows()
+        for row in rows:
+            if row["bins"] == 81:
+                row[identity] = 4 if identity == "ratio" else "different-initial-law"
+        with pytest.raises(ValueError, match=f"select {identity} explicitly"):
+            draw_numerical_controls(rows)
+
+
+def test_s3_omits_reference_self_rows_and_preserves_actual_zero_controls():
+    rows = numerical_rows()
+    for original in [row for row in rows if row["bins"] == 321]:
+        rows.append({**original, "bins": 241, "quadrature": 33, "dt": 1., "is_reference": True,
+                     "relative_max": 0., "mean_relative_change": 0.})
+    rows[0]["mean_relative_change"] = 0.
+    fig, _, metadata = draw_numerical_controls(rows)
+    assert metadata["reference_rows_omitted"] == 24
+    assert metadata["control_labels"] == ["B81", "B161", "B321", "Q9", "dt0.5"]
+    assert "B241" not in metadata["control_labels"]
+    assert metadata["color_scale"] == "log_positive"
+    assert any(text.get_text() == "0" for ax in fig.axes for text in ax.texts)
+    assert any(ax.patches for ax in fig.axes)
     fig.canvas.draw()
     plt.close(fig)
 
 
-def test_s3_missing_peaks_stay_unknown_and_duplicates_fail():
-    rows = numerical_rows()
-    rows[0].pop("peak_agreement")
-    fig, _, metadata = draw_numerical_controls(rows, .4)
-    assert metadata["peak_groups"][-1] == "unknown"
-    plt.close(fig)
-    rows.append(deepcopy(rows[0]))
-    with pytest.raises(ValueError, match="duplicate comparisons"):
-        draw_numerical_controls(rows, .4)
-
-
-def test_s3_does_not_merge_different_rates_even_at_nonoverlapping_grids():
-    rows = numerical_rows()
-    for row in rows:
-        if row["bins"] == 81:
-            row["ratio"] = 4
-    with pytest.raises(ValueError, match="select ratio explicitly"):
-        draw_numerical_controls(rows, .4)
-
-
-def test_s3_shows_explicit_reference_rows_without_synthesizing_them():
-    rows = numerical_rows()
-    for original in [row for row in rows if row["bins"] == 241]:
-        reference = {**original, "bins": 321, "is_reference": True,
-                     "relative_max": 0., "mean_relative_change": 0.}
-        rows.append(reference)
-    fig, _, metadata = draw_numerical_controls(rows, .4)
-    assert metadata["reference_bins"] == 321
-    reference_values = fig.axes[0].images[0].get_array()[-1]
-    assert np.all(reference_values == 0) and not np.any(np.ma.getmaskarray(reference_values))
-    plt.close(fig)
-
-
-def test_s3_uses_saved_smoke_reference_controls_and_honors_explicit_quadrature():
+def test_s3_retains_smoke_quadrature_and_step_controls_from_its_declared_reference():
     rows = []
-    for original in [row for row in numerical_rows() if row["bins"] == 241]:
+    for original in [row for row in numerical_rows() if row["bins"] == 321 and row["epsilon"] == .4]:
         for bins, quadrature, dt in ((21, 3, 1.), (31, 3, 1.), (21, 5, 1.), (21, 3, .5)):
             rows.append({**original, "bins": bins, "quadrature": quadrature, "dt": dt,
                          "opinion_method": "measure", "reference_bins": 21,
                          "reference_quadrature": 3, "reference_dt": 1.,
-                         "relative_max": quadrature / 1000})
-    fig, caption, metadata = draw_numerical_controls(rows, .4)
-    assert metadata["grids"] == [21, 31]
-    assert metadata["parameters"]["quadrature"] == 3
-    assert metadata["parameters"]["dt"] == 1
-    assert metadata["default_controls"] == {"quadrature": 3, "dt": 1.}
-    assert metadata["comparison_scope"] == "spatial"
-    assert metadata["comparisons"] == 16
-    assert "Q=3, dt=1.0" in caption
+                         "request_specification": fingerprint({"dt": dt}),
+                         "mean_relative_change": quadrature / 1000})
+    fig, caption, metadata = draw_numerical_controls(rows)
+    assert metadata["reference_bins"] == 21
+    assert metadata["reference_controls"] == {"quadrature": 3, "dt": 1.}
+    assert metadata["confidence_radii"] == [.4]
+    assert metadata["control_labels"] == ["B31", "Q5", "dt0.5"]
+    assert metadata["comparisons"] == 24
+    assert "Q=3, dt=1" in caption
     plt.close(fig)
-    fig, caption, metadata = draw_numerical_controls(rows, .4, parameters={"quadrature": 5})
+    fig, _, metadata = draw_numerical_controls(rows, parameters={"quadrature": 5})
     assert metadata["parameters"]["quadrature"] == 5
-    assert metadata["reference_controls"]["quadrature"] == 3
-    assert metadata["comparison_scope"] == "numerical_control"
-    assert "Numerical-control comparisons" in caption
+    assert metadata["control_labels"] == ["Q5"]
     assert metadata["comparisons"] == 8
     plt.close(fig)
 

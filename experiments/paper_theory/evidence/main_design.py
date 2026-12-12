@@ -221,7 +221,7 @@ def design(
         alphas=(0.08, 0.04, 0.02, 0.01, 0.005, 0.0025),
         controls=((81, 33, 1.0), (161, 33, 1.0), (241, 33, 1.0), (321, 33, 1.0),
                   (241, 9, 1.0), (241, 33, 0.5)),
-        numerical_reference_bins=321,
+        numerical_reference_bins=241,
         topic_parameters={topic: {"bins": 241, "opinion_method": "measure_moving"}
                           for topic in ("recommendation", "scaling", "numerics", "matched")},
     )

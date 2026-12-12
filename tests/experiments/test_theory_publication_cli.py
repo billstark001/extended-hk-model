@@ -10,8 +10,9 @@ from experiments.paper_theory.__main__ import main
 from experiments.paper_theory.evidence.analyze import analyze
 from experiments.paper_theory.evidence.bundle import Bundle, export_raw
 from experiments.paper_theory.evidence.design import design
+from experiments.paper_theory.evidence.main_design import StudyDesign, StudySettings
 from experiments.paper_theory.evidence.publication import parse_parameters
-from experiments.paper_theory.evidence.selection import ExperimentSelection
+from experiments.paper_theory.evidence.selection import ExperimentSelection, apply_selection
 from tests.experiments.test_theory_composition import source
 from tests.experiments.test_theory_named_tasks import synthetic_records
 
@@ -71,3 +72,32 @@ def test_terminal_continuous_microscopic_opinions_survive_portable_export(tmp_pa
     restored = Bundle(output).record(task)["result"]["frames"]
     np.testing.assert_array_equal(restored[-1]["microscopic_opinions"], opinions)
     assert all("microscopic_opinions" not in frame for frame in restored[:-1])
+
+
+def test_numerical_publication_keeps_all_confidence_radii_and_explicit_epsilon_selection(tmp_path):
+    settings = StudySettings(
+        horizon=.04, bins=21, quadrature=3, record_tau=.02,
+        epsilons=(.2, .4, .8), snapshot_taus=(.04,), adaptive_stopping=False,
+        controls=((21, 3, 1.), (31, 3, 1.), (21, 5, 1.), (21, 3, .5)),
+        numerical_reference_bins=21,
+    )
+    plan = apply_selection(StudyDesign(settings).freeze("main_smoke", ("numerics",)))
+    raw, bundle, output = (tmp_path / name for name in ("raw", "bundle", "figures"))
+    freeze_plan(raw / "plan.json", plan)
+    synthetic_records(raw, plan)
+    analyze(raw, bundle)
+    before = (raw / "plan.json").read_bytes()
+
+    main(["plot", "--run-dir", str(bundle), "--output-dir", str(output), "--figure", "numerical_controls"])
+    manifest = json.loads((bundle / "figure_manifest.json").read_text())
+    metadata = manifest["layouts"]["numerical_controls"]
+    assert metadata["confidence_radii"] == [.2, .4, .8]
+    assert metadata["reference_bins"] == 21
+    assert (output / "numerical_controls.pdf").is_file()
+    assert not list(output.glob("energy_*.pdf"))
+
+    main(["plot", "--run-dir", str(bundle), "--output-dir", str(output / "epsilon-04"),
+          "--figure", "numerical_controls", "--plot-set", "epsilon=0.4"])
+    manifest = json.loads((bundle / "figure_manifest.json").read_text())
+    assert manifest["layouts"]["numerical_controls"]["confidence_radii"] == [.4]
+    assert (raw / "plan.json").read_bytes() == before

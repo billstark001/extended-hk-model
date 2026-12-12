@@ -78,7 +78,7 @@ def plot(directory, output=None, *, figures=None, parameters=None):
             rendered["matched"] = matched(tables, output, parameters=parameters)
             files.update(rendered["matched"]["files"])
         if "numerical_controls" in requested:
-            epsilon = parameters.get("epsilon", data.plan["analysis_protocol"]["baseline_epsilon"])
+            epsilon = parameters.get("epsilon")
             rendered["numerical_controls"] = numerical_controls(data, epsilon, output, captions, parameters=parameters)
     for stem in captions:
         relative = Path(stem).relative_to(output).as_posix()

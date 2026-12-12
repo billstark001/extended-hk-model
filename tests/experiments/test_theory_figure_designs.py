@@ -32,7 +32,7 @@ def test_numerical_grid_comparison_includes_four_resolutions_and_names_its_refer
     grid = [t["parameters"] for t in plan["tasks"] if t["parameters"]["quadrature"] == 33 and t["parameters"]["dt"] == 1]
     assert {p["bins"] for p in grid} == {81, 161, 241, 321}
     assert {p["opinion_method"] for p in grid} == {"measure_moving"}
-    assert plan["analysis_protocol"]["numerical_baseline"] == {"bins": 321, "quadrature": 33, "dt": 1}
+    assert plan["analysis_protocol"]["numerical_baseline"] == {"bins": 241, "quadrature": 33, "dt": 1}
 
 
 def test_population_study_and_frozen_historical_blueprint_keep_their_original_defaults():

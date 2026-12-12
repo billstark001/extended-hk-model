@@ -56,7 +56,7 @@ All selected measure tasks share native-support summaries, energy tables and sam
 
 The `scaling` topic uses moving B241 and six alpha values through .08 for Figure 2. The `recommendation` topic uses moving B241 at alpha=.02 and retains its original r scan for Figure 3. Marker shape records terminal peak count: one peak is a circle, two a square, and three or more a triangle; hollow/filled status independently records terminal-platform confirmation. `matched` uses B241 for Figure 4. Its renderer can combine fixed and moving predictions supplied through ordinary part/source selection, without defining a separate comparison campaign.
 
-The numerical topic includes B81/161/241/321, with Q33/dt1 and the explicitly declared B321 reference. Figure S3 separates comparisons with the same and different terminal peak counts. Unknown counts remain separately identified. The reference row is emitted by analysis rather than fabricated by the renderer. The figure uses the shared publication font and point sizes.
+The numerical topic includes B81/161/241/321, with Q33/dt1 and the explicitly declared B241 reference. Figure S3 retains all three confidence radii in columns, with Structure4 above Opinion4. Each panel separates comparisons with the same and different terminal peak counts and shows only relative residual-area changes. Its five control rows are B81/B161/B321, Q9 and dt0.5; the reference self-comparison remains in the analysis table but is hidden in the figure. Unknown peak counts remain explicitly identified. The figure uses the shared publication font and point sizes.
 
 ```powershell
 python -m experiments.paper_theory plot --run-dir ANALYSIS --figure scaling --output-dir FIGURES

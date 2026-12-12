@@ -2,10 +2,10 @@
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import Normalize
+from matplotlib.colors import LogNorm, Normalize
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import NullFormatter
 
 from common.io.json import fingerprint
@@ -337,95 +337,172 @@ def draw_recommendation(tables, *, parameters=None):
                  "caption": caption}
 
 
-def draw_numerical_controls(rows, epsilon, *, parameters=None):
-    """Compare grids with a declared reference, stratified by terminal peaks."""
-    # A grid comparison holds the other numerical controls at its recorded
-    # baseline. This also applies to saved smoke designs with Q=3 rather than
-    # importing the formal study's Q=33 into their scientific identity.
-    cohort, _ = select_plot_cohort([row for row in rows if row["epsilon"] == epsilon], parameters,
-                                  varying=("bins", "quadrature", "dt"), context="numerical controls")
+def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
+    """Show area changes by law and confidence, split by terminal peak count."""
     requested = dict(parameters or {})
-    inferred = {}
-    for parameter, reference_name in (("quadrature", "reference_quadrature"), ("dt", "reference_dt")):
-        if parameter in requested:
-            continue
-        values = {row[reference_name] for row in cohort if row.get(reference_name) not in (None, "")
-                  and np.isfinite(float(row[reference_name]))}
-        if len(values) == 1:
-            requested[parameter] = inferred[parameter] = next(iter(values))
-    selected, chosen = select_plot_cohort(cohort, requested, varying=("bins",), context="numerical controls")
+    if epsilon is not None:
+        if "epsilon" in requested and requested["epsilon"] != epsilon:
+            raise ValueError("numerical controls: conflicting confidence-radius selections")
+        requested["epsilon"] = epsilon
+    # Spatial, quadrature and physical-step controls belong in the same audit.
+    # Their requested stopping/recording steps may differ with dt; the analysis
+    # retains each actual window and validates its own initialization contract.
+    cohort, chosen = select_plot_cohort(rows, requested,
+                                       varying=("bins", "quadrature", "dt", "request_specification"),
+                                       context="numerical controls")
     references = {(row["reference_bins"], row.get("reference_quadrature", ""), row.get("reference_dt", ""))
-                  for row in selected}
+                  for row in cohort}
     if len(references) != 1:
-        raise ValueError("numerical controls: several reference grids remain; select an analysis baseline")
-    reference, reference_quadrature, reference_dt = next(iter(references))
-    spatial = all(value in (None, "") or chosen[parameter] == value
-                  for parameter, value in (("quadrature", reference_quadrature), ("dt", reference_dt)))
-    grids = sorted({row["bins"] for row in selected} | {reference})
-    conditions = sorted({(item["recommender"], item["steepness"], item["channel"]) for item in selected},
-                        key=lambda item: (KERNELS.index(item[:2]) if item[:2] in KERNELS else len(KERNELS),
-                                          item[:2], ("node", "edge").index(item[2])))
-    statuses = list(AGREEMENTS[:2])
-    if any(peak_agreement(item) == "unknown" for item in selected):
-        statuses.append(AGREEMENTS[2])
-    metrics = (("relative_max", "Maximum raw-energy gap (%)"),
-               ("mean_relative_change", "Residual-area change (%)"))
+        raise ValueError("numerical controls: several reference controls remain; select an analysis baseline")
+    reference = next(iter(references))
+    if any(value in (None, "") or not np.isfinite(float(value)) for value in reference):
+        raise ValueError("numerical controls: a declared B/Q/dt reference is required")
+
+    def control(item):
+        return item["bins"], item["quadrature"], item["dt"]
+
+    selected = [row for row in cohort if control(row) != reference]
+    if not selected:
+        raise ValueError("numerical controls: no non-reference controls remain")
+
+    def control_order(values):
+        bins, quadrature, dt = values
+        if quadrature == reference[1] and dt == reference[2]:
+            return 0, bins, quadrature, dt
+        if bins == reference[0] and dt == reference[2]:
+            return 1, quadrature, bins, dt
+        if bins == reference[0] and quadrature == reference[1]:
+            return 2, dt, bins, quadrature
+        return 3, bins, quadrature, dt
+
+    def control_label(values):
+        bins, quadrature, dt = values
+        if quadrature == reference[1] and dt == reference[2]:
+            return f"B{bins:g}"
+        if bins == reference[0] and dt == reference[2]:
+            return f"Q{quadrature:g}"
+        if bins == reference[0] and quadrature == reference[1]:
+            return f"dt{dt:g}"
+        return f"B{bins:g}/Q{quadrature:g}/dt{dt:g}"
+
+    controls = sorted({control(row) for row in selected}, key=control_order)
+    epsilons = sorted({row["epsilon"] for row in selected})
+    preferred_laws = (("structure_random_l0", 4), ("opinion_random", 4))
+    laws = sorted({(row["recommender"], row["steepness"]) for row in selected},
+                  key=lambda law: (preferred_laws.index(law) if law in preferred_laws else len(preferred_laws), law))
+    columns = [(rule, channel) for rule in RULES for channel in ("node", "edge")
+               if any(row["dynamics"] == rule and row["channel"] == channel for row in selected)]
     cells = {}
+    unknown_cells = []
     for item in selected:
-        key = (item["dynamics"], item["bins"], item["recommender"], item["steepness"], item["channel"])
+        key = ((item["recommender"], item["steepness"]), item["epsilon"], control(item),
+               item["dynamics"], item["channel"])
         if key in cells:
             raise ValueError("numerical controls: duplicate comparisons at a selected coordinate")
         cells[key] = item
+        if peak_agreement(item) == "unknown":
+            value = float(item["mean_relative_change"])
+            unknown_cells.append({"recommender": item["recommender"], "steepness": item["steepness"],
+                                  "epsilon": item["epsilon"], "bins": item["bins"],
+                                  "quadrature": item["quadrature"], "dt": item["dt"],
+                                  "dynamics": item["dynamics"], "channel": item["channel"],
+                                  "area_change_percent": 100 * value if np.isfinite(value) else None,
+                                  "id": item.get("id", "")})
+    finite = [100 * float(item["mean_relative_change"]) for item in selected
+              if np.isfinite(float(item["mean_relative_change"]))]
+    if any(value < 0 for value in finite):
+        raise ValueError("numerical controls require nonnegative relative-area changes")
+    positive = [value for value in finite if value > 0]
+    logarithmic = bool(positive and max(positive) / min(positive) >= 100)
+    norm = (LogNorm(vmin=min(positive), vmax=max(positive)) if logarithmic
+            else Normalize(vmin=0, vmax=max(finite, default=1) or 1))
+    panel_labels = []
     with plt.rc_context(publication_style()):
-        fig, axes = plt.subplots(2 * len(statuses), 2, figsize=(7.1, 1.55 * 2 * len(statuses)),
+        fig, axes = plt.subplots(2 * len(laws), len(epsilons),
+                                 figsize=(2.36 * len(epsilons), 2.45 * len(laws) + .2),
                                  layout="constrained", squeeze=False)
-        for metric_index, (metric, label) in enumerate(metrics):
-            finite = [100 * float(item[metric]) for item in selected if np.isfinite(float(item[metric]))]
-            norm = Normalize(vmin=0, vmax=max(finite, default=1) or 1)
-            metric_axes = []
-            heat = None
-            for status_index, (status, title) in enumerate(statuses):
-                row_index = metric_index * len(statuses) + status_index
-                for column, rule in enumerate(RULES):
-                    ax = axes[row_index, column]
-                    matrix = np.full((len(grids), len(conditions)), np.nan)
-                    for i, grid in enumerate(grids):
-                        for j, (rec, z, channel) in enumerate(conditions):
-                            item = cells.get((rule, grid, rec, z, channel))
-                            if item is not None and peak_agreement(item) == status:
-                                matrix[i, j] = 100 * item[metric]
-                    heat = ax.imshow(np.ma.masked_invalid(matrix), aspect="auto", cmap="YlOrRd", norm=norm)
+        layout = fig.get_layout_engine()
+        if isinstance(layout, ConstrainedLayoutEngine):
+            layout.set(h_pad=.02, w_pad=.025, hspace=.035, wspace=.025)
+        image = None
+        cmap = plt.get_cmap("YlOrRd")
+        for law_index, law in enumerate(laws):
+            for epsilon_index, radius in enumerate(epsilons):
+                letter = chr(97 + law_index * len(epsilons) + epsilon_index)
+                panel_labels.append({"law": kernel_label(*law), "epsilon": radius,
+                                     "same_peaks": letter + "1", "different_peaks": letter + "2"})
+                for category_index, category in enumerate(("same_peaks", "different_peaks")):
+                    ax = axes[2 * law_index + category_index, epsilon_index]
+                    matrix = np.full((len(controls), len(columns)), np.nan)
+                    unknown = []
+                    for i, values in enumerate(controls):
+                        for j, (rule, channel) in enumerate(columns):
+                            item = cells.get((law, radius, values, rule, channel))
+                            if item is None:
+                                continue
+                            agreement = peak_agreement(item)
+                            if agreement == "unknown":
+                                unknown.append((i, j))
+                            elif agreement == category:
+                                matrix[i, j] = 100 * item["mean_relative_change"]
+                    image = ax.imshow(np.ma.masked_invalid(matrix), aspect="auto", cmap=cmap, norm=norm)
                     for (i, j), value in np.ndenumerate(matrix):
-                        if np.isfinite(value):
-                            ax.text(j, i, f"{value:.2g}", ha="center", va="center", fontsize=7,
-                                    color="white" if norm(value) > .65 else "black")
-                    ax.set_xticks(range(len(conditions)),
-                                  [f"{kernel_label(rec, z)}\n{channel}" for rec, z, channel in conditions])
-                    ax.set_yticks(range(len(grids)), [f"B={grid:g}" + (" (ref)" if grid == reference else "")
-                                                     for grid in grids])
-                    ax.set_title(("HK" if rule == "hk" else "Deffuant") + " / " + title)
+                        if not np.isfinite(value):
+                            continue
+                        if value == 0 and logarithmic:
+                            # LogNorm has no zero: show a true recorded zero in
+                            # the lightest color, distinctly from absent cells.
+                            ax.add_patch(Rectangle((j - .5, i - .5), 1, 1, facecolor=cmap(0.), edgecolor="none"))
+                        color = "white" if value > 0 and float(norm(value)) > .65 else "black"
+                        number = f"{value:.0f}" if 100 <= value < 10000 else f"{value:.2g}"
+                        ax.text(j, i, number, ha="center", va="center", fontsize=7, color=color)
+                    for i, j in unknown:
+                        ax.text(j, i, "?", ha="center", va="center", fontsize=7, color=".35")
+                    ax.set_yticks(range(len(controls)), [control_label(values) for values in controls])
+                    ax.set_xticks(range(len(columns)),
+                                  [("HK" if rule == "hk" else "D") + (" n" if channel == "node" else " e")
+                                   for rule, channel in columns],
+                                  rotation=32, ha="right")
+                    ax.tick_params(axis="x", bottom=bool(category_index), labelbottom=bool(category_index), pad=1)
+                    ax.tick_params(axis="y", length=2.5, pad=2)
+                    title = (f"({letter}1) {kernel_label(*law)}, " + rf"$\epsilon={radius:g}$" + ": same"
+                             if category_index == 0 else f"({letter}2) different peaks")
+                    ax.set_title(title, loc="left", pad=3)
                     ax.set_facecolor(".94")
                     ax.grid(False)
-                    metric_axes.append(ax)
-            if heat is not None:
-                fig.colorbar(heat, ax=metric_axes, label=label, shrink=.85, pad=.02)
-        # Heatmap cells are discrete comparisons; do not overlay a Cartesian grid.
-        for index, ax in enumerate(axes.flat):
-            title = ax.get_title()
-            ax.set_title("")
-            ax.set_title(f"({chr(97 + index)}) {title}", loc="left", pad=4)
+        if image is not None:
+            colorbar = fig.colorbar(image, ax=axes.ravel().tolist(), label="Area change (%)",
+                                   fraction=.025, pad=.015, aspect=38, shrink=.94)
+            colorbar.ax.tick_params(labelsize=7)
+    reference_bins, reference_quadrature, reference_dt = reference
     caption = (
-        f"{'Spatial' if spatial else 'Numerical-control'} comparisons against B={reference:g}, "
-        f"Q={reference_quadrature}, dt={reference_dt}; {cohort_label({**chosen, 'bins': 'varied'})}. "
-        "Same-peak and different-peak comparisons are shown separately, using the declared physical-bandwidth "
-        "terminal peak protocol. Unavailable peak counts form a separate panel when present. Gray cells are "
-        "absent from that category. Reference self-comparisons are shown only when explicitly supplied "
-        "by the analysis table; their zero errors are identified reference rows. "
-        "Color scales are shared across categories and update rules for each metric. "
-        "Every trajectory retains its observed horizon; no endpoint alignment or tail extrapolation."
+        "Restricted residual-area changes relative to the declared reference "
+        f"B={reference_bins:g}, Q={reference_quadrature:g}, dt={reference_dt:g}. "
+        "The reference does not occupy a control row. Structure4 is above Opinion4 when both are present; "
+        "columns are the selected confidence radii. Each lettered block separates equal terminal peak counts "
+        "(subpanel 1) from different counts (subpanel 2), without maximizing across recommendation laws. "
+        "HK denotes Hegselmann-Krause, D Deffuant, n node (opinion) energy, and e edge energy. "
+        "B labels vary bins, Q labels quadrature, and dt labels the physical step, holding the other controls "
+        "at the reference values. Numbers are 100 times the absolute relative change in restricted area. "
+        "Gray cells are outside that category or absent; ? explicitly marks unavailable peak counts, whose "
+        "area changes remain in the accompanying metadata and are not assigned to either category. "
+        + ("One logarithmic color scale covers all positive area changes; true zeros are labeled 0 in the lightest color. "
+           if logarithmic else "One linear color scale, including zero, is shared by every panel. ")
+        + "Trajectories retain their own observed endpoints and reference-window protocol; no tail is extrapolated."
     )
-    return fig, caption, {"parameters": chosen, "reference_bins": reference, "grids": grids,
-                          "reference_controls": {"quadrature": reference_quadrature, "dt": reference_dt},
-                          "default_controls": inferred, "comparison_scope": "spatial" if spatial else "numerical_control",
-                          "comparisons": len(selected), "peak_groups": [name for name, _ in statuses],
-                          "font_style": publication_style()}
+    assert norm.vmin is not None and norm.vmax is not None
+    return fig, caption, {
+        "parameters": chosen, "metric": "mean_relative_change", "metric_units": "percent",
+        "reference_bins": reference_bins, "reference_controls": {"quadrature": reference_quadrature, "dt": reference_dt},
+        "reference_rows_omitted": len(cohort) - len(selected),
+        "controls": [{"bins": values[0], "quadrature": values[1], "dt": values[2], "label": control_label(values)}
+                     for values in controls],
+        "control_labels": [control_label(values) for values in controls],
+        "grids": sorted({values[0] for values in controls}), "confidence_radii": epsilons,
+        "law_order": [kernel_label(*law) for law in laws], "panel_labels": panel_labels,
+        "comparisons": len(selected), "peak_groups": ["same_peaks", "different_peaks"] + (["unknown"] if unknown_cells else []),
+        "unknown_cells": unknown_cells, "unknown_display": "? in both categories, never classified",
+        "color_scale": "log_positive" if logarithmic else "linear", "color_min": float(norm.vmin),
+        "color_max": float(norm.vmax), "zero_policy": "recorded zeros are labeled 0 in the lightest color",
+        "font_style": publication_style(),
+    }

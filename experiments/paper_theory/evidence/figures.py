@@ -935,7 +935,7 @@ def terminal_variation(data, output, captions):
 def numerical_controls(data, epsilon, output, captions, *, parameters=None):
     from .rate_grid_plots import draw_numerical_controls
 
-    fig, caption, metadata = draw_numerical_controls(data.rows("numerics.csv", epsilon), epsilon,
+    fig, caption, metadata = draw_numerical_controls(data.rows("numerics.csv", None), epsilon,
                                                   parameters=parameters)
     finish(fig, output, "numerical_controls", caption, captions)
     return metadata
