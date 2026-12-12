@@ -74,80 +74,13 @@ def conditions():
     ]
 
 
-def recommendation(tables, output):
-    """Combine absolute areas and the original log ratio for the manuscript."""
-    areas = [
-        row
-        for row in select(tables["mean_release.csv"], epsilon=0.4)
-        if "effects" in row["roles"].split(",") and row["is_observed_endpoint"] == "True"
-    ]
-    ratios = select(tables["recommendation.csv"], epsilon=0.4)
-    coordinate_errors = []
-    for item in ratios:
-        key = {key: item[key] for key in ("dynamics", "recommender", "steepness", "ratio")}
-        node = one(areas, **key, channel="node")
-        edge = one(areas, **key, channel="edge")
-        coordinate_errors.append(abs(np.log(edge["mean_tau"] / node["mean_tau"]) - item["delta"]))
-    if not coordinate_errors or max(coordinate_errors) > 1e-12:
-        raise ValueError("log-area-ratio table disagrees with absolute areas")
+def recommendation(tables, output, *, parameters=None):
+    """Draw the selected response cohort with terminal-peak marker shapes."""
+    from .rate_grid_plots import draw_recommendation
 
-    def curve(ax, rows, value, flag, color, style):
-        rows = sorted(rows, key=lambda item: item["ratio"])
-        xs = np.array([item["ratio"] if item["ratio"] else 0.0625 for item in rows])
-        ys = np.array([item[value] for item in rows])
-        confirmed = np.array([item[flag] == "True" for item in rows])
-        positive = np.array([item["ratio"] > 0 for item in rows])
-        ax.plot(xs[positive], np.where(confirmed[positive], ys[positive], np.nan), color=color, ls=style)
-        for valid, fill in ((True, color), (False, "white")):
-            take = (confirmed == valid) & np.isfinite(ys)
-            ax.plot(xs[take], ys[take], "o", color=color, mfc=fill, ms=2.6)
-
-    fig, axes = plt.subplots(2, 3, figsize=(7.1, 4.15), layout="constrained")
-    for row, rule in zip(axes, RULES):
-        for col, ax in enumerate(row):
-            for idx, (rec, exponent) in enumerate(KERNELS):
-                if col < 2:
-                    rs = select(
-                        areas,
-                        dynamics=rule,
-                        channel=("node", "edge")[col],
-                        recommender=rec,
-                        steepness=exponent,
-                    )
-                    curve(ax, rs, "mean_tau", "plateau_confirmed", COLORS[idx], STYLES[idx])
-                else:
-                    rs = select(ratios, dynamics=rule, recommender=rec, steepness=exponent)
-                    curve(ax, rs, "delta", "confirmed", COLORS[idx], STYLES[idx])
-            ax.set_xscale("log", base=2)
-            ax.set_xlim(0.05, 45)
-            ax.set_xticks((0.0625, 0.25, 1, 4, 16, 32), ("0", ".25", "1", "4", "16", "32"))
-            ax.axvline(0.0884, color=".7", ls=":", lw=0.5)
-            rule_label = "HK" if rule == "hk" else "Deffuant"
-            ax.set_title(rule_label + " / " + ("node area", "edge area", "log area ratio")[col])
-            if col < 2:
-                ax.set_yscale("log")
-                ax.set_ylabel((r"$\widehat\Theta_\rho$", r"$\widehat\Theta_E$")[col])
-            else:
-                ax.axhline(0, color=".25", ls=(0, (1, 2)), lw=0.6)
-                ax.set_ylabel(r"$\log(\widehat\Theta_E/\widehat\Theta_\rho)$")
-    for ax in axes[-1]:
-        ax.set_xlabel(r"Relative rate $r=q/\alpha$")
-    decorate(axes)
-    handles = [
-        Line2D([], [], color=color, ls=style, label=label)
-        for color, style, label in zip(COLORS, STYLES, LABELS)
-    ]
-    handles.append(Line2D([], [], color=".25", ls=(0, (1, 2)), label="Equal node/edge areas"))
-    fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
+    fig, metadata = draw_recommendation(tables, parameters=parameters)
     save(fig, output, "recommendation")
-    return {
-        "selection": "epsilon=0.4; both rules; all five recommendation laws; full existing r scan",
-        "conventions": "own final-10% median references; observed horizons; hollow unconfirmed plateaus; adjacent segments omitted; q=0 isolated",
-        "absolute_area_rows": len(areas),
-        "log_area_ratio_rows": len(ratios),
-        "max_log_area_ratio_check": max(coordinate_errors),
-        "caption": "Node and edge restricted residual-energy areas and their original log ratio at epsilon=0.4. Rows are HK and Deffuant. Zero denotes equal node and edge areas; Random is an ordinary comparison curve. Hollow markers denote unconfirmed terminal plateaus; ratio flags require both node and edge plateaus for the same law. Adjacent connecting segments are omitted and q=0 is isolated.",
-    }
+    return metadata
 
 
 def response_factors(tables, output):

@@ -135,6 +135,8 @@ def run(args, work, publish):
             binding_batch=getattr(args, "binding_batch", False),
             analysis_dir=publish,
             force_analysis=getattr(args, "force", False),
+            figures=getattr(args, "figure", None),
+            plot_parameters=getattr(args, "plot_parameters", None),
         )
         study = TheoryStudy(options, work, work / "build", args.meso_root.resolve(), args.micro_root.resolve())
         workflow = study.workflow(attempt / "status.json")

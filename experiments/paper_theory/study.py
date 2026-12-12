@@ -143,4 +143,6 @@ class TheoryStudy:
     def plot(self):
         from .evidence.figures import plot
 
-        return plot(getattr(self.args, "analysis_dir", None) or self.directory)
+        return plot(getattr(self.args, "analysis_dir", None) or self.directory,
+                    figures=getattr(self.args, "figures", None),
+                    parameters=getattr(self.args, "plot_parameters", None))

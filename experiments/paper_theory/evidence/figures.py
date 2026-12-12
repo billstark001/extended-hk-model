@@ -10,7 +10,6 @@ from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator, NullFormatter
 
 from common.io.json import atomic_json, sha
@@ -343,6 +342,20 @@ def matched(data, epsilon, output, captions, *, variant="v1"):
     """Both initial states, with separate (v1) or overlaid (v2) energy panels."""
     if variant not in ("v1", "v2"):
         raise ValueError(f"unknown matched figure variant: {variant}")
+    if ("selection" in data.plan or data.plan["profile"] == "composed") and all(
+        data.has(name) for name in ("matched_curves_by_peaks.csv", "conditional_means_by_peaks.csv")
+    ):
+        if variant == "v1":
+            from .matched_figures import AREAS, CURVES, render
+
+            protocol = data.plan["analysis_protocol"]
+            metadata = render({name: data.rows(name, epsilon) for name in (CURVES, AREAS)}, output, parameters={
+                "epsilon": epsilon, "bins": protocol["matched_bins"],
+                "population": protocol["matched_population"], "quadrature": protocol["matched_quadrature"],
+                "horizon": protocol["maximum_horizon_tau"],
+            })
+            captions.update({str(Path(output) / stem): metadata["caption"] for stem in metadata["figures"]})
+        return
     protocol = data.plan["analysis_protocol"]
     rows = data.rows("matched_curves.csv", epsilon)
     areas = [
@@ -496,105 +509,12 @@ def matched_energy(ax, rows, rule, initial, channel, microscopic_style, map_styl
         ax.plot(t, [r["pair"] for r in rs], color=COLORS[idx], lw=1.05, ls=map_style)
 
 
-def scaling(data, output, captions):
-    epsilons = data.plan["analysis_protocol"].get("confidence_radii", [0.4])
-    fig, axes = plt.subplots(2, 4, figsize=(7.1, 3.75), layout="constrained")
-    alphas = sorted({t["parameters"]["alpha"] for t in data.plan["tasks"] if "scaling" in t["roles"]})
-    eps_colors = ["#0072b2", "#d55e00", "#009e73"]
-    for row, rule in enumerate(RULES):
-        for col, channel in ((0, "node"), (2, "edge")):
-            ax = axes[row, col]
-            for epsilon, color in zip(epsilons, eps_colors):
-                tasks = [
-                    t
-                    for t in data.plan["tasks"]
-                    if t["kind"] == "measure"
-                    and "scaling" in t["roles"]
-                    and matches(
-                        t["parameters"],
-                        dynamics=rule,
-                        epsilon=epsilon,
-                        recommender="opinion_random",
-                        steepness=4.0,
-                        ratio=2.0,
-                    )
-                ]
-                cases = sorted([data.bundle.case(t, fields=False) for t in tasks], key=lambda c: c["alpha"])
-                if not cases:
-                    continue
-                reference, largest = cases[0], cases[-1]
-                name = channel + "_energy"
-                # The envelope is a display range, not a statistical uncertainty band.
-                # Interpolate only inside every curve's recorded interval.
-                stop = min(c["tau"][-1] for c in cases)
-                common = reference["tau"][reference["tau"] <= stop]
-                values = np.array([np.interp(common, c["tau"], c[name]) for c in cases])
-                ax.fill_between(common, values.min(0), values.max(0), color=color, alpha=0.22, lw=0)
-                ax.plot(reference["tau"], reference[name], color=color, lw=1.3)
-                targets = np.geomspace(max(largest["tau"][1], 0.1), largest["tau"][-1], 9)
-                indices = np.unique([np.argmin(np.abs(largest["tau"] - at)) for at in targets])
-                ax.plot(
-                    largest["tau"][indices],
-                    largest[name][indices],
-                    ls="",
-                    marker="o",
-                    mfc="white",
-                    mec=color,
-                    ms=2.8,
-                    mew=0.8,
-                )
-            time_axis(ax)
-            symbol = r"\rho" if channel == "node" else "E"
-            ax.set(ylabel=rf"$\mathcal{{U}}_{symbol}/\mathcal{{E}}_\star$")
-            ax.set_title(("HK" if rule == "hk" else "Deffuant") + f" / {channel}")
-            error = axes[row, col + 1]
-            for epsilon, color in zip(epsilons, eps_colors):
-                rs = [
-                    r
-                    for r in data.rows("scaling.csv", epsilon)
-                    if matches(r, dynamics=rule, energy=channel + "_energy")
-                ]
-                updates = sorted({r["alpha"] for r in rs})
-                error.plot(
-                    updates,
-                    [100 * max(r["relative_max"] for r in rs if r["alpha"] == a) for a in updates],
-                    "o-",
-                    ms=2.5,
-                    color=color,
-                    lw=1.1,
-                )
-            error.set(
-                xscale="log",
-                yscale="log",
-                xlabel=r"Opinion-update rate $\alpha$",
-                ylabel=f"{channel.capitalize()} gap (%)",
-                title="Maximum error",
-            )
-            updates = sorted(set(alphas) - {min(alphas)})
-            error.set_xticks([updates[0], updates[-1]], [f"{updates[0]:g}", f"{updates[-1]:g}"])
-    decorate(axes)
-    handles: list[Line2D | Patch] = [
-        Line2D([], [], color=c, label=rf"$\epsilon={e:g}$") for e, c in zip(epsilons, eps_colors)
-    ]
-    handles += [
-        Line2D([], [], color=".3", lw=1.3, label=rf"$\alpha={min(alphas):g}$"),
-        Line2D([], [], color=".3", ls="", marker="o", mfc="white", ms=3, label=rf"$\alpha={max(alphas):g}$"),
-        Patch(facecolor=".5", alpha=0.22, label="Range of all updates"),
-    ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
-    caption = (
-        "Figure 3. Rows: HK, Deffuant; columns: raw node energy, node error, raw edge energy, edge error. "
-        "Colors identify epsilon=.2,.4,.8. Solid curves use alpha=.0025, hollow markers alpha=.04; "
-        "shading spans all five rates on the common observed interval, with linear display interpolation "
-        "and no extrapolation. It is a calculated range, not a confidence band. "
-        "Representative paths use Opinion4, r=2, with q=r*alpha, uniform initial node measure and random mixing. "
-        "Error panels use the opinion-update rate alpha at dt=1. "
-        "Errors maximize the raw-energy gap over all five recommendation laws and r=.25,2,10, separately "
-        "for each epsilon, rule and energy. Each comparison uses alpha_ref=.0025, its common observed interval, "
-        "and the larger of the reference initial magnitude and range as denominator. No alignment or tail "
-        "extension. B=161, 33-point HK quadrature; spatial error is assessed separately."
-    )
+def scaling(data, output, captions, *, parameters=None):
+    from .rate_grid_plots import draw_scaling
+
+    fig, caption, metadata = draw_scaling(data, parameters=parameters)
     finish(fig, output, "scaling", caption, captions)
+    return metadata
 
 
 def rate_axis(ax):
@@ -1012,69 +932,29 @@ def terminal_variation(data, output, captions):
         finish(fig, output, name, caption, captions)
 
 
-def numerical_controls(data, epsilon, output, captions):
-    rows = data.rows("numerics.csv", epsilon)
-    fig, axes = plt.subplots(2, 2, figsize=(7.1, 4.0), layout="constrained")
-    for col, rule in enumerate(RULES):
-        rs = [r for r in rows if r["dynamics"] == rule]
-        controls = sorted({(r["bins"], r["quadrature"], r["dt"]) for r in rs})
-        for row, (metric, label) in enumerate(
-            (("relative_max", "Raw-energy maximum gap (%)"), ("mean_relative_change", "Residual-area change (%)"))
-        ):
-            matrix = np.full((len(controls), 4), np.nan)
-            for i, (bins, q, dt) in enumerate(controls):
-                for j, (rec, z, channel) in enumerate(
-                    (
-                        ("opinion_random", 4.0, "node"),
-                        ("opinion_random", 4.0, "edge"),
-                        ("structure_random_l0", 4.0, "node"),
-                        ("structure_random_l0", 4.0, "edge"),
-                    )
-                ):
-                    hits = [
-                        r
-                        for r in rs
-                        if matches(r, bins=bins, quadrature=q, dt=dt, recommender=rec, steepness=z, channel=channel)
-                    ]
-                    if hits:
-                        matrix[i, j] = 100 * hits[0][metric]
-            ax = axes[row, col]
-            if controls:
-                heat = ax.imshow(np.ma.masked_invalid(matrix), aspect="auto", cmap="YlOrRd")
-                fig.colorbar(heat, ax=ax, label=label, shrink=0.8)
-                ax.set(
-                    xticks=range(4),
-                    xticklabels=["Opinion4\nnode", "Opinion4\nedge", "Structure4\nnode", "Structure4\nedge"],
-                    yticks=range(len(controls)),
-                    yticklabels=[f"B={b:g}, Q={q:g}, dt={dt:g}" for b, q, dt in controls],
-                )
-                ax.tick_params(axis="x", labelsize=8)
-            ax.set_title(rule.upper())
-    decorate(axes)
-    fig.suptitle(rf"Independent numerical controls; $\epsilon={epsilon:g}$")
-    finish(
-        fig,
-        output,
-        "numerical_controls",
-        "Supplement: single-factor spatial, quadrature and physical-step controls. Endpoints and final fields belong to their own observed windows; these controls are separate from fixed-r small-update similarity.",
-        captions,
-    )
+def numerical_controls(data, epsilon, output, captions, *, parameters=None):
+    from .rate_grid_plots import draw_numerical_controls
+
+    fig, caption, metadata = draw_numerical_controls(data.rows("numerics.csv", epsilon), epsilon,
+                                                  parameters=parameters)
+    finish(fig, output, "numerical_controls", caption, captions)
+    return metadata
 
 
-def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
+def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figures=None, parameters=None):
     from common.experiments.plans import read_plan
 
     plan = read_plan(Path(directory) / "plan.json")
-    if "selection" in plan or plan["profile"] == "composed":
-        from .exploration import plot as plot_experiments
+    if figures is not None or parameters is not None or "selection" in plan or plan["profile"] == "composed":
+        from .publication import plot as plot_experiments
 
-        return plot_experiments(directory, output)
+        return plot_experiments(directory, output, figures=figures, parameters=parameters)
     if (Path(directory) / "analysis_manifest.json").exists() and "tables/solver_energy.csv" in json.loads(
         (Path(directory) / "analysis_manifest.json").read_text()
     ).get("tables", {}):
-        from .exploration import plot as plot_experiments
+        from .exploration import plot as plot_energy
 
-        return plot_experiments(directory, output)
+        return plot_energy(directory, output)
     data = Analysis(directory)
     intuition_data = data
     graph_mode = intuition_graph or ("restructured" if network_dir else "event")

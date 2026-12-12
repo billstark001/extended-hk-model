@@ -34,6 +34,10 @@ def parser():
     p.add_argument("--work-dir", type=Path, help="new bulk run directory")
     p.add_argument("--publish-dir", type=Path)
     p.add_argument("--output-dir", type=Path, help="local analysis bundle or figure destination")
+    p.add_argument("--figure", choices=("scaling", "recommendation", "matched", "numerical_controls"),
+                   action="append", help="publication layout to render; repeat to select several")
+    p.add_argument("--plot-set", action="append", metavar="NAME=JSON",
+                   help="select physical/solver parameters for plotting without changing the frozen data")
     p.add_argument("--network-dir", type=Path, help="portable matched-snapshot analysis export for Figure 1(b-d)")
     p.add_argument(
         "--intuition-graph",
@@ -84,6 +88,16 @@ def main(argv=None):
         )
     except ValueError as error:
         p.error(str(error))
+    try:
+        a.plot_parameters = None
+        if a.plot_set:
+            from .evidence.publication import parse_parameters
+
+            a.plot_parameters = parse_parameters(a.plot_set)
+    except ValueError as error:
+        p.error(str(error))
+    if (a.figure or a.plot_set) and a.action not in ("plot", "run", "resume"):
+        p.error("--figure and --plot-set belong to plot/run/resume")
     if a.source:
         if a.action != "analyze":
             p.error("--source is an analysis input; use a separate analyze command")
@@ -156,8 +170,9 @@ def main(argv=None):
 
         output = a.output_dir or (directory / "figures_csv" if a.tables_only else None)
         if a.network_dir or a.intuition_graph:
-            return plot(directory, output, network_dir=a.network_dir, intuition_graph=a.intuition_graph)
-        return plot(directory, output)
+            return plot(directory, output, network_dir=a.network_dir, intuition_graph=a.intuition_graph,
+                        figures=a.figure, parameters=a.plot_parameters)
+        return plot(directory, output, figures=a.figure, parameters=a.plot_parameters)
     if a.action == "analyze":
         from .evidence.analyze import analyze
 

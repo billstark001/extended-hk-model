@@ -40,7 +40,7 @@ python -m experiments.paper_theory analyze --source measure=MESO_EXPORT --source
 python -m experiments.paper_theory plot --run-dir COMBINED --output-dir FIGURES
 ```
 
-Independent continuum scans and microscopic paths remain distinct evidence. To replace historical paired predictions, explicitly select `pair=NEW_PAIR_EXPORT` (or a verified pair-overlay directory). An explicit pair selection suppresses historical embedded predictions; missing matches are reported instead of filled with old predictions. Pairing checks complete initial-state hashes, physical and initialization parameters, observation grids and clocks. Multiple representations remain distinct comparison groups.
+Independent continuum scans and microscopic paths remain distinct evidence. To replace historical paired predictions, explicitly select `pair=NEW_PAIR_EXPORT` (or a verified pair-overlay directory). An explicit pair selection suppresses historical embedded predictions; missing matches are reported instead of filled with old predictions. Pairing checks complete initial-state hashes, physical and initialization parameters, and observation clocks. Different recorded grids may join for energy and terminal-peak comparisons; their original grids remain explicit, and CDF/field comparisons require compatible grids. Multiple representations remain distinct comparison groups.
 
 `micro=PATH` selects only microscopic observations, including when an old record also embeds a prediction. Use a bare path or `all=PATH` to retain both halves of an old combined record. Select each desired prediction explicitly when combining old microscopic evidence with new solvers.
 
@@ -51,3 +51,23 @@ Combined sources must agree on bootstrap, confidence-interval and plateau defini
 Selected/composed plots render the available energy curves without requiring a full manuscript grid. Original frozen manuscript datasets retain their publication layouts and scientific IO readers. The historical manuscript profile is an immutable source blueprint, not a privileged data batch.
 
 All selected measure tasks share native-support summaries, energy tables and sampled compression diagnostics. When a fixed-grid reference is present at the same declared coordinates, each moving representation receives its own comparison row. Missing final fields remain `not_recorded`; they do not become inferred native states.
+
+## Current publication layouts
+
+The `scaling` topic uses moving B241 and six alpha values through .08 for Figure 2. The `recommendation` topic uses moving B241 at alpha=.02 and retains its original r scan for Figure 3. Marker shape records terminal peak count: one peak is a circle, two a square, and three or more a triangle; hollow/filled status independently records terminal-platform confirmation. `matched` uses B241 for Figure 4. Its renderer can combine fixed and moving predictions supplied through ordinary part/source selection, without defining a separate comparison campaign.
+
+The numerical topic includes B81/161/241/321, with Q33/dt1 and the explicitly declared B321 reference. Figure S3 separates comparisons with the same and different terminal peak counts. Unknown counts remain separately identified. The reference row is emitted by analysis rather than fabricated by the renderer. The figure uses the shared publication font and point sizes.
+
+```powershell
+python -m experiments.paper_theory plot --run-dir ANALYSIS --figure scaling --output-dir FIGURES
+python -m experiments.paper_theory plot --run-dir ANALYSIS --figure recommendation --output-dir FIGURES
+python -m experiments.paper_theory plot --run-dir ANALYSIS --figure matched --output-dir FIGURES
+python -m experiments.paper_theory plot --run-dir ANALYSIS --figure numerical_controls --output-dir FIGURES
+python -m experiments.paper_theory plot --run-dir ANALYSIS --figure recommendation --plot-set 'opinion_method="measure"' --plot-set bins=241 --output-dir FIXED_FIGURES
+```
+
+`--figure` can be repeated; `--plot-set NAME=JSON` selects an existing physical or solver cohort without changing the frozen plan or running a solver. Default selected/composed plots retain general energy panels and add the publication layouts supported by their tables. Legacy frozen publication layouts remain readable.
+
+Terminal peaks use one physical Gaussian bandwidth (.015), a common display grid (.001), separation (.03), and relative prominence (.02 with .01/.05 sensitivity). Native moving supports and recorded continuous microscopic opinions use their actual atomic law. Fixed cells and older microscopic histograms use the declared piecewise-uniform cell law convolved analytically with the Gaussian kernel, avoiding artificial cell-center combs. Tables retain the peak basis, original grid and sensitivity. New microscopic records preserve the final continuous opinion vector. These are observed distribution peaks, separate from a finite-account consensus certificate.
+
+Figure 4 classifies each microscopic process against each deterministic prediction before calculating conditional means and bootstrap intervals. Fixed and moving methods therefore retain their own same-peak and different-peak process subsets, with their sample counts and full initial/producer identities. Missing methods and empty categories remain explicit. Cross-grid evidence retains energy and recorded terminal-peak comparisons without inventing a common CDF or reprojecting the old microscopic observations.

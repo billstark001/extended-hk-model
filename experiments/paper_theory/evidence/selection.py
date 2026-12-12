@@ -89,7 +89,7 @@ class ExperimentSelection:
         )
 
 
-def _assignments(values: Sequence[str] | None, *, repeated: bool = False) -> dict:
+def parse_assignments(values: Sequence[str] | None, *, repeated: bool = False) -> dict:
     result: dict[str, Any] = {}
     for assignment in values or ():
         name, separator, encoded = assignment.partition("=")
@@ -112,9 +112,9 @@ def parse_selection(parts=None, parameters=None, where=None, request_options=Non
     """Parse repeatable CLI NAME=JSON replacements and coordinate filters."""
     return ExperimentSelection(
         parts=tuple(parts) if parts else PARTS,
-        parameters=_assignments(parameters),
-        where={name: tuple(values) for name, values in _assignments(where, repeated=True).items()},
-        request_options=_assignments(request_options),
+        parameters=parse_assignments(parameters),
+        where={name: tuple(values) for name, values in parse_assignments(where, repeated=True).items()},
+        request_options=parse_assignments(request_options),
     )
 
 
