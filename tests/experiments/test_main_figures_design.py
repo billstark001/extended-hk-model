@@ -36,7 +36,7 @@ def test_formal_mesoscopic_stopping_preserves_scaled_time_across_controls():
     plan = design("main")
     for task in plan["tasks"]:
         stopping = task["request_options"].get("stopping")
-        if task["kind"] == "micro":
+        if task["kind"] in ("micro", "pair"):
             assert stopping is None  # Matched ensembles still share a fixed observation grid.
             continue
         p = Parameters(**task["parameters"])
@@ -66,11 +66,29 @@ def test_early_stopped_area_retains_observed_endpoint_without_fabricating_tail()
 def test_pruned_main_plans_have_fixed_fingerprints():
     from common.io.json import fingerprint
 
-    assert fingerprint(design("main")) == "3843c2cade76e352caa58481a08c2f2f5f38f67eee3969096d06785f02af7015"
-    assert fingerprint(design("main_smoke")) == "70dca64c55bf181b708e61590479e279477a3320d0b4aa472fa279792d8603a2"
+    assert fingerprint(design("main")) == "9b265216c45c62007086c0a9acac5bd05ba8f3850ade9b4b6d5a510fcf7cc38d"
+    assert fingerprint(design("main_smoke")) == "bbb89df0ea9ddb0c278922fd0cc09f27d2ccb71ef63fae75ec4e140eb0b8f7fe"
     for profile in ("paper", "smoke"):
         with pytest.raises(ValueError, match="main"):
             design(profile)
+
+
+@pytest.mark.parametrize("profile", ["main", "main_smoke"])
+def test_current_topics_keep_recommendation_support_at_the_user_confidence_radius(profile):
+    plan = design(profile)
+    assert {role for task in plan["tasks"] for role in task["roles"]} == {
+        "effects", "scaling", "numerics", "population", "matched"
+    }
+    assert {(task["parameters"]["epsilon"], task["parameters"]["opinion_tolerance"]) for task in plan["tasks"]} == {
+        (epsilon, epsilon) for epsilon in plan["analysis_protocol"]["confidence_radii"]
+    }
+
+
+def test_confidence_point_four_tasks_keep_their_existing_parameters_and_identities():
+    from common.io.json import fingerprint
+
+    tasks = [task for task in design("main")["tasks"] if task["parameters"]["epsilon"] == 0.4]
+    assert fingerprint(tasks) == "c912b6c6f3d9d78e885225a6e7e647d59ba772ee884a79888787b8d69fd3ddad"
 
 
 def test_shared_pair_dependencies_preserve_all_main_process_branches():
@@ -94,10 +112,10 @@ def test_main_coverage_matches_captions_and_two_independent_initial_graphs():
     effects = [t for t in tasks if "effects" in t["roles"]]
     assert len(effects) == 3 * 2 * 5 * 11
     assert {t["parameters"]["ratio"] for t in effects} >= {0, 0.25, 2, 10, 32}
-    matched = [t for t in tasks if "matched" in t["roles"]]
+    matched = [t for t in tasks if "matched" in t["roles"] and t["kind"] == "micro"]
     assert len(matched) == 3 * 2 * 3 * 2 * 8
     assert {t["parameters"]["population"] for t in matched} == {500}
-    assert {t["parameters"]["bins"] for t in matched} == {161}
+    assert {t["parameters"]["bins"] for t in matched} == {241}
     assert {t["parameters"]["quadrature"] for t in matched} == {33}
     assert all(
         v == 8
@@ -106,7 +124,7 @@ def test_main_coverage_matches_captions_and_two_independent_initial_graphs():
             for t in matched
         ).values()
     )
-    population = [t for t in tasks if "population" in t["roles"]]
+    population = [t for t in tasks if "population" in t["roles"] and t["kind"] == "micro"]
     assert len(population) == 3 * 2 * 2 * 4 * 4 * 4
     assert {t["parameters"]["bins"] for t in population} == {161}
     assert {t["parameters"]["quadrature"] for t in population} == {33}
@@ -117,7 +135,7 @@ def test_main_coverage_matches_captions_and_two_independent_initial_graphs():
     assert {t["parameters"]["horizon"] for t in population} == {120.0}
     assert {t["parameters"]["population"] for t in population} == {250, 500, 1000, 2000}
     scaling = [t for t in tasks if "scaling" in t["roles"]]
-    assert {t["parameters"]["alpha"] for t in scaling} == {0.04, 0.02, 0.01, 0.005, 0.0025}
+    assert {t["parameters"]["alpha"] for t in scaling} == {0.08, 0.04, 0.02, 0.01, 0.005, 0.0025}
     assert all(t["parameters"]["ratio"] * t["parameters"]["alpha"] <= 1 for t in tasks)
     with pytest.raises(ValueError):
         design("main", horizon=30)

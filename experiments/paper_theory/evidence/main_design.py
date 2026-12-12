@@ -96,7 +96,7 @@ class StudyDesign:
 
     def add(self, kind: TaskKind, p: Parameters, role: MainRole, **extra: Unpack[MicroTaskFields]) -> None:
         for epsilon in self.settings.epsilons:
-            setting = replace(p, epsilon=epsilon)
+            setting = replace(p, epsilon=epsilon, opinion_tolerance=epsilon)
             setting.validate()
             options: MeasureOptions = {"snapshot_taus": self.snapshots}
             if kind == "measure" and self.settings.adaptive_stopping:
@@ -197,6 +197,7 @@ class StudyDesign:
             "baseline_alpha": 0.02,
             "baseline_epsilon": 0.4,
             "confidence_radii": list(s.epsilons),
+            "opinion_tolerance_policy": "match_epsilon",
             "matched_population": s.matched_population,
             "matched_bins": self.topic_base("matched").bins,
             "matched_quadrature": self.topic_base("matched").quadrature,

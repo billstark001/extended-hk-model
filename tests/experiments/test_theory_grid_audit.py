@@ -1,9 +1,13 @@
 """Scientific comparison invariants for the fixed-ensemble mesh audit."""
 
+import json
+import sys
 from copy import deepcopy
 
 import pytest
 
+from common.io.json import fingerprint
+from experiments.paper_theory.evidence import grid_audit
 from experiments.paper_theory.evidence.grid_audit import comparison, design
 
 
@@ -15,8 +19,38 @@ def test_grid_design_keeps_one_physical_start_and_process_cohort_per_epsilon():
             group = [t for t in plan["tasks"] if t["parameters"]["epsilon"] == epsilon and t["initial"] == initial]
             assert {t["initial_seed"] for t in group} == {17000 + initial}
             assert {t["parameters"]["ratio"] for t in group} == {10}
+            assert {t["parameters"]["opinion_tolerance"] for t in group} == {epsilon}
             assert len([t for t in group if t["kind"] == "micro_only"]) == 16
             assert {t["parameters"]["bins"] for t in group if t["kind"] == "pair_only"} == {81, 161, 241}
+
+
+def test_grid_audit_confidence_point_four_keeps_existing_task_identities():
+    tasks = [task for task in design()["tasks"] if task["parameters"]["epsilon"] == .4]
+    assert fingerprint(tasks) == "338682f9783ad5078adc0aa944620d2868190c8b0658c96dd34537c1d05d0bc8"
+
+
+def test_grid_cli_analyzes_the_saved_fixed_support_plan_without_replanning(tmp_path, monkeypatch):
+    legacy = design(epsilons=(.2,), initials=1, processes=1)
+    legacy.pop("opinion_tolerance_policy")
+    for task in legacy["tasks"]:
+        task["parameters"]["opinion_tolerance"] = .4
+        specification = {name: value for name, value in task.items() if name != "id"}
+        task["id"] = task["kind"] + "_" + fingerprint(specification)[:20]
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(legacy, indent=2))
+    original = path.read_bytes()
+    analyzed = []
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("offline analysis tried to generate or freeze a new scientific plan")
+
+    monkeypatch.setattr(grid_audit, "design", forbidden)
+    monkeypatch.setattr(grid_audit, "freeze", forbidden)
+    monkeypatch.setattr(grid_audit, "analyze", lambda directory, plan: analyzed.append((directory, plan)))
+    monkeypatch.setattr(sys, "argv", ["grid-audit", "analyze", "--directory", str(tmp_path)])
+    grid_audit.main()
+    assert analyzed == [(tmp_path.resolve(), legacy)]
+    assert path.read_bytes() == original
 
 
 def example_records():

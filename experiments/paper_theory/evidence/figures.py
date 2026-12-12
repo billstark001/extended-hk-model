@@ -21,6 +21,7 @@ from .bundle import Bundle, csv_rows
 from .design import is_smoke, topics
 from .figure_style import COLORS, LABELS, RULES, matches
 from .protocol import KERNELS
+from .rate_grid_plots import tolerance_caption
 from .selected_figures import render as render_selected
 
 
@@ -288,6 +289,12 @@ def intuition(data, epsilon, output, captions):
     processes = int(info["processes"])
     microscopic = "one microscopic process" if processes == 1 else f"{processes} microscopic processes"
     horizon = max(r["tau"] for r in response)
+    recommendation_parameters = [
+        task["parameters"] for task in data.plan["tasks"]
+        if task["parameters"]["epsilon"] == epsilon
+        and task["parameters"]["recommender"] == "opinion_random"
+        and task["parameters"]["steepness"] == 4
+    ]
     fig, axes = plt.subplots(
         1, 4, figsize=(7.1, 2.35), gridspec_kw={"width_ratios": (1.4, 1.0, 1.15, 1.15)}, layout="constrained"
     )
@@ -332,7 +339,8 @@ def intuition(data, epsilon, output, captions):
         "(d) Four remaining-energy curves from the same processes and prediction, "
         f"using each raw curve's own final-10% median on tau<={horizon:g}; signed residuals are retained. "
         "Solid: microscopic; dashed: measure map. Blue/orange energy curves: node/edge. "
-        "Parameters: alpha=.02, q=.04, degree=15, recommended list=10, recommendation tolerance=.4, "
+        "Parameters: alpha=.02, q=.04, degree=15, recommended list=10, "
+        f"{tolerance_caption(recommendation_parameters)}, "
         "steepness=4, dt=1, D0=0, B=161, 33-point HK quadrature."
     )
     finish(fig, output, "intuition", caption, captions)
@@ -541,8 +549,10 @@ def recommendation(data, output, captions, *, relative=False):
     epsilons = data.plan["analysis_protocol"].get("confidence_radii", [0.4])
     fig, axes = plt.subplots(2, len(epsilons), figsize=(7.1, 3.7), layout="constrained", squeeze=False)
     styles = ["-", ":", "--", "-.", (0, (5, 1, 1, 1))]
+    recommendation_rows = []
     for col, epsilon in enumerate(epsilons):
         rows = data.rows("recommendation.csv", epsilon)
+        recommendation_rows.extend(rows)
         for row, rule in enumerate(RULES):
             ax = axes[row, col]
             for i, (rec, z) in enumerate(KERNELS):
@@ -584,11 +594,13 @@ def recommendation(data, output, captions, *, relative=False):
         handles.append(Line2D([], [], color=".25", ls=(0, (1, 2)), label=r"Equal areas ($\Delta_a=0$)"))
     fig.legend(handles=handles, loc="outside lower center", ncol=3 if relative else 5, frameon=False)
     caption = (
-        "Figure 4. Rows: HK, Deffuant; columns: epsilon=.2,.4,.8. All panels show the log ratio of observed "
+        "Figure 4. Rows: HK, Deffuant; columns: epsilon=" + ",".join(f"{epsilon:g}" for epsilon in epsilons) + ". "
+        "All panels show the log ratio of observed "
         "edge and node residual-energy areas under the five recommendation laws. Own-final-10%-median "
         "references and each trajectory's actual horizon (tau=159.8-480 in the formal design) are retained. "
         "Hollow markers flag either unconfirmed plateau and connecting segments break there; q=0 is isolated "
-        "at the left. Alpha=.02, degree=15, recommendations=10, tolerance=.4, dt=1, D0=0, B=161, 33-point HK "
+        "at the left. Alpha=.02, degree=15, recommendations=10, "
+        f"{tolerance_caption(recommendation_rows)}, dt=1, D0=0, B=161, 33-point HK "
         "quadrature, uniform initial node measure and random mixing. Sign changes concern finite-window energy "
         "areas; they do not determine infinite-time relaxation or polarization/segregation formation order."
     )

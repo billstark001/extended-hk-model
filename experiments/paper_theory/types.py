@@ -69,6 +69,7 @@ class AnalysisProtocol(ReleaseProtocol):
     baseline_alpha: float
     baseline_epsilon: float
     confidence_radii: list[float]
+    opinion_tolerance_policy: NotRequired[Literal["match_epsilon", "fixed"]]
     matched_population: int
     matched_bins: int
     matched_quadrature: int

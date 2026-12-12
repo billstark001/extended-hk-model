@@ -35,7 +35,7 @@ def design(epsilons=(0.2, 0.4, 0.8), *, initials=4, processes=16, horizon=30.0):
             ):
                 for branch in branches:
                     p = Parameters(
-                        dynamics="hk", recommender="random", epsilon=epsilon,
+                        dynamics="hk", recommender="random", epsilon=epsilon, opinion_tolerance=epsilon,
                         alpha=0.02, ratio=10.0, degree=15, recommendations=10,
                         bins=bins, population=500, dt=1.0, horizon=horizon,
                         record_tau=0.1, quadrature=33,
@@ -52,6 +52,7 @@ def design(epsilons=(0.2, 0.4, 0.8), *, initials=4, processes=16, horizon=30.0):
         "schema": 1, "purpose": "fixed-ensemble rapid-rewiring grid audit",
         "epsilons": list(epsilons), "initials": initials, "processes_per_initial": processes,
         "horizon_tau": horizon, "comparison_bins": 81,
+        "opinion_tolerance_policy": "match_epsilon",
         "initialization": "main-design split opinion/graph RNG; identical physical initial hash across meshes",
         "tasks": tasks,
     }
@@ -238,8 +239,11 @@ def main():
     os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     directory = args.directory.resolve()
-    plan = design()
-    freeze(directory, plan)
+    if args.action == "analyze":
+        plan = json.loads((directory / "plan.json").read_text())
+    else:
+        plan = design()
+        freeze(directory, plan)
     if args.action == "run":
         execute(directory, plan, args.concurrency, args.backend)
     if args.action in ("run", "analyze"):

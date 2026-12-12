@@ -149,6 +149,8 @@ def numerical_rows():
 def test_s3_uses_three_confidences_and_law_blocks_with_split_area_only_panels():
     fig, caption, metadata = draw_numerical_controls(numerical_rows())
     assert metadata["confidence_radii"] == [.2, .4, .8]
+    assert metadata["parameters"]["opinion_tolerance"] == .4
+    assert metadata["opinion_tolerance_relation"] == "fixed R"
     assert metadata["reference_bins"] == 241
     assert metadata["law_order"] == ["Structure4", "Opinion4"]
     assert metadata["control_labels"] == ["B81", "B161", "B321", "Q9", "dt0.5"]
@@ -177,6 +179,57 @@ def test_s3_uses_three_confidences_and_law_blocks_with_split_area_only_panels():
         boxes = [text.get_window_extent(renderer) for text in titles]
         assert all(left.x1 < right.x0 for left, right in zip(boxes, boxes[1:]))
     plt.close(fig)
+
+
+def test_s3_keeps_matched_tolerances_across_confidences_and_reports_their_coordinates():
+    rows = numerical_rows()
+    for row in rows:
+        row["opinion_tolerance"] = row["epsilon"]
+    fig, caption, metadata = draw_numerical_controls(rows)
+    assert metadata["confidence_radii"] == [.2, .4, .8]
+    assert "opinion_tolerance" not in metadata["parameters"]
+    assert metadata["opinion_tolerance_relation"] == "R=epsilon"
+    assert metadata["opinion_tolerance_coordinates"] == [
+        {"epsilon": epsilon, "opinion_tolerance": epsilon} for epsilon in (.2, .4, .8)
+    ]
+    assert "recommendation tolerance R=epsilon" in caption
+    plt.close(fig)
+    rows.append({**rows[0], "opinion_tolerance": .4})
+    with pytest.raises(ValueError, match="select opinion_tolerance explicitly"):
+        draw_numerical_controls(rows)
+    with pytest.raises(ValueError, match="select opinion_tolerance explicitly"):
+        draw_numerical_controls(rows, .2)
+
+
+def test_recommendation_never_pools_tolerances_at_the_same_confidence():
+    tables = recommendation_tables()
+    tables["mean_release.csv"].append({**tables["mean_release.csv"][0], "opinion_tolerance": .8})
+    with pytest.raises(ValueError, match="select opinion_tolerance explicitly"):
+        draw_recommendation(tables)
+
+
+@pytest.mark.parametrize("matched", (False, True))
+def test_generic_recommendation_caption_uses_observed_tolerances(monkeypatch, matched):
+    from experiments.paper_theory.evidence import figures
+
+    rows = [
+        {**row, "epsilon": epsilon, "opinion_tolerance": epsilon if matched else .4,
+         "recommender": rec, "steepness": exponent}
+        for epsilon in (.2, .4, .8) for row in recommendation_tables()["recommendation.csv"]
+        if row["recommender"] == "random" for rec, exponent in figures.KERNELS
+    ]
+    data = SimpleNamespace(plan={"analysis_protocol": {"confidence_radii": [.2, .4, .8]}},
+                           rows=lambda name, epsilon: [row for row in rows if row["epsilon"] == epsilon])
+    captions = []
+
+    def capture(fig, output, name, caption, result):
+        result.append(caption)
+        plt.close(fig)
+
+    monkeypatch.setattr(figures, "finish", capture)
+    figures.recommendation(data, None, captions)
+    assert ("recommendation tolerance R=epsilon" if matched else "recommendation tolerance R=0.4") in captions[0]
+    assert "tolerance=.4" not in captions[0]
 
 
 def test_s3_scalar_or_parameter_confidence_selects_an_explicit_subset():
@@ -291,4 +344,32 @@ def test_scaling_includes_alpha_008_and_reports_actual_grid_and_update_range():
     assert metadata["parameters"]["dynamics"] == "hk"
     assert max(fig.axes[1].lines[0].get_ydata()) < 1
     assert not fig.axes[5].lines
+    plt.close(fig)
+
+
+def test_scaling_matches_tolerance_to_confidence_without_importing_other_widths():
+    tasks, cases, comparisons = [], {}, []
+    for rule in ("hk", "deffuant"):
+        for epsilon in (.2, .4, .8):
+            for alpha in (.0025, .02):
+                p = parameters(dynamics=rule, recommender="opinion_random", steepness=4,
+                               epsilon=epsilon, opinion_tolerance=epsilon, alpha=alpha)
+                identifier = f"{rule}_{epsilon}_{alpha}"
+                tasks.append(dict(id=identifier, kind="measure", roles=["scaling"], parameters=p, request_options={}))
+                cases[identifier] = {**p, "tau": np.array([0., 1., 480.]),
+                                     "node_energy": np.array([.3, .1, .02]),
+                                     "edge_energy": np.array([.6, .1, .01])}
+                for channel in ("node", "edge"):
+                    comparison = {**p, "energy": channel + "_energy", "relative_max": alpha / 100,
+                                  "initial_specification": fingerprint({})}
+                    comparisons.extend([comparison, {**comparison, "opinion_tolerance": .9, "relative_max": 99.}])
+    bundle = SimpleNamespace(manifest={"records": {name: {} for name in cases}},
+                             case=lambda task, fields: cases[task["id"]])
+    data = SimpleNamespace(plan={"tasks": tasks}, bundle=bundle, rows=lambda *args: comparisons)
+    fig, caption, metadata = draw_scaling(data)
+    assert metadata["confidence_radii"] == [.2, .4, .8]
+    assert metadata["opinion_tolerance_relation"] == "R=epsilon"
+    assert "opinion_tolerance" not in metadata["parameters"]
+    assert "recommendation tolerance R=epsilon" in caption
+    assert all(max(line.get_ydata(), default=0) < 1 for line in fig.axes[1].lines)
     plt.close(fig)

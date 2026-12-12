@@ -39,6 +39,33 @@ def field(row, name):
     return row.get(name, "")
 
 
+def tolerance_coordinates(rows):
+    return sorted({(row["epsilon"], row["opinion_tolerance"]) for row in rows})
+
+
+def tolerance_metadata(rows):
+    coordinates = tolerance_coordinates(rows)
+    return {
+        "opinion_tolerance_relation": "R=epsilon" if all(radius == epsilon for epsilon, radius in coordinates)
+        else "fixed R" if len({radius for _, radius in coordinates}) == 1 else "specified by epsilon",
+        "opinion_tolerance_coordinates": [
+            {"epsilon": epsilon, "opinion_tolerance": radius} for epsilon, radius in coordinates
+        ],
+    }
+
+
+def tolerance_caption(rows):
+    coordinates = tolerance_coordinates(rows)
+    if all(radius == epsilon for epsilon, radius in coordinates):
+        return "recommendation tolerance R=epsilon"
+    radii = {radius for _, radius in coordinates}
+    if len(radii) == 1:
+        return f"recommendation tolerance R={next(iter(radii)):g}"
+    return "recommendation tolerances " + ", ".join(
+        f"R={radius:g} at epsilon={epsilon:g}" for epsilon, radius in coordinates
+    )
+
+
 def select_plot_cohort(rows, parameters=None, *, varying=(), context="plot"):
     """Select one scientific cohort; ambiguous unselected configurations fail."""
     rows = list(rows)
@@ -58,8 +85,13 @@ def select_plot_cohort(rows, parameters=None, *, varying=(), context="plot"):
     # Explicit choices apply to every table used by a figure, including axes
     # such as ratio/alpha and categorical fields outside COHORT_FIELDS.
     chosen = dict(requested)
+    # A matched support follows the confidence axis. Every row must satisfy
+    # the relation, so several widths at one confidence still require a choice.
+    matched_tolerance = len({row["epsilon"] for row in rows}) > 1 and all(
+        row["opinion_tolerance"] == row["epsilon"] for row in rows
+    )
     for key in COHORT_FIELDS:
-        if key in varying:
+        if key in varying or key == "opinion_tolerance" and matched_tolerance:
             continue
         values = {field(row, key) for row in rows}
         if len(values) > 1:
@@ -135,7 +167,9 @@ def draw_scaling(data, *, parameters=None):
         raise ValueError("scaling needs at least two selected alpha values")
     epsilons = sorted({case["epsilon"] for case in cases.values()})
     colors = ("#0072b2", "#d55e00", "#009e73", "#cc79a7")
+    tolerances = set(tolerance_coordinates(rows))
     comparisons = [row for row in data.rows("scaling.csv", None)
+                   if (row["epsilon"], row["opinion_tolerance"]) in tolerances
                    if all(field(row, key) == value for key, value in chosen.items()
                           if value != "" and (key in row or key == "opinion_method"))]
     supplied = parameters or {}
@@ -203,7 +237,8 @@ def draw_scaling(data, *, parameters=None):
                     Patch(facecolor=".5", alpha=.22, label=f"Range of {len(alphas)} updates")]
         fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
     caption = (
-        f"Decreasing-update comparison; {cohort_label(chosen)}. Rows: HK and Deffuant; columns: raw node energy, "
+        f"Decreasing-update comparison; {cohort_label(chosen)}; {tolerance_caption(rows)}. "
+        "Rows: HK and Deffuant; columns: raw node energy, "
         "node error, raw edge energy and edge error. "
         f"Paths use {kernel_label(*representative_law)} at r={representative_rate:g}. "
         f"Solid paths use alpha={min(alphas):g}, hollow markers alpha={max(alphas):g}; "
@@ -213,6 +248,7 @@ def draw_scaling(data, *, parameters=None):
         "No time alignment or tail extrapolation is applied. Only physically valid per-update probabilities enter the design."
     )
     return fig, caption, {"parameters": chosen, "alphas": alphas, "confidence_radii": epsilons,
+                          **tolerance_metadata(rows),
                           "representative": {"recommender": representative_law[0],
                                              "steepness": representative_law[1], "ratio": representative_rate}}
 
@@ -322,13 +358,14 @@ def draw_recommendation(tables, *, parameters=None):
             layout.set(rect=(0, .12, 1, .88))
     caption = (
         f"Node and edge restricted residual-energy areas and their log ratio at epsilon={epsilon:g}; "
-        f"{cohort_label(chosen)}, alpha={chosen.get('alpha')}. Rows: HK and Deffuant. "
+        f"{cohort_label(chosen)}, alpha={chosen.get('alpha')}; {tolerance_caption(areas)}. Rows: HK and Deffuant. "
         "Marker shape denotes terminal peak count: circle 1, square 2, triangle 3 or more; "
         "X denotes unavailable peak observations. Hollow markers denote unconfirmed terminal plateaus. "
         "Peak counts use the recorded physical-bandwidth terminal-distribution protocol and are not consensus events. "
         "Own endpoint references, observed windows and the isolated q=0 boundary are retained."
     )
     return fig, {"parameters": chosen, "selection": f"epsilon={epsilon:g}; selected scientific cohort",
+                 **tolerance_metadata(areas),
                  "absolute_area_rows": len(areas), "log_area_ratio_rows": len(ratios),
                  "max_log_area_ratio_check": max(errors), "terminal_peak_unknown_rows": sum(
                      peak_marker(row) == "X" for row in areas),
@@ -478,6 +515,7 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
     caption = (
         "Restricted residual-area changes relative to the declared reference "
         f"B={reference_bins:g}, Q={reference_quadrature:g}, dt={reference_dt:g}. "
+        f"Each confidence panel uses {tolerance_caption(cohort)}. "
         "The reference does not occupy a control row. Structure4 is above Opinion4 when both are present; "
         "columns are the selected confidence radii. Each lettered block separates equal terminal peak counts "
         "(subpanel 1) from different counts (subpanel 2), without maximizing across recommendation laws. "
@@ -493,6 +531,7 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
     assert norm.vmin is not None and norm.vmax is not None
     return fig, caption, {
         "parameters": chosen, "metric": "mean_relative_change", "metric_units": "percent",
+        **tolerance_metadata(cohort),
         "reference_bins": reference_bins, "reference_controls": {"quadrature": reference_quadrature, "dt": reference_dt},
         "reference_rows_omitted": len(cohort) - len(selected),
         "controls": [{"bins": values[0], "quadrature": values[1], "dt": values[2], "label": control_label(values)}

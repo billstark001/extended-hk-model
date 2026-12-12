@@ -32,6 +32,9 @@ class ExperimentSelection:
     does not create a new microscopic trajectory. Physical replacements, such
     as alpha and the horizon, apply to all selected parts. Filters apply to the
     replaced coordinates; dt must remain one for microscopic/population pairs.
+    Current confidence-matched designs keep the recommendation radius coupled
+    to epsilon unless opinion_tolerance is explicitly replaced. Frozen source
+    blueprints retain their original parameter policy.
     """
 
     parts: tuple[Part, ...] = PARTS
@@ -118,7 +121,9 @@ def parse_selection(parts=None, parameters=None, where=None, request_options=Non
     )
 
 
-def _selected_task(source: Mapping[str, Any], part: Part, selection: ExperimentSelection) -> dict | None:
+def _selected_task(
+    source: Mapping[str, Any], part: Part, selection: ExperimentSelection, *, match_opinion_tolerance: bool = False
+) -> dict | None:
     parameters = Parameters(**source["parameters"])
     replacements = {
         name: value
@@ -126,6 +131,8 @@ def _selected_task(source: Mapping[str, Any], part: Part, selection: ExperimentS
         if part != "micro" or name not in MESOSCOPIC_PARAMETERS
     }
     parameters = replace(parameters, **replacements)
+    if match_opinion_tolerance and "opinion_tolerance" not in replacements:
+        parameters = replace(parameters, opinion_tolerance=parameters.epsilon)
     if part == "micro":
         parameters = replace(parameters, opinion_method="measure")
     coordinates = {**asdict(parameters), **{name: source[name] for name in TASK_FILTERS if name in source}}
@@ -174,6 +181,8 @@ def _selected_task(source: Mapping[str, Any], part: Part, selection: ExperimentS
 def _update_protocol(plan: Mapping[str, Any], selection: ExperimentSelection) -> None:
     protocol = plan["analysis_protocol"]
     replacements = selection.parameters
+    if "opinion_tolerance_policy" in protocol and "opinion_tolerance" in replacements:
+        protocol["opinion_tolerance_policy"] = "fixed"
     for parameter in ("bins", "quadrature", "dt"):
         if parameter in replacements:
             protocol["numerical_baseline"][parameter] = replacements[parameter]
@@ -213,6 +222,7 @@ def apply_selection(plan: MainPlan, selection: ExperimentSelection | None = None
     """Copy a design, split population parts, replace parameters and deduplicate."""
     selection = selection or ExperimentSelection()
     output = deepcopy(plan)
+    match_opinion_tolerance = plan["analysis_protocol"].get("opinion_tolerance_policy") == "match_epsilon"
     tasks: dict[str, dict] = {}
     for source in plan["tasks"]:
         available = (source["kind"],) if source["kind"] != "micro" or source.get("execution") == "micro_only" \
@@ -220,7 +230,7 @@ def apply_selection(plan: MainPlan, selection: ExperimentSelection | None = None
         for part in available:
             if part not in selection.parts:
                 continue
-            task = _selected_task(source, cast(Part, part), selection)
+            task = _selected_task(source, cast(Part, part), selection, match_opinion_tolerance=match_opinion_tolerance)
             if task is None:
                 continue
             previous = tasks.setdefault(task["id"], task)

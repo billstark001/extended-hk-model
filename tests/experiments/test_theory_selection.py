@@ -43,15 +43,28 @@ def test_physical_replacements_and_observation_times_apply_to_each_part():
     plan = design("main_smoke", selection=selection)
     assert {t["kind"] for t in plan["tasks"]} == {"measure", "micro", "pair"}
     assert all(t["parameters"]["horizon"] == .08 for t in plan["tasks"])
+    assert all(t["parameters"]["opinion_tolerance"] == .3 for t in plan["tasks"])
     assert all(t["request_options"]["snapshot_taus"] == [0, .04, .08] for t in plan["tasks"])
     assert all("stopping" not in t["request_options"] for t in plan["tasks"])
     assert plan["analysis_protocol"]["maximum_horizon_tau"] == .08
     assert plan["analysis_protocol"]["confidence_radii"] == [.3]
+    assert plan["analysis_protocol"]["opinion_tolerance_policy"] == "match_epsilon"
     assert plan["analysis_protocol"]["main_snapshot_tau"] <= .08
     measure = design("smoke_scaling", selection=ExperimentSelection(parts=("measure",), parameters={"dt": .5}))
     assert all(t["parameters"]["dt"] == .5 for t in measure["tasks"])
     with pytest.raises(ValueError, match="require dt=1"):
         design("smoke_matched", selection=ExperimentSelection(parameters={"dt": .5}))
+
+
+def test_explicit_recommendation_support_keeps_an_independent_platform_policy():
+    plan = design(
+        "main_smoke",
+        selection=ExperimentSelection(parameters={"epsilon": .3, "opinion_tolerance": .4}),
+    )
+    assert {(task["parameters"]["epsilon"], task["parameters"]["opinion_tolerance"]) for task in plan["tasks"]} == {
+        (.3, .4)
+    }
+    assert plan["analysis_protocol"]["opinion_tolerance_policy"] == "fixed"
 
 
 def test_parameter_replacements_recompute_ids_and_union_roles_after_collapsing_coordinates():
@@ -77,6 +90,15 @@ def test_manuscript_blueprint_remains_exact_and_derivations_are_explicit():
     assert {t["kind"] for t in derived["tasks"]} == {"pair"}
     assert derived["selection"]["parts"] == ["pair"]
     assert fingerprint(derived) != SMOKE_DESIGN_FINGERPRINT
+
+
+def test_derived_historical_blueprint_keeps_its_fixed_platform_support():
+    plan = design(
+        "manuscript_20261012_smoke", selection=ExperimentSelection(parameters={"epsilon": .3})
+    )
+    assert {(task["parameters"]["epsilon"], task["parameters"]["opinion_tolerance"]) for task in plan["tasks"]} == {
+        (.3, .4)
+    }
 
 
 def test_cli_selection_is_round_trip_json_and_rejects_invalid_coordinates():
