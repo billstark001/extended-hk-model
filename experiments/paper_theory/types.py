@@ -51,6 +51,7 @@ class NumericalBaseline(TypedDict):
 
 
 class AnalysisProtocol(ReleaseProtocol):
+    terminal_peak_protocol: NotRequired[dict[str, Any]]
     solver_protocol: NotRequired[str]
     scientific_methods: NotRequired[list[str]]
     initial_laws: NotRequired[dict[str, str]]

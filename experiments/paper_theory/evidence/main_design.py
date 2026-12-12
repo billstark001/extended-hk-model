@@ -1,6 +1,6 @@
 """Formal manuscript designs: recommendation, scaling, controls and two ensembles."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import product
 from math import ceil
 from typing import cast
@@ -56,6 +56,8 @@ class StudySettings:
     adaptive_stopping: bool = True
     prefix_minimum: float = 30.0
     main_snapshot_tau: float = 24.0
+    topic_parameters: dict[str, dict] = field(default_factory=dict)
+    numerical_reference_bins: int | None = None
 
 
 def stopping_options(p: Parameters) -> StoppingOptions:
@@ -88,6 +90,10 @@ class StudyDesign:
         self.snapshots = sorted({min(t, settings.horizon) for t in (*settings.snapshot_taus, settings.horizon)})
         self.tasks: dict[str, Task] = {}
 
+    def topic_base(self, topic: str) -> Parameters:
+        """Apply scientific topic defaults before per-trajectory coordinates."""
+        return replace(self.base, **self.settings.topic_parameters.get(topic, {}))
+
     def add(self, kind: TaskKind, p: Parameters, role: MainRole, **extra: Unpack[MicroTaskFields]) -> None:
         for epsilon in self.settings.epsilons:
             setting = replace(p, epsilon=epsilon)
@@ -106,7 +112,7 @@ class StudyDesign:
 
     def recommendation(self) -> None:
         for rule, (rec, z), ratio in product(("hk", "deffuant"), KERNELS, self.settings.rates):
-            self.add("measure", replace(self.base, dynamics=rule, recommender=rec, steepness=z, ratio=ratio), "effects")
+            self.add("measure", replace(self.topic_base("recommendation"), dynamics=rule, recommender=rec, steepness=z, ratio=ratio), "effects")
 
     def scaling(self) -> None:
         for rule, (rec, z), ratio, alpha in product(
@@ -114,7 +120,7 @@ class StudyDesign:
         ):
             self.add(
                 "measure",
-                replace(self.base, dynamics=rule, recommender=rec, steepness=z, ratio=ratio, alpha=alpha),
+                replace(self.topic_base("scaling"), dynamics=rule, recommender=rec, steepness=z, ratio=ratio, alpha=alpha),
                 "scaling",
             )
 
@@ -124,7 +130,7 @@ class StudyDesign:
         ):
             self.add(
                 "measure",
-                replace(self.base, dynamics=rule, recommender=rec, steepness=z, bins=bins, quadrature=quad, dt=dt),
+                replace(self.topic_base("numerics"), dynamics=rule, recommender=rec, steepness=z, bins=bins, quadrature=quad, dt=dt),
                 "numerics",
             )
 
@@ -158,7 +164,7 @@ class StudyDesign:
             self.add(
                 "micro",
                 replace(
-                    self.base, dynamics=rule, recommender=rec, steepness=z, population=self.settings.matched_population
+                    self.topic_base("matched"), dynamics=rule, recommender=rec, steepness=z, population=self.settings.matched_population
                 ),
                 "matched",
                 initial=initial,
@@ -169,6 +175,8 @@ class StudyDesign:
             )
 
     def freeze(self, profile: MainProfile, topics: tuple[MainTopic, ...]) -> MainPlan:
+        from .peak_observations import TERMINAL_PEAK_PROTOCOL
+
         # Preserve the original union's order, including overlapping smoke cohorts.
         for topic in ("recommendation", "scaling", "numerics", "population", "matched"):
             if topic in topics:
@@ -176,8 +184,9 @@ class StudyDesign:
         s = self.settings
         protocol: AnalysisProtocol = {
             **PROTOCOL,
+            "terminal_peak_protocol": TERMINAL_PEAK_PROTOCOL,
             "prefix_taus": [t for t in self.snapshots if t >= s.prefix_minimum] or [s.horizon],
-            "numerical_baseline": {"bins": s.bins, "quadrature": s.quadrature, "dt": 1.0},
+            "numerical_baseline": {"bins": s.numerical_reference_bins or s.bins, "quadrature": s.quadrature, "dt": 1.0},
             "main_population_bins": s.bins,
             "main_population_quadrature": s.quadrature,
             "population_horizon_tau": s.population_horizon,
@@ -189,8 +198,8 @@ class StudyDesign:
             "baseline_epsilon": 0.4,
             "confidence_radii": list(s.epsilons),
             "matched_population": s.matched_population,
-            "matched_bins": s.bins,
-            "matched_quadrature": s.quadrature,
+            "matched_bins": self.topic_base("matched").bins,
+            "matched_quadrature": self.topic_base("matched").quadrature,
             "minimum_plateau_tau": 120.0,
             "adaptive_measure_stopping": s.adaptive_stopping,
             "maximum_horizon_tau": s.horizon,
@@ -207,4 +216,13 @@ def design(
     horizon = 480.0 if horizon is None else horizon
     if not 480 <= horizon < float("inf"):
         raise ValueError("formal main horizon must be finite and >=480")
-    return apply_selection(StudyDesign(StudySettings(horizon=horizon)).freeze(profile, topics), selection)
+    settings = StudySettings(
+        horizon=horizon,
+        alphas=(0.08, 0.04, 0.02, 0.01, 0.005, 0.0025),
+        controls=((81, 33, 1.0), (161, 33, 1.0), (241, 33, 1.0), (321, 33, 1.0),
+                  (241, 9, 1.0), (241, 33, 0.5)),
+        numerical_reference_bins=321,
+        topic_parameters={topic: {"bins": 241, "opinion_method": "measure_moving"}
+                          for topic in ("recommendation", "scaling", "numerics", "matched")},
+    )
+    return apply_selection(StudyDesign(settings).freeze(profile, topics), selection)

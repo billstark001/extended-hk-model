@@ -28,7 +28,7 @@ def test_aggregate_is_the_deduplicated_union_of_named_topics(prefix):
     assert combined == {t["id"]: {k: v for k, v in t.items() if k != "roles"} for t in aggregate["tasks"]}
     assert "closure" not in {r for t in aggregate["tasks"] for r in t["roles"]}
     if prefix == "main":
-        assert Counter(t["kind"] for t in aggregate["tasks"]) == {"measure": 738, "micro": 1056, "pair": 228}
+        assert Counter(t["kind"] for t in aggregate["tasks"]) == {"measure": 840, "micro": 1056, "pair": 228}
 
 
 LEGACY_PROFILES = tuple(f"main_{t}" for t in TOPICS) + tuple(f"main_smoke_{t}" for t in TOPICS)

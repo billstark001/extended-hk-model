@@ -20,7 +20,7 @@ def test_formal_design_predeclares_long_tail_scaling_and_population_controls():
         ("structure_random_l0", 4.0),
     }
     scaling = [t for t in tasks if "scaling" in t["roles"]]
-    assert {t["parameters"]["alpha"] for t in scaling} == {0.0025, 0.005, 0.01, 0.02, 0.04}
+    assert {t["parameters"]["alpha"] for t in scaling} == {0.0025, 0.005, 0.01, 0.02, 0.04, 0.08}
     assert {t["parameters"]["horizon"] for t in tasks} == {120.0, 480.0}
     population = [t for t in tasks if "population" in t["roles"]]
     assert {t["parameters"]["population"] for t in population} == {250, 500, 1000, 2000}
