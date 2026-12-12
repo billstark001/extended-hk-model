@@ -18,6 +18,8 @@ def launch(args):
     args.micro_root = args.micro_root or siblings / "social-media-models"
     from common.runtime.concurrency import validate_concurrency
 
+    if getattr(args, "task_scope", None) is not None and set(getattr(args, "phase", None) or ()) != {"run"}:
+        raise ValueError("a task scope requires only the run phase; export its subset for separate analysis")
     validate_concurrency(args.concurrency)
     if args.spool_mib < 64:
         raise ValueError("spool-mib must be >=64")
@@ -124,6 +126,7 @@ def run(args, work, publish):
             profile=profile,
             horizon=args.horizon,
             selection=getattr(args, "selection", None),
+            task_scope=getattr(args, "task_scope", None),
             backend=args.backend,
             binary=None,
             engine=None,
@@ -143,7 +146,9 @@ def run(args, work, publish):
         status = workflow.status
         status.action, status.operation = "run", "plan"
         atomic_json(attempt / "status.json", status)
-        study.plan()
+        frozen = study.plan()
+        if options.task_scope is not None:
+            atomic_json(attempt / "task_scope.json", options.task_scope.receipt(frozen))
         shutil.copyfile(directory / "plan.json", publish / "plan.json")
         atomic_json(
             publish / "run_location.json",
@@ -186,7 +191,7 @@ def run(args, work, publish):
         def diagnostic(action, error):
             from common.runtime.failures import BatchTaskError
 
-            if action == "run" and isinstance(error, BatchTaskError):
+            if action == "run" and isinstance(error, BatchTaskError) and options.task_scope is None:
                 try:
                     workflow.dispatch("analyze")
                 except Exception as diagnostic_error:
@@ -194,7 +199,12 @@ def run(args, work, publish):
 
         workflow.sequence(phases, after_failure=diagnostic)
         status.state = "complete"
-        print(f"Completed {', '.join(phases)}; local analysis destination: {publish}", flush=True)
+        if options.task_scope is not None:
+            count = len(options.task_scope.select(frozen["tasks"]))
+            print(f"Completed selected run scope: {count}/{len(frozen['tasks'])} frozen tasks; "
+                  f"scope receipt: {attempt / 'task_scope.json'}", flush=True)
+        else:
+            print(f"Completed {', '.join(phases)}; local analysis destination: {publish}", flush=True)
     except BaseException as error:
         status.state = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
         status.error = str(error)

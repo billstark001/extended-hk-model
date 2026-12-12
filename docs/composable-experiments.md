@@ -31,6 +31,26 @@ python -m experiments.paper_theory plan --profile recommendation --part measure 
 
 Use the public representation identifiers accepted by `Parameters`; invalid parameter or request names fail during planning. `--request NAME=JSON` replaces recording, stopping or resource options, including `snapshot_taus`. Process branches sharing an initial state schedule one deterministic `pair` task. Task identities depend on their execution specification, not their batch directory or topic membership.
 
+## Execute a subset of a frozen plan
+
+`--task-where NAME=JSON` limits this invocation to existing frozen tasks. It uses the same coordinate names as `--where`, plus `kind` and `id`; repeated values of one coordinate form a union, and different coordinates intersect. `--task-ids-file PATH` reads a nonempty JSON array of unique task IDs and intersects it with any coordinate filters. Unknown IDs and an empty resulting scope fail. These operational options preserve the complete original plan, scientific selection, task identities, producer bindings and cache validation. They can change between invocations without changing the scientific experiment.
+
+```powershell
+python -m experiments.paper_theory resume --run-dir ORIGINAL_WORK --publish-dir ORIGINAL_EXPORT --phase run --task-where epsilon=0.4
+python -m experiments.paper_theory resume --run-dir ORIGINAL_WORK --publish-dir ORIGINAL_EXPORT --phase run --task-ids-file selected-task-ids.json
+```
+
+Subset execution requires `--phase run`. It validates and skips completed selected tasks through the owning run's original cache, and schedules only the remaining selected tasks. Each attempt writes `task_scope.json` in its local control directory, recording the original plan fingerprint, full plan count and every selected ID. Completing this invocation means the selected scope completed; the full plan may remain incomplete. `status` continues to report the complete frozen plan.
+
+Export the same scope to a separate portable source before composing it with other experiments:
+
+```powershell
+python -m experiments.paper_theory export --run-dir ORIGINAL_WORK --output-dir SELECTED_SOURCE --task-where epsilon=0.4
+python -m experiments.paper_theory analyze --source measure=SELECTED_SOURCE --source measure=OTHER_WORK --output-dir COMBINED
+```
+
+The derived source contains the selected tasks and the authenticated original plan, with original producer identities and raw hashes. Selected tasks without records remain missing in its coverage; unselected tasks do not enter the combined analysis. Repeating the same export refreshes its records. Changing the selected task set requires a new destination. `export` launches no solver and does not modify the original data. This is explicit reuse at the scientific data IO boundary; it does not copy another run's raw files into a new run's cache.
+
 `--request max_request_working_set_bytes=1073741824` explicitly permits a 1 GiB estimated working set per mesoscopic request. The option accepts a positive integer byte count; omission retains the Go solver's default limit. Current B321 moving HK controls exceed the default 512 MiB estimate, so select a larger budget when the machine has sufficient memory for the requested concurrency. This resource option remains in authenticated task/cache specifications but does not distinguish scientific pairing coordinates or change the numerical equations.
 
 ## Compose offline analysis inputs

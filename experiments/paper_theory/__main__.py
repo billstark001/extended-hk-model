@@ -14,7 +14,7 @@ from .evidence.design import PROFILES
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "action", choices=("plan", "run", "resume", "analyze", "plot", "status", "fit-slot", "plot-slot", "illustrate")
+        "action", choices=("plan", "run", "resume", "export", "analyze", "plot", "status", "fit-slot", "plot-slot", "illustrate")
     )
     p.add_argument("--illustration", choices=("all", "finite-exposure", "rewiring-eligibility"), default="all")
     p.add_argument("--profile", choices=PROFILES, help="scientific experiment or collection; main/main_smoke select all five topics")
@@ -24,6 +24,10 @@ def parser():
                    help="override a parameter; solver/grid choices apply to mesoscopic parts")
     p.add_argument("--where", action="append", metavar="NAME=JSON",
                    help="select existing design coordinates; repeated names select their union")
+    p.add_argument("--task-where", action="append", metavar="NAME=JSON",
+                   help="run/resume/export only: select frozen tasks without changing the plan; repeated names select their union")
+    p.add_argument("--task-ids-file", type=Path, metavar="PATH",
+                   help="run/resume/export only: JSON array of frozen task IDs, intersected with --task-where")
     p.add_argument("--request", dest="request_overrides", action="append", metavar="NAME=JSON",
                    help="override a scientific recording/stopping request option")
     p.add_argument("--source", action="append", metavar="[PART=]PATH",
@@ -80,13 +84,20 @@ def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
     from .evidence.selection import parse_selection
+    from .evidence.task_scope import parse_task_scope
 
     try:
         a.selection = (
             parse_selection(a.part, a.parameter_overrides, a.where, a.request_overrides)
             if any((a.part, a.parameter_overrides, a.where, a.request_overrides)) else None
         )
-    except ValueError as error:
+        task_ids = None
+        if a.task_ids_file is not None:
+            task_ids = json.loads(a.task_ids_file.read_text(encoding="utf-8"))
+            if not isinstance(task_ids, list):
+                raise ValueError("--task-ids-file must contain a JSON array")
+        a.task_scope = parse_task_scope(a.task_where, task_ids) if a.task_where or a.task_ids_file else None
+    except (OSError, ValueError) as error:
         p.error(str(error))
     try:
         a.plot_parameters = None
@@ -98,6 +109,11 @@ def main(argv=None):
         p.error(str(error))
     if (a.figure or a.plot_set) and a.action not in ("plot", "run", "resume"):
         p.error("--figure and --plot-set belong to plot/run/resume")
+    if a.task_scope is not None:
+        if a.action not in ("run", "resume", "export"):
+            p.error("--task-where and --task-ids-file belong to run/resume/export")
+        if a.action in ("run", "resume") and set(a.phase or ()) != {"run"}:
+            p.error("task filters require --phase run; export the selected tasks before separate analysis")
     if a.source:
         if a.action != "analyze":
             p.error("--source is an analysis input; use a separate analyze command")
@@ -127,7 +143,7 @@ def main(argv=None):
     if a.run_dir and (a.run_dir / "plan.json").is_file():
         saved_plan = json.loads((a.run_dir / "plan.json").read_text())
         saved_profile = saved_plan.get("profile")
-    if (a.profile == "network_snapshot" or saved_profile == "network_snapshot") and a.selection is None and "selection" not in saved_plan:
+    if (a.profile == "network_snapshot" or saved_profile == "network_snapshot") and a.selection is None and a.task_scope is None and "selection" not in saved_plan and a.action != "export":
         from .evidence.network_snapshot import dispatch
 
         return dispatch(a)
@@ -165,6 +181,14 @@ def main(argv=None):
             plot=a.action == "plot-slot",
         )
     directory = dataset_directory(a.run_dir)
+    if a.action == "export":
+        if a.output_dir is None:
+            p.error("export requires --output-dir")
+        from .evidence.bundle import export_raw
+
+        selected = a.task_scope.select(read_plan(directory / "plan.json")["tasks"]) if a.task_scope else None
+        return export_raw(directory, a.output_dir, force=a.force,
+                          task_ids=[task["id"] for task in selected] if selected is not None else None)
     if a.action == "plot":
         from .evidence.figures import plot
 

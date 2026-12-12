@@ -103,6 +103,11 @@ class TheoryStudy:
     def run(self):
         a = self.args
         candidate = self.plan()
+        scope = getattr(a, "task_scope", None)
+        tasks = scope.select(candidate["tasks"]) if scope is not None else candidate["tasks"]
+        if scope is not None:
+            print(f"Executing {len(tasks)}/{len(candidate['tasks'])} frozen tasks; "
+                  "the complete plan is unchanged", flush=True)
         binary = a.binary or self.root / "bin" / "smp-kinetic"
         manifest = json.loads((self.build_dir / "manifest.json").read_text())
         engine = Path(getattr(a, "engine", None) or manifest["binary"])
@@ -112,7 +117,7 @@ class TheoryStudy:
         failures = []
         with task_lock(self.directory, store):
             for kind in ("measure", "micro", "pair"):
-                selected = [t for t in candidate["tasks"] if t["kind"] == kind]
+                selected = [t for t in tasks if t["kind"] == kind]
                 if not selected:
                     continue
                 adapter = (
