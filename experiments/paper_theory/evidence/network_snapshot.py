@@ -1,7 +1,7 @@
 """Independent, local-by-default SMP full-state snapshot task for Figure 1(a)."""
 
 import json
-import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -183,7 +183,7 @@ def dispatch(args):
                     directory / "build",
                     args.meso_root or siblings / "social-media-mesoscopic-models",
                     args.micro_root or siblings / "social-media-models",
-                    args.backend or ("accelerate" if os.uname().sysname == "Darwin" else "purego"),
+                    args.backend or ("accelerate" if sys.platform == "darwin" else "purego"),
                 )
                 task = cast(MicroTask, candidate["tasks"][0])
                 payload = dict(population_request(task))

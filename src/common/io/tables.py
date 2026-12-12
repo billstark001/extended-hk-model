@@ -6,6 +6,19 @@ import math
 
 from common.io.atomic import atomic_path
 
+CSV_FIELD_LIMIT = 64 << 20
+
+
+def csv_dict_reader(stream):
+    """Read scientific JSON cells up to 64 MiB, preserving larger caller limits.
+
+    Python's default 128 KiB cap is smaller than a B321 moving ledger. The
+    parser limit is process-wide, so raise it monotonically instead of restoring
+    a smaller value while another reader may still be consuming its stream.
+    """
+    csv.field_size_limit(max(csv.field_size_limit(), CSV_FIELD_LIMIT))
+    return csv.DictReader(stream)
+
 
 def _csv_value(value):
     if isinstance(value, (dict, list, tuple)):
@@ -41,7 +54,7 @@ def table(path, rows):
 def numeric_rows(path):
     """Read CSV rows, parsing numeric cells and representing empty cells as NaN."""
     with path.open() as stream:
-        rows = list(csv.DictReader(stream))
+        rows = list(csv_dict_reader(stream))
     for row in rows:
         for key, value in row.items():
             try:

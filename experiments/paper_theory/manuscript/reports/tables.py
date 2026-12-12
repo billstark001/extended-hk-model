@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import csv
+from common.io.tables import csv_dict_reader
 
 
 def read_table(path):
     """Return saved CSV rows as field dictionaries."""
     with path.open() as f:
-        return list(csv.DictReader(f))
+        return list(csv_dict_reader(f))
 
 
 def number(row, key):

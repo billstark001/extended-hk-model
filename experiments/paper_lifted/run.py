@@ -144,7 +144,7 @@ def launch(args):
     root = args.work_dir.resolve()
     if args.work_dir.is_symlink():
         raise ValueError("real output directory required")
-    if str(root).startswith("/Volumes/") and not Path(*root.parts[:3]).is_mount():
+    if str(root).startswith("/Volumes/") and not os.path.ismount(Path(*root.parts[:3])):
         raise ValueError("output volume is not mounted")
     phases = tuple(
         name

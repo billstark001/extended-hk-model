@@ -9,11 +9,13 @@ import json
 
 import numpy as np
 
+from common.io.tables import csv_dict_reader
+
 
 def read_csv(root, family, name):
     """Read one validation family analysis table below a frozen run root."""
     with (root / family / "analysis" / name).open() as f:
-        return list(csv.DictReader(f))
+        return list(csv_dict_reader(f))
 
 
 def number(row, key):
