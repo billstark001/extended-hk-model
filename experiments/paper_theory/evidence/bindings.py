@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import cast
 
 from common.experiments.lifecycle import read_owned
+from common.experiments.plans import read_plan
 from common.io.json import atomic_json, sha
 from common.runtime.go import engine_manifest, source_manifest
 from theory.runtime import measure as schema
@@ -21,8 +22,12 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
     old = None
     if args.resume:
         old = cast(RunManifest, read_owned(manifest, work))
+        # Frozen scientific plans are self-contained. A retired planning preset
+        # remains readable without registering it as a new-run CLI alias.
         if canonical_profile(old["profile"]) not in PROFILES:
-            raise ValueError("resume requires a canonical main task profile")
+            plan_path = work / "evidence" / old["profile"] / "plan.json"
+            if not plan_path.exists() or read_plan(plan_path)["profile"] != old["profile"]:
+                raise ValueError("resume requires a canonical profile or its authenticated frozen plan")
         for name in ("profile", "backend", "horizon"):
             explicit = getattr(args, name)
             saved = old[name]
@@ -34,9 +39,22 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
             if explicit is not None and not agrees:
                 raise ValueError(f"resume cannot change {name}; use a new run")
             setattr(args, name, saved)
+        explicit_selection = getattr(args, "selection", None)
+        if explicit_selection is not None and explicit_selection.to_dict() != old.get("selection"):
+            raise ValueError("resume cannot change selection; use a new run")
+        if "selection" in old:
+            from .selection import ExperimentSelection
+
+            args.selection = ExperimentSelection.from_dict(old["selection"])
     else:
         args.profile = args.profile or "main"
         args.backend = args.backend or ("accelerate" if sys.platform == "darwin" else "purego")
+        if getattr(args, "selection", None) is None and args.profile not in (
+            design.MANUSCRIPT, design.MANUSCRIPT_SMOKE, "network_snapshot"
+        ):
+            from .selection import ExperimentSelection
+
+            args.selection = ExperimentSelection()
     engine = Path(__file__).resolve().parents[1] / "runtime" / "engine"
     candidate: RunManifest = {
         "schema": 1,
@@ -52,7 +70,10 @@ def settings(work: Path, publish: Path, args) -> RunManifest:
         },
         "request_schema_sha256": sha(Path(schema.__file__)),
     }
-    contract = design.reproduction_contract(args.profile, args.horizon)
+    selection = getattr(args, "selection", None)
+    if selection is not None:
+        candidate["selection"] = selection.to_dict()
+    contract = design.reproduction_contract(args.profile, args.horizon) if selection is None else None
     if contract is not None:
         candidate["reproduction_contract"] = contract
     if old is not None:

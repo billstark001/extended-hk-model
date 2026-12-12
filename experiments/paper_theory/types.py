@@ -28,6 +28,7 @@ MainProfile: TypeAlias = Literal[
     "smoke_matched",
     "smoke_population",
     "network_snapshot",
+    "composed",
     # Frozen pre-rename profiles retain their original bytes and identities.
     "main_recommendation",
     "main_smoke_recommendation",
@@ -50,6 +51,12 @@ class NumericalBaseline(TypedDict):
 
 
 class AnalysisProtocol(ReleaseProtocol):
+    solver_protocol: NotRequired[str]
+    scientific_methods: NotRequired[list[str]]
+    initial_laws: NotRequired[dict[str, str]]
+    shared_initial_state: NotRequired[bool]
+    initial_law_scope: NotRequired[str]
+    claim_scope: NotRequired[str]
     numerical_baseline: NumericalBaseline
     main_population_bins: int
     main_population_quadrature: int
@@ -74,6 +81,7 @@ class MainPlan(TypedDict):
     profile: MainProfile
     analysis_protocol: AnalysisProtocol
     tasks: list[Task]
+    selection: NotRequired[dict[str, Any]]
 
 
 class FrozenMainPlan(MainPlan):
@@ -90,11 +98,12 @@ class RunManifest(TypedDict):
     sources: ScientificSources
     request_schema_sha256: str
     reproduction_contract: NotRequired[dict[str, Any]]
+    selection: NotRequired[dict[str, Any]]
 
 
 class CoverageRow(TypedDict):
     id: str
-    kind: Literal["measure", "micro"]
+    kind: Literal["measure", "micro", "pair"]
     roles: str
     complete: bool
 
@@ -116,6 +125,8 @@ class EvidenceReport(TypedDict):
     early_stopped_measure: int
     observed_measure_horizon_range: list[float]
     micro: int
+    pair: NotRequired[int]
+    matched_comparisons: NotRequired[int]
     conditional_cohorts: int
     confirmed_measure_rows: int
     analysis_protocol: AnalysisProtocol

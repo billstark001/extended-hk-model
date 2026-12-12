@@ -28,6 +28,14 @@ def method_metadata(parameters):
     }
 
 
+def record_metadata(task):
+    return method_metadata({
+        **task["parameters"],
+        **({"producer_cohort": task["analysis_cohort"], "micro_producer": task.get("micro_producer", ""),
+            "pair_producer": task.get("pair_producer", "")} if "analysis_cohort" in task else {}),
+    })
+
+
 def comparison_fields(frame, bins):
     """Return the declared B-cell observation, never infer a grid from atoms."""
     moving = np.asarray(frame.get("positions", [])).size > 0
@@ -51,6 +59,35 @@ def actual_fields(frame, bins):
         return positions, rho, edge.reshape(positions.size, positions.size)
     rho, edge = comparison_fields(frame, bins)
     return -1 + (np.arange(bins) + 0.5) * (2 / bins), rho, edge
+
+
+def independent_observations(bundle, tasks, tables):
+    """Keep useful scalar evidence when either half of a matched study is absent."""
+    for task in tasks:
+        is_pair = task["kind"] == "pair"
+        record = bundle.prediction(task, fields=False) if is_pair else bundle.record(task, fields=False)
+        result = record["result"]
+        frames = result["pair"]["frames"] if is_pair else result["frames"]
+        prefix = "" if is_pair else "exact_"
+        kind = "pair" if is_pair else "micro"
+        p = task["parameters"]
+        md = {
+            **method_metadata(p), "id": task["id"], "initial": task["initial"],
+            "initial_hash": result["initial_hash"], "initial_seed": task["initial_seed"],
+            "process_seed": "" if is_pair else task["process_seed"],
+            "producer_cohort": task.get("analysis_cohort", ""),
+            "micro_producer": task.get("micro_producer", ""), "pair_producer": task.get("pair_producer", ""),
+        }
+        for frame in frames:
+            tables.add(kind + "_energy.csv", {
+                **md, "step": frame["step"], "tau": frame["time"] * p["alpha"],
+                **{name + "_energy": frame[prefix + name + "_energy"] for name in ("node", "edge")},
+            })
+        final = frames[-1]
+        tables.add(kind + "_summary.csv", {
+            **md, "observed_horizon_tau": final["time"] * p["alpha"],
+            **{name: final.get(prefix + name, "") for name in ("variance", "discordant", "node_energy", "edge_energy")},
+        })
 
 
 class Tables:
@@ -79,11 +116,11 @@ def matched_bands(records, protocol, tables):
     for record in records:
         t = record["task"]
         if "matched" in t["roles"]:
-            groups[(tuple(t["parameters"].items()), t["initial"])].append(record)
+            groups[(tuple(t["parameters"].items()), t.get("analysis_cohort", ""), t["initial"])].append(record)
     for members in groups.values():
         members.sort(key=lambda r: r["task"]["branch"])
         t, first = members[0]["task"], members[0]["result"]
-        p = method_metadata(t["parameters"])
+        p = record_metadata(t)
         tau = np.array([f["time"] for f in first["frames"]]) * p["alpha"]
         pt = np.array([f["time"] for f in first["pair"]["frames"]]) * p["alpha"]
         for record in members:
@@ -126,9 +163,9 @@ def representative_fields(records, protocol, tables):
             and p["population"] == protocol["matched_population"]
             and t["initial"] == 0
         ):
-            groups[tuple(p.items())].append(record)
+            groups[(tuple(p.items()), t.get("analysis_cohort", ""))].append(record)
     for members in groups.values():
-        p = method_metadata(members[0]["task"]["parameters"])
+        p = record_metadata(members[0]["task"])
         at = protocol["main_snapshot_tau"]
 
         def snapshot(frames):
@@ -237,9 +274,9 @@ def population_variation(records, tables):
     for record in records:
         t = record["task"]
         if "population" in t["roles"]:
-            groups[tuple(t["parameters"].items())].append(record)
+            groups[(tuple(t["parameters"].items()), t.get("analysis_cohort", ""))].append(record)
     for members in groups.values():
-        p = method_metadata(members[0]["task"]["parameters"])
+        p = record_metadata(members[0]["task"])
         initials = sorted({r["task"]["initial"] for r in members})
         cohorts = [
             sorted([r for r in members if r["task"]["initial"] == g], key=lambda r: r["task"]["branch"])

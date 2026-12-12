@@ -7,6 +7,7 @@ from common.io.json import fingerprint
 
 from ..types import MainPlan, MainProfile, MainTopic
 from . import main_design, main_smoke_design, manuscript_design
+from .selection import ExperimentSelection, apply_selection
 
 MANUSCRIPT = "manuscript_20261012"
 MANUSCRIPT_SMOKE = "manuscript_20261012_smoke"
@@ -66,16 +67,22 @@ def is_smoke(profile: str) -> bool:
     return all(smoke for _, smoke in REGISTRY.select(canonical_profile(profile)))
 
 
-def design(profile: MainProfile = "main", horizon: float | None = None) -> MainPlan:
+def design(
+    profile: MainProfile = "main", horizon: float | None = None, *, selection: ExperimentSelection | None = None
+) -> MainPlan:
     if profile in (MANUSCRIPT, MANUSCRIPT_SMOKE):
-        return cast(MainPlan, manuscript_design.design(smoke=profile == MANUSCRIPT_SMOKE, horizon=horizon))
+        plan = cast(MainPlan, manuscript_design.design(smoke=profile == MANUSCRIPT_SMOKE, horizon=horizon))
+        # The historical blueprint is an immutable scientific IO contract.
+        # A requested selection is an explicitly identified derived design.
+        return apply_selection(plan, selection) if selection is not None else plan
     if profile == "network_snapshot":
         from .network_snapshot import design as snapshot_design
 
-        return snapshot_design(horizon)
+        plan = snapshot_design(horizon)
+        return apply_selection(plan, selection) if selection is not None else plan
     selected = REGISTRY.select(profile)
     module = main_smoke_design if all(smoke for _, smoke in selected) else main_design
     # The two modules are independently typed; avoid losing their callable type.
     if module is main_smoke_design:
-        return main_smoke_design.design(profile, tuple(t for t, _ in selected), horizon)
-    return main_design.design(profile, tuple(t for t, _ in selected), horizon)
+        return main_smoke_design.design(profile, tuple(t for t, _ in selected), horizon, selection=selection)
+    return main_design.design(profile, tuple(t for t, _ in selected), horizon, selection=selection)

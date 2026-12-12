@@ -25,11 +25,14 @@ def test_scaling_design_keeps_q_over_alpha_and_scaled_horizon():
 
 def test_population_design_separates_initials_from_process_branches():
     tasks = design("smoke_population")["tasks"]
-    assert len(tasks) == 80
+    micro = [t for t in tasks if t["kind"] == "micro"]
+    predictions = [t for t in tasks if t["kind"] == "pair"]
+    assert len(micro) == 80 and len(predictions) == 40
     assert {t["parameters"]["degree"] for t in tasks} == {15}
     assert {t["parameters"]["recommendations"] for t in tasks} == {10}
     assert len({t["initial_seed"] for t in tasks}) == 2
-    assert len({t["process_seed"] for t in tasks}) == 4
+    assert len({t["process_seed"] for t in micro}) == 4
+    assert {t["process_seed"] for t in predictions} == {0}
 
 
 def test_first_step_is_saved_without_fabricating_other_observables(tmp_path):

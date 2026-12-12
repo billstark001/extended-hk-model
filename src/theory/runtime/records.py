@@ -20,10 +20,30 @@ def scientific_arrays(value):
     return promote_arrays(value, ARRAY_FIELDS)
 
 
-def read_micro(path: PathInput, *, record: MicroRecord | None = None) -> ResolvedMicroRecord:
-    """Resolve a shared pair in memory; optionally reuse an already decoded record."""
+def read_micro(
+    path: PathInput, *, record: MicroRecord | None = None, resolve_pair: bool = True
+) -> ResolvedMicroRecord:
+    """Read a micro trace, optionally resolving its historical coupled pair.
+
+    ``resolve_pair=False`` authenticates no external prediction file. The stored
+    microscopic payload and any embedded pair/reference metadata stay intact,
+    so a caller can export the microscopic evidence independently of that pair.
+    """
     path = Path(path)
     record = cast(MicroRecord, read_record(path)) if record is None else record
+    if not resolve_pair:
+        result = record["result"]
+        if not isinstance(result.get("frames"), list) or not isinstance(result.get("initial_hash"), str):
+            raise ValueError("invalid microscopic trace payload")
+    execution = record["task"].get("execution")
+    if execution == "micro_only":
+        if any(name in record["result"] for name in ("pair", "pair_ref", "pair_diagnostics", "pair_frames_fingerprint")):
+            raise ValueError("independent microscopic record contains a coupled pair")
+        return cast(ResolvedMicroRecord, record)
+    if execution is not None:
+        raise ValueError("invalid microscopic execution mode")
+    if not resolve_pair:
+        return cast(ResolvedMicroRecord, record)
     reference = record["result"].get("pair_ref")
     if reference is not None:
         if len(reference["key"]) != 64 or any(c not in "0123456789abcdef" for c in reference["key"]):

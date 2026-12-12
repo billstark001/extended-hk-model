@@ -10,7 +10,7 @@ def scaling_rows(cases, *, population=False):
     groups = defaultdict(list)
     for case in cases:
         # Compare only matching laws, kernels, confidence geometry and resolutions.
-        group = (
+        group: tuple[object, ...] = (
             case["dynamics"],
             case.get("recommender", "random"),
             case.get("steepness", 1),
@@ -20,6 +20,10 @@ def scaling_rows(cases, *, population=False):
             case.get("bins", 161),
             case.get("degree", 15),
             case.get("recommendations", 10),
+            case.get("opinion_tolerance", 0.4),
+            case.get("record_tau"),
+            case.get("horizon"),
+            case.get("initial_specification", "default"),
             case.get("dt", 1),
             case.get("noise_diffusion", 0),
             case.get("confidence_mode", "cell_average"),
@@ -58,6 +62,8 @@ def scaling_rows(cases, *, population=False):
                         "reference_alpha": reference["alpha"],
                         "population": case.get("population", 500),
                         "reference_population": reference.get("population", 500),
+                        **{k: case[k] for k in ("degree", "recommendations", "opinion_tolerance", "bins", "dt",
+                                               "horizon", "record_tau", "initial_specification") if k in case},
                         "energy": name,
                         **{k: v for k, v in case.items() if k == "opinion_method" or k.startswith("moving_")},
                         **curve_distance(reference["tau"], reference[name], case["tau"], case[name]),

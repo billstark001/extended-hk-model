@@ -11,27 +11,37 @@ from common.experiments.lifecycle import Workflow, task_lock
 from common.experiments.plans import freeze_plan, read_plan, write_design
 from common.io.json import atomic_json, fingerprint, sha
 from common.runtime.failures import BatchTaskError
-from theory.runtime.task_adapters import MeasureAdapter, PopulationAdapter
+from theory.runtime.task_adapters import MeasureAdapter, PopulationAdapter, PredictionAdapter
 
 from .evidence.design import MANUSCRIPT, MANUSCRIPT_SMOKE, design, plan_profile
 from .types import FrozenMainPlan, MainProfile
 
 
-def plan(directory: Path, profile: MainProfile, horizon: float | None = None, *, resume=False) -> FrozenMainPlan:
+def plan(directory: Path, profile: MainProfile, horizon: float | None = None, *, resume=False,
+         selection=None) -> FrozenMainPlan:
     if resume:
         frozen = cast(FrozenMainPlan, read_plan(directory / "plan.json"))
         if frozen["profile"] != plan_profile(profile):
             raise ValueError("frozen plan/profile differs from owning run")
+        if selection is not None and frozen.get("selection") != selection.to_dict():
+            raise ValueError("resume cannot change the frozen execution selection")
         if profile in (MANUSCRIPT, MANUSCRIPT_SMOKE):
-            recorded_horizon = frozen["analysis_protocol"]["maximum_horizon_tau"]
-            if horizon is not None and horizon != recorded_horizon:
-                raise ValueError("resume cannot change the manuscript design horizon")
-            expected = design(profile, recorded_horizon)
+            if "selection" in frozen:
+                from .evidence.selection import ExperimentSelection
+
+                # The owning run retains its blueprint horizon separately from
+                # a selected task horizon. Verify the derived blueprint too.
+                expected = design(profile, horizon, selection=ExperimentSelection.from_dict(frozen["selection"]))
+            else:
+                recorded_horizon = frozen["analysis_protocol"]["maximum_horizon_tau"]
+                if horizon is not None and horizon != recorded_horizon:
+                    raise ValueError("resume cannot change the manuscript design horizon")
+                expected = design(profile, recorded_horizon)
             if fingerprint(expected) != frozen["plan_fingerprint"]:
                 raise ValueError("frozen plan differs from the manuscript source blueprint")
     else:
-        frozen = cast(FrozenMainPlan, freeze_plan(directory / "plan.json", design(profile, horizon)))
-    for kind in ("measure", "micro"):
+        frozen = cast(FrozenMainPlan, freeze_plan(directory / "plan.json", design(profile, horizon, selection=selection)))
+    for kind in ("measure", "micro", "pair"):
         selected = [t for t in frozen["tasks"] if t["kind"] == kind]
         if selected:
             write_design(directory / kind / "design.json", selected)
@@ -54,7 +64,8 @@ class TheoryStudy:
         )
 
     def plan(self):
-        return plan(self.directory, self.args.profile, self.args.horizon, resume=getattr(self.args, "resume", False))
+        return plan(self.directory, self.args.profile, self.args.horizon,
+                    resume=getattr(self.args, "resume", False), selection=getattr(self.args, "selection", None))
 
     def build(self):
         from smp_meso_bindings import build_binary
@@ -100,7 +111,7 @@ class TheoryStudy:
         store = getattr(a, "store", None)
         failures = []
         with task_lock(self.directory, store):
-            for kind in ("measure", "micro"):
+            for kind in ("measure", "micro", "pair"):
                 selected = [t for t in candidate["tasks"] if t["kind"] == kind]
                 if not selected:
                     continue
@@ -109,6 +120,8 @@ class TheoryStudy:
                         self.directory / "measure", binary, store, binding_batch=getattr(a, "binding_batch", False)
                     )
                     if kind == "measure"
+                    else PredictionAdapter(self.directory / "pair" / "raw", engine, store)
+                    if kind == "pair"
                     else PopulationAdapter(self.directory / "micro" / "raw", engine, store, force_pairs=a.force)
                 )
                 try:

@@ -17,7 +17,7 @@ from common.types import Record, RuntimeBinding
 Dynamics: TypeAlias = Literal["hk", "deffuant"]
 Recommender: TypeAlias = Literal["random", "opinion_random", "structure_random_l0"]
 Selection: TypeAlias = Literal["weighted", "ranked"]
-TaskKind: TypeAlias = Literal["measure", "micro"]
+TaskKind: TypeAlias = Literal["measure", "micro", "pair"]
 FloatArray: TypeAlias = NDArray[np.float64]
 FloatVector: TypeAlias = FloatArray | Sequence[float]
 NumericArray: TypeAlias = FloatVector | Sequence[Sequence[float | None]]
@@ -83,6 +83,7 @@ class TaskSpecification(MicroTaskFields):
     kind: TaskKind
     parameters: ParametersData
     request_options: MeasureOptions
+    execution: NotRequired[Literal["micro_only", "pair_only"]]
 
 
 class _TaskIdentity(TypedDict):
@@ -98,6 +99,7 @@ class MeasureTask(_TaskIdentity):
 
 class MicroTask(_TaskIdentity):
     kind: Literal["micro"]
+    execution: NotRequired[Literal["micro_only"]]
     initial: int
     branch: int
     initial_seed: int
@@ -105,7 +107,19 @@ class MicroTask(_TaskIdentity):
     selection: Selection
 
 
-Task: TypeAlias = MeasureTask | MicroTask
+class PredictionTask(_TaskIdentity):
+    """An independently owned prediction from a generated microscopic initial state."""
+
+    kind: Literal["pair"]
+    execution: Literal["pair_only"]
+    initial: int
+    branch: int
+    initial_seed: int
+    process_seed: int
+    selection: Selection
+
+
+Task: TypeAlias = MeasureTask | MicroTask | PredictionTask
 
 
 class PairIdentity(TypedDict):
@@ -210,7 +224,7 @@ class SharedPairResult(_MicroIdentity):
 
 
 class MicroResult(_MicroIdentity):
-    """Stored branch: legacy embedded pair or a native shared reference."""
+    """Stored branch; coupled historical runs also retain their pair or reference."""
 
     frames: list[MicroFrame]
     pair: NotRequired[PairTrace]
@@ -224,7 +238,7 @@ class ResolvedMicroResult(_MicroIdentity):
     """Read-only-file view after resolving the shared pair into memory."""
 
     frames: list[MicroFrame]
-    pair: PairTrace
+    pair: NotRequired[PairTrace]
     pair_ref: NotRequired[PairReference]
     pair_diagnostics: NotRequired[ConservationDiagnostics]
     audits: NotRequired[list[dict[str, Any]] | None]
@@ -243,6 +257,7 @@ class AdapterResult(_MicroIdentity):
 MicroRecord: TypeAlias = Record[MicroTask, MicroResult]
 ResolvedMicroRecord: TypeAlias = Record[MicroTask, ResolvedMicroResult]
 PairRecord: TypeAlias = Record[PairTask, SharedPairResult]
+PredictionRecord: TypeAlias = Record[PredictionTask, SharedPairResult]
 
 
 class MeasureResult(TypedDict):

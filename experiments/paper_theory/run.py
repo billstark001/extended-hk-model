@@ -38,6 +38,7 @@ def launch(args):
             f"evidence/{profile}/plan.json",
             f"evidence/{profile}/measure/design.json",
             f"evidence/{profile}/micro/design.json",
+            f"evidence/{profile}/pair/design.json",
         }
         if any(
             p.relative_to(work).as_posix() not in allowed
@@ -122,6 +123,7 @@ def run(args, work, publish):
             action="plan",
             profile=profile,
             horizon=args.horizon,
+            selection=getattr(args, "selection", None),
             backend=args.backend,
             binary=None,
             engine=None,

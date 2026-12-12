@@ -28,7 +28,7 @@ def test_aggregate_is_the_deduplicated_union_of_named_topics(prefix):
     assert combined == {t["id"]: {k: v for k, v in t.items() if k != "roles"} for t in aggregate["tasks"]}
     assert "closure" not in {r for t in aggregate["tasks"] for r in t["roles"]}
     if prefix == "main":
-        assert Counter(t["kind"] for t in aggregate["tasks"]) == {"measure": 738, "micro": 1056}
+        assert Counter(t["kind"] for t in aggregate["tasks"]) == {"measure": 738, "micro": 1056, "pair": 228}
 
 
 LEGACY_PROFILES = tuple(f"main_{t}" for t in TOPICS) + tuple(f"main_smoke_{t}" for t in TOPICS)
@@ -91,15 +91,14 @@ def synthetic_records(directory, plan):
                 }
                 for i, f in enumerate(pair)
             ]
-            write_record(
-                directory / "micro" / "raw" / (task["id"] + ".msgpack.lz4"),
-                task,
-                {
-                    "initial_hash": f"n{p['population']}_i{task['initial_seed']}",
-                    "frames": micro,
-                    "pair": {"frames": pair, "diagnostics": diagnostics},
-                },
-            )
+            result = {"initial_hash": f"n{p['population']}_i{task['initial_seed']}"}
+            if task["kind"] == "pair":
+                result.update(projection_l1=0.0, pair={"frames": pair, "diagnostics": diagnostics})
+            else:
+                result["frames"] = micro
+                if task.get("execution") != "micro_only":
+                    result["pair"] = {"frames": pair, "diagnostics": diagnostics}
+            write_record(directory / task["kind"] / "raw" / (task["id"] + ".msgpack.lz4"), task, result)
     for kind in {t["kind"] for t in plan["tasks"]}:
         atomic_json(directory / kind / "binding.json", {"binary_sha256": "fixture", "request_schema_sha256": "fixture"})
 
@@ -110,7 +109,7 @@ def test_topic_works_without_other_topics_or_runtime(tmp_path, topic, monkeypatc
     assert profile in PROFILES
     plan = cli.main(["plan", "--profile", profile, "--work-dir", str(tmp_path)])
     directory = tmp_path / "evidence" / profile
-    assert len(list(directory.glob("*/design.json"))) == 1
+    assert len(list(directory.glob("*/design.json"))) == len({t["kind"] for t in plan["tasks"]})
     assert cli.main(["plan", "--profile", profile, "--work-dir", str(tmp_path)]) == plan
     synthetic_records(directory, plan)
     bundle = tmp_path / "local_analysis"
@@ -133,8 +132,9 @@ def test_topic_works_without_other_topics_or_runtime(tmp_path, topic, monkeypatc
     cli.main(["plot", "--run-dir", str(bundle), "--output-dir", str(tmp_path / "figures"), *flags])
     assert list((tmp_path / "figures").rglob("*.pdf"))
     manifest = json.loads((bundle / "figure_manifest.json").read_text())
-    assert manifest["research_topics"] == [topic]
-    assert "portable local CSV only" in manifest["input_scope"]
+    assert manifest["figures"]
+    assert all(sha(tmp_path / "figures" / name) == digest for name, digest in manifest["output_sha256"].items())
+    assert manifest["inputs"]
     # Reanalysis uses the same observations and skips every unchanged computation.
     cli.main(["analyze", "--run-dir", str(bundle)])
     cache = json.loads((bundle / "analysis_manifest.json").read_text())["cache"]
@@ -153,7 +153,7 @@ def test_run_dispatch_calls_only_the_selected_model(tmp_path, monkeypatch, topic
     seen = []
 
     def execute(selected, *args, **kwargs):
-        assert {t["kind"] for t in selected} == {kind}
+        assert {t["kind"] for t in selected} <= ({"micro", "pair"} if kind == "micro" else {kind})
         seen.extend(t["id"] for t in selected)
 
     def forbidden(*args, **kwargs):
@@ -162,6 +162,7 @@ def test_run_dispatch_calls_only_the_selected_model(tmp_path, monkeypatch, topic
     monkeypatch.setattr(study, "execute_tasks", execute)
     monkeypatch.setattr(study, "MeasureAdapter", (lambda *a, **kw: object()) if kind == "measure" else forbidden)
     monkeypatch.setattr(study, "PopulationAdapter", (lambda *a, **kw: object()) if kind == "micro" else forbidden)
+    monkeypatch.setattr(study, "PredictionAdapter", (lambda *a, **kw: object()) if kind == "micro" else forbidden)
     args = SimpleNamespace(
         action="run",
         profile=f"smoke_{topic}",
@@ -173,7 +174,7 @@ def test_run_dispatch_calls_only_the_selected_model(tmp_path, monkeypatch, topic
         concurrency=1,
     )
     TheoryStudy(args, tmp_path, build, None, None).workflow().dispatch("run")
-    assert seen == [t["id"] for t in design(args.profile)["tasks"]]
+    assert Counter(seen) == Counter(t["id"] for t in design(args.profile)["tasks"])
 
 
 def test_retired_migration_command_is_unavailable(tmp_path):

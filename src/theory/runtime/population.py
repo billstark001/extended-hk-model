@@ -10,17 +10,19 @@ from common.runtime.process import run_binary
 from common.runtime.storage import RunStorage
 from common.types import PathInput, RuntimeBinding
 from theory.parameters import Parameters
-from theory.types import AdapterResult, MicroTask, PairIdentity, PopulationRequest
+from theory.types import AdapterResult, MicroTask, PairIdentity, PopulationRequest, PredictionTask
 
 from .measure import measure_request
 from .protocol import POPULATION_POLICIES, task_line
 
 
-def population_request(task: MicroTask) -> PopulationRequest:
+def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
     """Bind frozen physical parameters and seeds to the public population adapter."""
     from smp_meso_bindings.kinetic_runner import prepare_kinetic_request
 
     parameters = Parameters(**task["parameters"])
+    if parameters.dt != 1:
+        raise ValueError("microscopic and paired prediction tasks require dt=1 opportunity time")
     options = task.get("request_options", {})
     if parameters.opinion_method == "measure_moving" and any(name.startswith("initial_") for name in options):
         raise ValueError("moving population pairs derive their actual initial state from the shared microscopic generator")

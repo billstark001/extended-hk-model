@@ -27,15 +27,18 @@ from theory.validation import compare_fields
 from ..data import write_csv
 from ..scaling.analyze import scaling_rows
 from ..types import EvidenceReport
+from . import solver_observations
 from .bundle import Bundle, csv_rows, csv_stream, export_raw
 from .observations import (
     Tables,
     actual_fields,
     comparison_fields,
+    independent_observations,
     matched_bands,
     population_variation,
     representative_fields,
 )
+from .solver_observations import METHOD_KEYS, method_identity
 
 KEYS = (
     "dynamics",
@@ -49,23 +52,25 @@ KEYS = (
     "quadrature",
     "dt",
     "horizon",
+    "degree",
+    "recommendations",
+    "opinion_tolerance",
+    "record_tau",
 )
-METHOD_KEYS = (
-    "opinion_method", "moving_representation_version", "moving_supports_per_bin", "moving_hk_closure", "moving_structure_mode"
-)
-
-
-def method_identity(p):
-    method = p.get("opinion_method", "measure")
-    return (method, *(p.get(k) if method == "measure_moving" else None for k in METHOD_KEYS[1:]))
-
-
 def key(p, exclude=()):
     return (*tuple(p[k] for k in KEYS if k not in exclude), *(method_identity(p) if "opinion_method" not in exclude else ()))
 
 
 def metadata(p):
-    return {k: p[k] for k in (*KEYS, *METHOD_KEYS) if k in p}
+    return {k: p[k] for k in (*KEYS, *METHOD_KEYS, "producer_cohort", "micro_producer", "pair_producer") if k in p}
+
+
+def task_metadata(task):
+    return {
+        **metadata(task["parameters"]),
+        **({"producer_cohort": task["analysis_cohort"], "micro_producer": task.get("micro_producer", ""),
+            "pair_producer": task.get("pair_producer", "")} if "analysis_cohort" in task else {}),
+    }
 
 
 def retain_projection(frame: MicroFrame | PairFrame, endpoint: bool) -> bool:
@@ -271,14 +276,15 @@ def micro_tables(records, protocol):
     for record in records:
         task, result = record["task"], record["result"]
         p = task["parameters"]
-        hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
-        grouped[key(p) + (task["initial"],)].append(record)
-        process_controls[key(p, ("bins", "quadrature", "opinion_method")) + (task["initial"], task["branch"])].append(record)
+        cohort = task.get("analysis_cohort", "")
+        hashes[(cohort, p["population"], task["initial_seed"])].add(result["initial_hash"])
+        grouped[key(p) + (cohort, task["initial"])].append(record)
+        process_controls[key(p, ("bins", "quadrature", "opinion_method")) + (cohort, task["initial"], task["branch"])].append(record)
         micro, pair = result["frames"], result["pair"]["frames"]
         mt = np.array([f["time"] for f in micro]) * p["alpha"]
         pt = np.array([f["time"] for f in pair]) * p["alpha"]
         row = {
-            **metadata(p),
+            **task_metadata(task),
             "id": task["id"],
             "initial": task["initial"],
             "branch": task["branch"],
@@ -304,7 +310,7 @@ def micro_tables(records, protocol):
             if np.asarray(f.get("edge", [])).size and f["step"] in pair_by_step:
                 snapshots.append(
                     {
-                        **metadata(p),
+                            **task_metadata(task),
                         "initial": task["initial"],
                         "branch": task["branch"],
                         "tau": f["time"] * p["alpha"],
@@ -361,7 +367,7 @@ def micro_tables(records, protocol):
             raise ValueError("deterministic pair trajectory changed with process seed")
         weights = bootstrap_weights(len(members), protocol)
         md = {
-            **metadata(p),
+            **task_metadata(task),
             "initial": task["initial"],
             "initial_hash": first["initial_hash"],
             "processes": len(members),
@@ -529,6 +535,7 @@ def code_identity(functions):
         hellinger,
         actual_fields,
         comparison_fields,
+        solver_observations.tables,
     )
 
     return {
@@ -553,16 +560,27 @@ def code_identity(functions):
 
 def scaling_display(rows):
     grouped: dict[tuple, dict[str, Any]] = {}
-    keys = ("dynamics", "recommender", "steepness", "epsilon", "r", "alpha", "reference_alpha")
+    keys = ("dynamics", "recommender", "steepness", "epsilon", "r", "alpha", "reference_alpha",
+            "degree", "recommendations", "opinion_tolerance", "population", "bins", "quadrature", "dt",
+            "horizon", "record_tau", "initial_specification")
     for row in rows:
-        identity = (*tuple(row[k] for k in keys), *method_identity(row))
+        identity = (*tuple(row.get(k) for k in keys), *method_identity(row))
         point = grouped.setdefault(identity, {**{k: row[k] for k in (*keys, *METHOD_KEYS) if k in row}, "relative_max": 0.0})
         point["relative_max"] = max(point["relative_max"], row["relative_max"])
     return list(grouped.values())
 
 
-def analyze(directory, output=None, *, force=False):
+def analyze(directory=None, output=None, *, force=False, sources=()):
     """Incremental analysis from raw records or portable CSV; force recomputes all blocks."""
+    if sources:
+        from .composition import compose_sources
+
+        if output is None:
+            raise ValueError("composed analysis requires an explicit output directory")
+        selected = [*([str(directory)] if directory is not None else []), *sources]
+        directory = compose_sources(selected, output, force=force)
+    if directory is None:
+        raise ValueError("analyze requires a dataset or source selectors")
     directory = Path(directory).resolve()
     output = Path(output).resolve() if output else directory
     with session_lock(output / ".analysis-control"):
@@ -570,55 +588,80 @@ def analyze(directory, output=None, *, force=False):
 
 
 def compute_analysis(directory, output, *, force):
-    if any((directory / kind / "raw").is_dir() for kind in ("measure", "micro")):
+    if any((directory / kind / "raw").is_dir() for kind in ("measure", "micro", "pair")):
         export_raw(directory, output, force=force)
     elif (directory / "data_manifest.json").is_file():
         if output != directory:
             for name in ("plan.json", "data_manifest.json"):
                 shutil.copy2(directory / name, output / name)
+            if (directory / "composition.json").is_file():
+                shutil.copy2(directory / "composition.json", output / "composition.json")
             shutil.copytree(directory / "data", output / "data", dirs_exist_ok=True)
             if (directory / "analysis_cache").is_dir():
                 shutil.copytree(directory / "analysis_cache", output / "analysis_cache", dirs_exist_ok=True)
     else:
         raise FileNotFoundError("analyze needs native records or a portable CSV observations bundle")
     bundle = Bundle(output)
-    plan, tasks = bundle.plan, bundle.tasks
+    plan, tasks = bundle.plan, bundle.analysis_tasks()
     protocol = plan["analysis_protocol"]
     cache = ArtifactCache(output / "analysis_cache", force=force)
     stage = Path(tempfile.mkdtemp(prefix=".tables-", dir=output))
     parts = []
     horizons = []
     early = 0
+    native_fields = {
+        "final_rho", "final_edge", "final_native_positions", "final_native_masses", "final_native_edge",
+        "snapshot_moving_ledger_steps", "snapshot_moving_ledgers_json",
+    }
+    loaded_measure = {}
+
+    def load_case(task, fields):
+        case = bundle.case(task, fields=fields)
+        case["initial_specification"] = fingerprint({
+            k: v for k, v in task.get("request_options", {}).items() if k.startswith("initial_")
+        })
+        case["request_specification"] = fingerprint(task.get("request_options", {}))
+        return case
+
     try:
         measure_groups = defaultdict(list)
         micro_groups = defaultdict(list)
         for t in tasks.values():
-            if t["id"] not in bundle.manifest["records"]:
+            if t.get("source_task_id", t["id"]) not in bundle.manifest["records"]:
                 continue
             p = t["parameters"]
             if t["kind"] == "measure":
                 measure_groups[
                     (*tuple(p[k] for k in ("dynamics", "recommender", "steepness", "epsilon", "ratio")), *method_identity(p))
                 ].append(t)
-            else:
-                micro_groups[key(p, ("recommender", "steepness"))].append(t)
+            elif t["kind"] == "micro" and bundle.has_pair(t):
+                micro_groups[key(p, ("recommender", "steepness")) + (t.get("analysis_cohort", ""),)].append(t)
         for members in measure_groups.values():
 
             def produce(path):
                 cases = []
                 for t in members:
-                    fields: set[str] = set()
+                    fields: set[str] = set(native_fields)
                     if "scaling" in t["roles"]:
                         fields.update(("snapshot_time", "snapshot_rho", "snapshot_edge"))
                     if "numerics" in t["roles"]:
                         fields.update(("final_rho", "final_edge"))
-                    cases.append(bundle.case(t, fields=fields))
+                    case = load_case(t, fields)
+                    loaded_measure[t["id"]] = case
+                    cases.append(case)
                 rows = measure_tables(cases, tasks, protocol)
                 for name, values in zip(
                     ("mean_release", "scaling", "scaling_states", "numerics", "nominal_population_closure"), rows
                 ):
                     if values:
                         write_csv(path / (name + ".csv"), values)
+                native = solver_observations.tables(cases, protocol)
+                for name, values in zip(("solver_summary", "solver_energy"), native[:2]):
+                    if values:
+                        write_csv(path / (name + ".csv"), values)
+                compression = solver_observations.compression_rows(cases)
+                if compression:
+                    write_csv(path / "solver_compression.csv", compression)
                 atomic_json(
                     path / "summary.json",
                     {
@@ -633,7 +676,9 @@ def compute_analysis(directory, output, *, force):
                     "tasks": members,
                     "files": bundle.dependencies(members),
                     "protocol": protocol,
-                    "code": code_identity((measure_tables, clock_rows, check, scaling_rows)),
+                    "code": code_identity((measure_tables, clock_rows, check, scaling_rows,
+                                           solver_observations.tables, solver_observations.compression_rows,
+                                           solver_observations.actual_final, solver_observations.display_peaks)),
                 },
                 produce,
             )
@@ -641,6 +686,27 @@ def compute_analysis(directory, output, *, force):
             info = json.loads((part / "summary.json").read_text())
             horizons.extend(info["horizons"])
             early += info["early"]
+        native_groups = defaultdict(list)
+        for task in tasks.values():
+            if task["kind"] == "measure" and task["id"] in bundle.manifest["records"]:
+                p = task["parameters"]
+                initial = fingerprint({k: v for k, v in task.get("request_options", {}).items() if k.startswith("initial_")})
+                request = fingerprint(task.get("request_options", {}))
+                native_groups[(*tuple(p[k] for k in solver_observations.PHYSICAL), initial, request)].append(task)
+        for members in native_groups.values():
+            if not {"measure", "measure_moving"}.issubset({t["parameters"].get("opinion_method", "measure") for t in members}):
+                continue
+
+            def produce(path):
+                cases = [loaded_measure[t["id"]] if t["id"] in loaded_measure else load_case(t, native_fields) for t in members]
+                rows = solver_observations.comparison_rows(cases)
+                if rows:
+                    write_csv(path / "solver_method_comparisons.csv", rows)
+
+            parts.append(cache.materialize("solver_method_comparisons", {
+                "tasks": members, "files": bundle.dependencies(members), "protocol": protocol,
+                "code": code_identity((solver_observations.comparison_rows, solver_observations.actual_final, solver_observations.w1)),
+            }, produce))
         for index, members in enumerate(micro_groups.values()):
             loaded = {}
 
@@ -674,6 +740,8 @@ def compute_analysis(directory, output, *, force):
                     or (name == "population_variation" and any("population" in t["roles"] for t in members))
                     or (
                         name == "representative_fields"
+                        and protocol.get("main_snapshot_tau") is not None
+                        and protocol.get("matched_population") is not None
                         and any(
                             "population" in t["roles"]
                             and t["initial"] == 0
@@ -687,6 +755,20 @@ def compute_analysis(directory, output, *, force):
                 )
                 if not enabled:
                     continue
+                if name == "micro_summaries":
+                    full = get_records(True)
+                    required = {"rho", "edge", "exact_variance", "exact_discordant"}
+                    pair_required = {"rho", "edge", "variance", "discordant"}
+                    if any(not required.issubset(r["result"]["frames"][-1])
+                           or not pair_required.issubset(r["result"]["pair"]["frames"][-1]) for r in full):
+                        continue
+                if name == "representative_fields":
+                    at = protocol["main_snapshot_tau"]
+                    if any(not any(np.asarray(f.get("edge", [])).size and np.isclose(
+                        f["time"] * r["task"]["parameters"]["alpha"], at
+                    ) for f in frames) for r in get_records(True)
+                        for frames in (r["result"]["frames"], r["result"]["pair"]["frames"])):
+                        continue
 
                 def produce(path):
                     records = get_records(fields)
@@ -728,6 +810,29 @@ def compute_analysis(directory, output, *, force):
                 f"CSV analysis {index + 1}/{len(micro_groups)} configurations; cache {cache.hits} reused, {cache.computed} computed",
                 flush=True,
             )
+        independent = [
+            t for t in tasks.values()
+            if t.get("source_task_id", t["id"]) in bundle.manifest["records"]
+            and t["kind"] == "pair"
+        ]
+        micro_sources = {t.get("source_task_id", t["id"]): t for t in tasks.values() if t["kind"] == "micro"}
+        for identifier, view in sorted(micro_sources.items()):
+            if identifier not in bundle.manifest["records"]:
+                continue
+            source = {**bundle.tasks[identifier], "unpaired": True}
+            if "micro_producer" in view:
+                source.update(analysis_cohort=fingerprint({"micro": view["micro_producer"]}),
+                              micro_producer=view["micro_producer"], pair_producer="", initial=view["initial"])
+            independent.append(source)
+        if independent:
+            def produce(path):
+                with Tables(path) as tables:
+                    independent_observations(bundle, independent, tables)
+
+            parts.append(cache.materialize("independent_observations", {
+                "tasks": independent, "files": bundle.dependencies(independent, fields=False),
+                "code": code_identity((independent_observations,)),
+            }, produce))
         merge_tables(parts, stage)
         from common.io.tables import numeric_rows
 
@@ -754,11 +859,28 @@ def compute_analysis(directory, output, *, force):
                 "roles": ",".join(t["roles"]),
                 "complete": t["id"] in bundle.manifest["records"],
             }
-            for t in tasks.values()
+            for t in bundle.tasks.values()
         ]
         for name, rows in (("coverage", coverage), ("provenance", provenance), ("pair_provenance", pairs)):
             if rows:
                 write_csv(stage / (name + ".csv"), rows)
+        comparison_sources = []
+        for task in tasks.values():
+            if task["kind"] != "micro" or not bundle.has_pair(task):
+                continue
+            source_id = task.get("source_task_id", task["id"])
+            if source_id not in bundle.manifest["records"]:
+                continue
+            entry = bundle.manifest["records"][source_id]
+            comparison_sources.append({
+                **task_metadata(task), "id": task["id"], "micro_task_id": source_id,
+                "pair_task_id": task.get("pair_id", entry.get("pair_id", "")),
+                "initial_hash": entry["initial_hash"], "initial": task["initial"],
+                "source_initial": task.get("source_initial", task["initial"]),
+                "process_seed": task["process_seed"],
+            })
+        if comparison_sources:
+            write_csv(stage / "comparisons.csv", comparison_sources)
         conditional_count = (
             sum(1 for _ in csv_rows(stage / "conditional_means.csv"))
             if (stage / "conditional_means.csv").is_file()
@@ -769,8 +891,10 @@ def compute_analysis(directory, output, *, force):
             "profile": plan["profile"],
             "plan_fingerprint": plan["plan_fingerprint"],
             **task_coverage(plan["tasks"], bundle.manifest["records"]),
-            "measure": sum(t["kind"] == "measure" and t["id"] in bundle.manifest["records"] for t in tasks.values()),
-            "micro": sum(t["kind"] == "micro" and t["id"] in bundle.manifest["records"] for t in tasks.values()),
+            "measure": sum(t["kind"] == "measure" and t["id"] in bundle.manifest["records"] for t in bundle.tasks.values()),
+            "micro": sum(t["kind"] == "micro" and t["id"] in bundle.manifest["records"] for t in bundle.tasks.values()),
+            "pair": sum(t["kind"] == "pair" and t["id"] in bundle.manifest["records"] for t in bundle.tasks.values()),
+            "matched_comparisons": sum(t["kind"] == "micro" and bundle.has_pair(t) for t in tasks.values()),
             "early_stopped_measure": early,
             "observed_measure_horizon_range": [min(horizons), max(horizons)] if horizons else [],
             "conditional_cohorts": conditional_count // 2,

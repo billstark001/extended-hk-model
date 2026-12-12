@@ -2,10 +2,12 @@
 
 from ..types import MainPlan, MainProfile, MainTopic
 from .main_design import TOPICS, StudyDesign, StudySettings
+from .selection import ExperimentSelection, apply_selection
 
 
 def design(
-    profile: MainProfile = "main_smoke", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None
+    profile: MainProfile = "main_smoke", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None,
+    *, selection: ExperimentSelection | None = None,
 ) -> MainPlan:
     horizon = 0.4 if horizon is None else horizon
     if not 0 < horizon <= 1:
@@ -32,4 +34,4 @@ def design(
         prefix_minimum=0.1,
         main_snapshot_tau=min(0.2, horizon),
     )
-    return StudyDesign(settings).freeze(profile, topics)
+    return apply_selection(StudyDesign(settings).freeze(profile, topics), selection)

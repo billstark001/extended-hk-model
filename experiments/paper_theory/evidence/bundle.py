@@ -41,7 +41,6 @@ def json_value(value):
     return value
 
 
-
 def _csv_name(value, *, historical_stage=False):
     """Resolve a declared CSV name independently of the producer's OS.
 
@@ -185,7 +184,7 @@ def write_frames(directory, frames, alpha, bins):
     return {"series": str(directory / "series.csv.gz"), "arrays": fields}
 
 
-def export_raw(source, destination, *, force=False):
+def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=True):
     """Authenticate native/legacy records once; export every recorded scalar and field."""
     from common.io.records import content_fingerprint, record_path
     from theory.runtime.records import read_micro
@@ -213,9 +212,12 @@ def export_raw(source, destination, *, force=False):
         shutil.copytree(destination / "data" / kind / identifier, stage / kind / identifier, copy_function=os.link)
 
     initial_hashes = defaultdict(set)
+    result: Any
     try:
         for index, task in enumerate(plan["tasks"]):
             identifier, kind, p = task["id"], task["kind"], task["parameters"]
+            if kinds is not None and kind not in kinds:
+                continue
             raw = source / kind / "raw"
             path = raw / (identifier + ".npz") if kind == "measure" else record_path(raw, identifier)
             if not path.is_file():
@@ -224,10 +226,15 @@ def export_raw(source, destination, *, force=False):
             if previous and identifier in previous["records"] and old_hashes.get(identifier) == digest:
                 entry = _portable_entry(previous["records"][identifier])
                 reuse_tree(kind, identifier)
+                if kind == "pair":
+                    pairs[identifier] = entry
                 if kind == "micro":
                     initial_hashes[(p["population"], task["initial_seed"])].add(entry["initial_hash"])
-                    pair_id = entry["pair_id"]
-                    if pair_id not in pairs:
+                    pair_id = entry.get("pair_id") if resolve_pairs else None
+                    if not resolve_pairs:
+                        entry.pop("pair_id", None)
+                        entry.pop("pair_diagnostics", None)
+                    if pair_id is not None and pair_id not in pairs:
                         native_pair = source / "micro" / "pairs" / (pair_id + ".msgpack.lz4")
                         if pair_id in old_hashes:
                             if sha(native_pair) != old_hashes[pair_id]:
@@ -271,12 +278,42 @@ def export_raw(source, destination, *, force=False):
                     "structured": write_structured(directory, structured),
                     "diagnostics": diagnostic,
                 }
+            elif kind == "pair":
+                from common.io.records import read_record
+
+                record = read_record(path)
+                if record["task"] != task or task.get("execution") != "pair_only":
+                    raise ProtocolError("raw pair task/plan mismatch")
+                result, pair = record["result"], record["result"]["pair"]
+                entry = {
+                    **write_frames(directory, pair["frames"], p["alpha"], p["bins"]),
+                    "kind": kind,
+                    "initial_hash": result["initial_hash"],
+                    "diagnostics": pair["diagnostics"],
+                    "frames_fingerprint": content_fingerprint(pair["frames"]),
+                    "trace_metadata": {
+                        name: json_value(value)
+                        for name, value in pair.items() if name not in ("frames", "diagnostics")
+                    },
+                }
+                pairs[identifier] = entry
             else:
-                record = read_micro(path)
-                if record["task"] != task:
+                micro_record = read_micro(path, resolve_pair=resolve_pairs)
+                if micro_record["task"] != task:
                     raise ProtocolError("raw micro task/plan mismatch")
-                result = record["result"]
+                result = micro_record["result"]
                 initial_hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
+                entry = {
+                    **write_frames(directory, result["frames"], p["alpha"], p["bins"]),
+                    "kind": kind,
+                    "initial_hash": result["initial_hash"],
+                }
+                if not resolve_pairs or "pair" not in result:
+                    if resolve_pairs and task.get("execution") != "micro_only":
+                        raise ProtocolError("microscopic record lacks its declared paired prediction")
+                    entries[identifier] = entry
+                    provenance.append({"id": identifier, "kind": kind, "path": str(path), "sha256": digest})
+                    continue
                 pair = result["pair"]
                 pair_id = result.get("pair_ref", {}).get("key") or fingerprint(
                     {
@@ -310,8 +347,7 @@ def export_raw(source, destination, *, force=False):
                 elif pairs[pair_id].get("trace_metadata", {}) != trace_metadata:
                     raise ProtocolError("deterministic shared pair support metadata changed between branches")
                 entry = {
-                    **write_frames(directory, result["frames"], p["alpha"], p["bins"]),
-                    "kind": kind,
+                    **entry,
                     "pair_id": pair_id,
                     "initial_hash": result["initial_hash"],
                     "pair_diagnostics": pair["diagnostics"],
@@ -387,7 +423,7 @@ def export_raw(source, destination, *, force=False):
                 "provenance": provenance,
                 "bindings": {
                     kind: json.loads((source / kind / "binding.json").read_text())
-                    for kind in ("measure", "micro")
+                    for kind in ("measure", "micro", "pair")
                     if (source / kind / "binding.json").is_file()
                 },
                 "reused_records": reused,
@@ -424,6 +460,8 @@ class Bundle:
         self.manifest = json.loads((self.root / "data_manifest.json").read_text())
         if self.manifest["schema"] not in READABLE_SCHEMAS or self.manifest["plan_fingerprint"] != self.plan["plan_fingerprint"]:
             raise ProtocolError("CSV bundle schema/plan mismatch")
+        if "composition_sha256" in self.manifest and sha(self.root / "composition.json") != self.manifest["composition_sha256"]:
+            raise ProtocolError("composition source manifest content changed")
         self.tasks = {t["id"]: t for t in self.plan["tasks"]}
         self._files: dict[str, str] = {}
         for name, expected in self.manifest["files"].items():
@@ -503,10 +541,12 @@ class Bundle:
         files = set()
         metadata = {}
         for task in tasks:
-            entry = self.manifest["records"][task["id"]]
-            items = {task["id"]: entry}
-            if task["kind"] == "micro":
-                items[entry["pair_id"]] = self.manifest["pairs"][entry["pair_id"]]
+            source_id = task.get("source_task_id", task["id"])
+            entry = self.manifest["records"][source_id]
+            items = {source_id: entry}
+            pair_id = None if task.get("unpaired") else task.get("pair_id", entry.get("pair_id"))
+            if task["kind"] == "micro" and pair_id is not None:
+                items[pair_id] = self.manifest["pairs"][pair_id]
             for identifier, item in items.items():
                 series = item["series"]
                 files.update(series if isinstance(series, list) else [series])
@@ -520,6 +560,142 @@ class Bundle:
             },
             "metadata": metadata,
         }
+
+    def analysis_tasks(self):
+        """Create explicit comparison views without rewriting source micro tasks.
+
+        Standalone predictions may join a microscopic path only when the complete
+        initial-state hash, physical settings and observation contract agree.
+        Method/closure/quadrature choices belong to the prediction, while each
+        microscopic source retains its own task and producer in the bundle.
+        """
+        from dataclasses import asdict
+
+        from theory.parameters import Parameters
+
+        def identity(task, entry):
+            parameters = asdict(Parameters(**task["parameters"]))
+            for name in tuple(parameters):
+                if name == "quadrature" or name == "opinion_method" or name.startswith("moving_"):
+                    parameters.pop(name)
+            return fingerprint({
+                "initial_hash": entry["initial_hash"], "parameters": parameters,
+                "request_options": task.get("request_options", {}), "selection": task.get("selection"),
+            })
+
+        predictions = defaultdict(list)
+        for task in self.tasks.values():
+            if task["kind"] == "pair" and task["id"] in self.manifest["records"]:
+                predictions[identity(task, self.manifest["records"][task["id"]])].append(task)
+        result = {}
+        explicit_pairs = bool(self.manifest.get("explicit_pair_sources"))
+        for task in self.tasks.values():
+            if task["kind"] != "micro" or task["id"] not in self.manifest["records"]:
+                result[task["id"]] = {**task}
+                if task["kind"] == "pair" and task["id"] in self.manifest.get("record_bindings", {}):
+                    producer = fingerprint(self.manifest["record_bindings"][task["id"]])
+                    result[task["id"]].update(pair_producer=producer, analysis_cohort=producer)
+                continue
+            entry = self.manifest["records"][task["id"]]
+            matches = predictions.get(identity(task, entry), [])
+            if "pair_id" in entry and not explicit_pairs:
+                result[task["id"]] = {**task}
+            for prediction in matches:
+                link = {"micro_task_id": task["id"], "pair_task_id": prediction["id"]}
+                identifier = "comparison_" + fingerprint(link)[:24]
+                result[identifier] = {
+                    **task, "id": identifier, "source_task_id": task["id"], "pair_id": prediction["id"],
+                    "parameters": prediction["parameters"], "comparison": link,
+                }
+            if ("pair_id" not in entry and not matches) or (explicit_pairs and not matches):
+                result[task["id"]] = {**task, "unpaired": True}
+        if self.manifest.get("task_sources"):
+            initial_groups = defaultdict(set)
+            for task in result.values():
+                if task["kind"] != "micro":
+                    continue
+                source_id = task.get("source_task_id", task["id"])
+                if source_id not in self.manifest["records"]:
+                    continue
+                micro_producer = self.manifest["record_bindings"][source_id]
+                producer = {"micro": micro_producer}
+                if "comparison" in task:
+                    producer["pair"] = self.manifest["record_bindings"][task["pair_id"]]
+                task["analysis_cohort"] = fingerprint(producer)
+                task["micro_producer"] = fingerprint(micro_producer)
+                task["pair_producer"] = fingerprint(producer["pair"]) if "pair" in producer else ""
+                task["source_initial"] = task["initial"]
+                initial_groups[(task["parameters"]["population"], task["micro_producer"])].add(
+                    (self.manifest["records"][source_id]["initial_hash"], task["source_initial"])
+                )
+            for task in result.values():
+                if "micro_producer" in task:
+                    group = initial_groups[(task["parameters"]["population"], task["micro_producer"])]
+                    hashes = list(dict.fromkeys(h for h, _ in sorted(group, key=lambda x: (x[1], x[0]))))
+                    source_id = task.get("source_task_id", task["id"])
+                    task["initial"] = hashes.index(self.manifest["records"][source_id]["initial_hash"])
+            # The same stochastic path may have been stored under legacy and
+            # independent-execution task IDs. Its prediction views are reusable,
+            # but copying/relabeling it never creates an independent process.
+            seen: dict[str, str] = {}
+            unique: dict[str, Any] = {}
+            process_views: dict[str, list[str]] = defaultdict(list)
+            process_scalars: dict[str, str] = {}
+            for task in result.values():
+                if "micro_producer" not in task:
+                    unique[task["id"]] = task
+                    continue
+                source_id = task.get("source_task_id", task["id"])
+                entry = self.manifest["records"][source_id]
+                physical = asdict(Parameters(**self.tasks[source_id]["parameters"]))
+                for name in tuple(physical):
+                    if name in ("bins", "quadrature", "opinion_method") or name.startswith("moving_"):
+                        physical.pop(name)
+                process = fingerprint({
+                    "producer": task["micro_producer"], "initial_hash": entry["initial_hash"],
+                    "physical": physical, "selection": task.get("selection"), "process_seed": task["process_seed"],
+                })
+                prediction = task.get("pair_id", entry.get("pair_id")) if self.has_pair(task) else None
+                view_identity = fingerprint({"process": process, "prediction": prediction})
+                scalar = fingerprint([
+                    {k: v for k, v in f.items() if k in ("time", "step") or k.startswith("exact_")}
+                    for f in self.frames(entry, fields=False)
+                ])
+                if process in process_scalars and scalar != process_scalars[process]:
+                    raise ProtocolError("same microscopic process identity has conflicting observations")
+                process_scalars[process] = scalar
+                if prediction is None and process_views[process]:
+                    continue
+                if prediction is not None:
+                    for previous in process_views[process]:
+                        if previous in unique and not self.has_pair(unique[previous]):
+                            unique.pop(previous)
+                if view_identity in seen:
+                    previous = seen[view_identity]
+                    unique[previous]["roles"] = sorted(set((*unique[previous]["roles"], *task["roles"])))
+                    continue
+                seen[view_identity] = task["id"]
+                process_views[process].append(task["id"])
+                unique[task["id"]] = task
+            result = unique
+        return result
+
+    def has_pair(self, task):
+        if task.get("unpaired"):
+            return False
+        entry = self.manifest["records"].get(task.get("source_task_id", task["id"]), {})
+        return task.get("pair_id", entry.get("pair_id")) is not None
+
+    def prediction(self, task, *, fields=True):
+        """Read a standalone deterministic prediction with its own task identity."""
+        entry = self.manifest["records"][task["id"]]
+        if task["kind"] != "pair":
+            raise ValueError("prediction requires a standalone pair task")
+        return {"task": task, "result": {
+            "initial_hash": entry["initial_hash"],
+            "pair": {**entry.get("trace_metadata", {}), "frames": self.frames(entry, fields),
+                     "diagnostics": entry["diagnostics"]},
+        }}
 
     def case(self, task, fields=True):
         entry, p = self.manifest["records"][task["id"]], task["parameters"]
@@ -539,21 +715,35 @@ class Bundle:
         return result
 
     def record(self, task, *, pair_cache=None, fields=True):
-        entry = self.manifest["records"][task["id"]]
-        pair_id = entry["pair_id"]
+        source_id = task.get("source_task_id", task["id"])
+        entry = self.manifest["records"][source_id]
+        pair_id = None if task.get("unpaired") else task.get("pair_id", entry.get("pair_id"))
+        result = {"initial_hash": entry["initial_hash"], "frames": self.frames(entry, fields)}
+        if pair_id is None:
+            return {"task": task, "result": result}
         cached = pair_cache if pair_cache is not None else {}
         if pair_id not in cached:
             cached[pair_id] = self.frames(self.manifest["pairs"][pair_id], fields)
+        pair_entry = self.manifest["pairs"][pair_id]
+        micro_times = np.asarray([f["time"] for f in result["frames"]])
+        pair_times = np.asarray([f["time"] for f in cached[pair_id]])
+        if task.get("comparison") and (
+            not len(micro_times) or not len(pair_times)
+            or not np.array_equal(micro_times[[0, -1]], pair_times[[0, -1]])
+            or np.any(np.diff(micro_times) <= 0) or np.any(np.diff(pair_times) <= 0)
+        ):
+            raise ProtocolError("comparison micro and pair observation windows differ")
         return {
             "task": task,
+            "micro_task": self.tasks[source_id],
+            "comparison": task.get("comparison"),
             "result": {
-                "initial_hash": entry["initial_hash"],
-                "frames": self.frames(entry, fields),
+                **result,
                 "pair": {
-                    **self.manifest["pairs"][pair_id].get("trace_metadata", {}),
+                    **pair_entry.get("trace_metadata", {}),
                     "frames": cached[pair_id],
-                    "diagnostics": entry["pair_diagnostics"],
+                    "diagnostics": pair_entry.get("diagnostics", entry.get("pair_diagnostics", {})),
                 },
-                "pair_frames_fingerprint": self.manifest["pairs"][pair_id]["frames_fingerprint"],
+                "pair_frames_fingerprint": pair_entry["frames_fingerprint"],
             },
         }

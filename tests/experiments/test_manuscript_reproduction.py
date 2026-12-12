@@ -70,8 +70,8 @@ def test_manuscript_blueprints_reproduce_exact_design_without_data_or_git(profil
 
 def test_historical_blueprint_is_separate_from_current_main():
     current = designs.design("main")
-    assert len(current["tasks"]) == 1794
-    assert Counter(task["kind"] for task in current["tasks"]) == {"measure": 738, "micro": 1056}
+    assert len(current["tasks"]) == 2022
+    assert Counter(task["kind"] for task in current["tasks"]) == {"measure": 738, "micro": 1056, "pair": 228}
     assert fingerprint(current) != EXPECTED[MANUSCRIPT][3]
     assert MANUSCRIPT in designs.PROFILES and SMOKE in designs.PROFILES
     for profile in (MANUSCRIPT, SMOKE):

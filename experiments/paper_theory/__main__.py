@@ -17,7 +17,17 @@ def parser():
         "action", choices=("plan", "run", "resume", "analyze", "plot", "status", "fit-slot", "plot-slot", "illustrate")
     )
     p.add_argument("--illustration", choices=("all", "finite-exposure", "rewiring-eligibility"), default="all")
-    p.add_argument("--profile", choices=PROFILES, help="named research task; main/main_smoke select all five topics")
+    p.add_argument("--profile", choices=PROFILES, help="scientific experiment or collection; main/main_smoke select all five topics")
+    p.add_argument("--part", choices=("measure", "micro", "pair"), action="append",
+                   help="execution part; repeat to combine (default: all). measure/pair are mesoscopic")
+    p.add_argument("--set", dest="parameter_overrides", action="append", metavar="NAME=JSON",
+                   help="override a parameter; solver/grid choices apply to mesoscopic parts")
+    p.add_argument("--where", action="append", metavar="NAME=JSON",
+                   help="select existing design coordinates; repeated names select their union")
+    p.add_argument("--request", dest="request_overrides", action="append", metavar="NAME=JSON",
+                   help="override a scientific recording/stopping request option")
+    p.add_argument("--source", action="append", metavar="[PART=]PATH",
+                   help="analysis input; repeat to combine batches. Explicit pair inputs replace embedded predictions")
     p.add_argument(
         "--run-dir", type=Path, help="frozen dataset/bulk run; slot actions accept an energy archive or shard directory"
     )
@@ -65,6 +75,27 @@ def parser():
 def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
+    from .evidence.selection import parse_selection
+
+    try:
+        a.selection = (
+            parse_selection(a.part, a.parameter_overrides, a.where, a.request_overrides)
+            if any((a.part, a.parameter_overrides, a.where, a.request_overrides)) else None
+        )
+    except ValueError as error:
+        p.error(str(error))
+    if a.source:
+        if a.action != "analyze":
+            p.error("--source is an analysis input; use a separate analyze command")
+        if a.output_dir is None:
+            p.error("multi-source analysis requires --output-dir")
+        if a.run_dir is not None:
+            p.error("use --run-dir for one dataset or --source for explicit input composition")
+        from .evidence.analyze import analyze
+
+        return analyze(output=a.output_dir, force=a.force, sources=a.source)
+    if a.selection is not None and a.action not in ("plan", "run", "resume"):
+        p.error("execution selection belongs to plan/run/resume; analysis reads selected frozen sources")
     if a.action == "illustrate":
         if a.output_dir is None:
             p.error("illustrate requires --output-dir")
@@ -78,9 +109,11 @@ def main(argv=None):
             render(a.output_dir)
         return
     saved_profile = None
+    saved_plan = {}
     if a.run_dir and (a.run_dir / "plan.json").is_file():
-        saved_profile = json.loads((a.run_dir / "plan.json").read_text()).get("profile")
-    if a.profile == "network_snapshot" or saved_profile == "network_snapshot":
+        saved_plan = json.loads((a.run_dir / "plan.json").read_text())
+        saved_profile = saved_plan.get("profile")
+    if (a.profile == "network_snapshot" or saved_profile == "network_snapshot") and a.selection is None and "selection" not in saved_plan:
         from .evidence.network_snapshot import dispatch
 
         return dispatch(a)
@@ -98,7 +131,7 @@ def main(argv=None):
         from .study import plan
 
         profile = a.profile or "main"
-        return plan(a.work_dir / "evidence" / profile, profile, a.horizon)
+        return plan(a.work_dir / "evidence" / profile, profile, a.horizon, selection=a.selection)
     if a.run_dir is None:
         p.error(f"{a.action} requires --run-dir")
     if a.action in ("fit-slot", "plot-slot"):
@@ -144,7 +177,7 @@ def main(argv=None):
         result = {
             "planned": counts["planned"],
             "valid_raw_records": counts["completed"],
-            "raw_available": any((directory / kind / "raw").is_dir() for kind in ("measure", "micro")),
+            "raw_available": any((directory / kind / "raw").is_dir() for kind in ("measure", "micro", "pair")),
             "analysis_available": (directory / "analysis_manifest.json").is_file(),
             "export_report": json.loads((directory / "report.json").read_text())
             if (directory / "report.json").exists()

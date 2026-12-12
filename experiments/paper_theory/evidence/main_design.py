@@ -21,6 +21,7 @@ from theory.types import (
 
 from ..types import AnalysisProtocol, MainPlan, MainProfile, MainRole, MainTopic
 from .protocol import KERNELS, PROTOCOL
+from .selection import ExperimentSelection, apply_selection
 
 TOPICS: tuple[MainTopic, ...] = ("recommendation", "scaling", "numerics", "matched", "population")
 
@@ -200,9 +201,10 @@ class StudyDesign:
 
 
 def design(
-    profile: MainProfile = "main", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None
+    profile: MainProfile = "main", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None,
+    *, selection: ExperimentSelection | None = None,
 ) -> MainPlan:
     horizon = 480.0 if horizon is None else horizon
     if not 480 <= horizon < float("inf"):
         raise ValueError("formal main horizon must be finite and >=480")
-    return StudyDesign(StudySettings(horizon=horizon)).freeze(profile, topics)
+    return apply_selection(StudyDesign(StudySettings(horizon=horizon)).freeze(profile, topics), selection)

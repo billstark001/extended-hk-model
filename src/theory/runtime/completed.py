@@ -3,7 +3,7 @@
 import json
 import math
 from collections.abc import Mapping
-from typing import Any, Literal, cast
+from typing import Any, cast
 from zipfile import BadZipFile
 
 import numpy as np
@@ -49,7 +49,7 @@ def final_measure_state(arrays, parameters) -> None:
             raise ValueError("invalid native moving final state")
 
 
-def cached(path: PathInput, task: Task | PairTask, kind: TaskKind | Literal["pair"]) -> bool:
+def cached(path: PathInput, task: Task | PairTask, kind: TaskKind) -> bool:
     """Invalid/truncated records are rerun; a different task is never overwritten."""
     try:
         if kind == "measure":
@@ -94,12 +94,27 @@ def cached(path: PathInput, task: Task | PairTask, kind: TaskKind | Literal["pai
             result: Mapping[str, Any] = record["result"]
             if kind != "pair":
                 result = read_micro(path, record=cast(MicroRecord, record))["result"]
-            conservation(result["pair"]["diagnostics"])
             p = task["parameters"]
             endpoint = math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12) * p["dt"]
-            traces = (result["pair"]["frames"],) if kind == "pair" else (result["frames"], result["pair"]["frames"])
+            if kind == "micro" and task.get("execution") == "micro_only":
+                if any(
+                    name not in frame
+                    for frame in result["frames"]
+                    for name in ("exact_node_energy", "exact_edge_energy")
+                ):
+                    raise ValueError("independent microscopic trace lacks exact energies")
+                traces: tuple[Any, ...] = (result["frames"],)
+            else:
+                conservation(result["pair"]["diagnostics"])
+                traces = (result["pair"]["frames"],) if kind == "pair" else (result["frames"], result["pair"]["frames"])
             for frames in traces:
-                if not frames or not np.isclose(frames[-1]["time"], endpoint):
+                time = np.asarray([frame["time"] for frame in frames], dtype=float)
+                if (
+                    not len(time) or not np.all(np.isfinite(time))
+                    or not np.isclose(time[0], 0, rtol=0, atol=1e-12)
+                    or not np.all(np.diff(time) > 0)
+                    or not np.isclose(time[-1], endpoint)
+                ):
                     raise ValueError("incomplete recorded endpoint")
                 if any(
                     not np.isfinite(frame.get("exact_" + name, frame.get(name)))

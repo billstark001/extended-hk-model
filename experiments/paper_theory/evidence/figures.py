@@ -1062,6 +1062,19 @@ def numerical_controls(data, epsilon, output, captions):
 
 
 def plot(directory, output=None, *, network_dir=None, intuition_graph=None):
+    from common.experiments.plans import read_plan
+
+    plan = read_plan(Path(directory) / "plan.json")
+    if "selection" in plan or plan["profile"] == "composed":
+        from .exploration import plot as plot_experiments
+
+        return plot_experiments(directory, output)
+    if (Path(directory) / "analysis_manifest.json").exists() and "tables/solver_energy.csv" in json.loads(
+        (Path(directory) / "analysis_manifest.json").read_text()
+    ).get("tables", {}):
+        from .exploration import plot as plot_experiments
+
+        return plot_experiments(directory, output)
     data = Analysis(directory)
     intuition_data = data
     graph_mode = intuition_graph or ("restructured" if network_dir else "event")
