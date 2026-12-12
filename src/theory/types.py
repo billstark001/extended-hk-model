@@ -201,6 +201,7 @@ class MicroFrame(_StateFields):
     exact_variance: NotRequired[float]
     exact_discordant: NotRequired[float]
     projected: NotRequired[bool]
+    microscopic_opinions: NotRequired[FloatVector]
 
 
 class PairTrace(TypedDict):

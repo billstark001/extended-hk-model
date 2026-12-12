@@ -576,7 +576,7 @@ class Bundle:
         def identity(task, entry):
             parameters = asdict(Parameters(**task["parameters"]))
             for name in tuple(parameters):
-                if name == "quadrature" or name == "opinion_method" or name.startswith("moving_"):
+                if name in ("bins", "quadrature", "opinion_method") or name.startswith("moving_"):
                     parameters.pop(name)
             return fingerprint({
                 "initial_hash": entry["initial_hash"], "parameters": parameters,
@@ -606,6 +606,8 @@ class Bundle:
                 result[identifier] = {
                     **task, "id": identifier, "source_task_id": task["id"], "pair_id": prediction["id"],
                     "parameters": prediction["parameters"], "comparison": link,
+                    "micro_bins": task["parameters"]["bins"], "pair_bins": prediction["parameters"]["bins"],
+                    "comparison_grid_compatible": task["parameters"]["bins"] == prediction["parameters"]["bins"],
                 }
             if ("pair_id" not in entry and not matches) or (explicit_pairs and not matches):
                 result[task["id"]] = {**task, "unpaired": True}
@@ -720,7 +722,7 @@ class Bundle:
         pair_id = None if task.get("unpaired") else task.get("pair_id", entry.get("pair_id"))
         result = {"initial_hash": entry["initial_hash"], "frames": self.frames(entry, fields)}
         if pair_id is None:
-            return {"task": task, "result": result}
+            return {"task": task, "micro_task": self.tasks[source_id], "result": result}
         cached = pair_cache if pair_cache is not None else {}
         if pair_id not in cached:
             cached[pair_id] = self.frames(self.manifest["pairs"][pair_id], fields)

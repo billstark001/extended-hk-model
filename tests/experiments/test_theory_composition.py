@@ -92,14 +92,30 @@ def test_explicit_pair_source_never_fills_missing_matches_from_embedded_pair(tmp
     assert not (output / "tables" / "conditional_means.csv").exists()
 
 
-@pytest.mark.parametrize("change", [{"epsilon": 0.3}, {"bins": 7}, {"horizon": 0.1}])
-def test_physical_grid_or_window_mismatch_cannot_create_matched_evidence(tmp_path, change):
+@pytest.mark.parametrize("change", [{"epsilon": 0.3}, {"horizon": 0.1}])
+def test_physical_or_window_mismatch_cannot_create_matched_evidence(tmp_path, change):
     micro, _ = source(tmp_path, "micro", ["micro"])
     pair, _ = source(tmp_path, "pair", ["pair"], changes=change)
     output = tmp_path / "output"
     compose_sources([f"micro={micro}", f"pair={pair}"], output)
     bundle = Bundle(output)
     assert not any(t.get("comparison") for t in bundle.analysis_tasks().values())
+
+
+def test_different_recording_grids_allow_energy_comparisons_without_inventing_cdf_fields(tmp_path):
+    micro, _ = source(tmp_path, "old_micro", ["micro"])
+    prediction, _ = source(tmp_path, "new_pair", ["pair"], changes={"bins": 7})
+    output = tmp_path / "analysis"
+    report = analyze(output=output, sources=[f"micro={micro}", f"pair={prediction}"])
+    bundle = Bundle(output)
+    views = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
+    assert report["matched_comparisons"] == len(views) == 1
+    assert not views[0]["comparison_grid_compatible"]
+    record = bundle.record(views[0])
+    assert record["micro_task"]["parameters"]["bins"] != record["task"]["parameters"]["bins"]
+    assert (output / "tables" / "matched_curves_by_peaks.csv").is_file()
+    assert not (output / "tables" / "population_variation.csv").exists()
+    assert not (output / "tables" / "representative_fields.csv").exists()
 
 
 def test_conflicting_task_producer_is_rejected_instead_of_pooled(tmp_path):

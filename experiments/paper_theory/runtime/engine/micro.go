@@ -193,13 +193,14 @@ func feasible(rho, edge []float64, k int) ([]float64, float64) {
 // Time is physical update time; exact edge normalization follows the task policy.
 type MicroFrame struct {
 	kinetic.InspectionFrame
-	ExactNodeEnergy float64 `json:"exact_node_energy"`
-	ExactEdgeEnergy float64 `json:"exact_edge_energy"`
-	Rewires         int     `json:"rewires"`
-	MeanDegree      float64 `json:"mean_degree"`
-	ExactVariance   float64 `json:"exact_variance"`
-	ExactDiscordant float64 `json:"exact_discordant"`
-	Projected       bool    `json:"projected"`
+	ExactNodeEnergy     float64   `json:"exact_node_energy"`
+	ExactEdgeEnergy     float64   `json:"exact_edge_energy"`
+	Rewires             int       `json:"rewires"`
+	MeanDegree          float64   `json:"mean_degree"`
+	ExactVariance       float64   `json:"exact_variance"`
+	ExactDiscordant     float64   `json:"exact_discordant"`
+	Projected           bool      `json:"projected"`
+	MicroscopicOpinions []float64 `json:"microscopic_opinions,omitempty"`
 }
 
 // MicroResult pairs one physical microscopic start with its projected trace.
@@ -400,7 +401,11 @@ func runMicro(t Task) (MicroResult, error) {
 					sum += x
 				}
 			}
-			out.Frames = append(out.Frames, MicroFrame{InspectionFrame: f, ExactNodeEnergy: u, ExactEdgeEnergy: e, Rewires: rewires, MeanDegree: sum, ExactVariance: variance, ExactDiscordant: discordant, Projected: projected})
+			frame := MicroFrame{InspectionFrame: f, ExactNodeEnergy: u, ExactEdgeEnergy: e, Rewires: rewires, MeanDegree: sum, ExactVariance: variance, ExactDiscordant: discordant, Projected: projected}
+			if step == t.Request.Steps {
+				frame.MicroscopicOpinions = append([]float64(nil), m.Model.GetOpinions()...)
+			}
+			out.Frames = append(out.Frames, frame)
 		}
 		if step < t.Request.Steps {
 			rw, _ := m.Step()

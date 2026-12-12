@@ -38,6 +38,13 @@ from .observations import (
     population_variation,
     representative_fields,
 )
+from .peak_observations import (
+    TERMINAL_PEAK_PROTOCOL,
+    case_terminal_peaks,
+    frame_terminal_peaks,
+    matched_peak_bands,
+    peak_comparison,
+)
 from .solver_observations import METHOD_KEYS, method_identity
 
 KEYS = (
@@ -62,7 +69,11 @@ def key(p, exclude=()):
 
 
 def metadata(p):
-    return {k: p[k] for k in (*KEYS, *METHOD_KEYS, "producer_cohort", "micro_producer", "pair_producer") if k in p}
+    return {
+        **{k: p[k] for k in (*KEYS, *METHOD_KEYS, "initial_specification", "request_specification",
+                             "producer_cohort", "micro_producer", "pair_producer") if k in p},
+        **{k: v for k, v in p.items() if k.startswith("terminal_peak_")},
+    }
 
 
 def task_metadata(task):
@@ -182,6 +193,7 @@ def measure_tables(cases, tasks, protocol):
                 protocol,
                 {
                     **metadata(case),
+                    **case_terminal_peaks(case),
                     "id": task["id"],
                     "roles": ",".join(task["roles"]),
                     "planned_maximum_tau": task["parameters"]["horizon"],
@@ -195,7 +207,7 @@ def measure_tables(cases, tasks, protocol):
     comparisons = scaling_rows(selected)
     groups = defaultdict(list)
     for c in selected:
-        groups[key(c, ("alpha",))].append(c)
+        groups[key(c, ("alpha",)) + (c.get("initial_specification", "default"),)].append(c)
     for members in groups.values():
         ref = min(members, key=lambda c: c["alpha"])
         for c in members:
@@ -210,6 +222,10 @@ def measure_tables(cases, tasks, protocol):
                     snapshots.append(
                         {
                             **metadata(c),
+                            "id": c["source"].removesuffix(".npz"),
+                            "reference_id": ref["source"].removesuffix(".npz"),
+                            "reference_initial_specification": ref.get("initial_specification", "default"),
+                            "reference_request_specification": ref.get("request_specification", "default"),
                             "reference_alpha": ref["alpha"],
                             "tau": float(tau),
                             **compare_fields(
@@ -223,7 +239,7 @@ def measure_tables(cases, tasks, protocol):
     selected = [c for c in cases if "numerics" in tasks[c["source"].removesuffix(".npz")]["roles"]]
     groups = defaultdict(list)
     for c in selected:
-        groups[key(c, ("bins", "quadrature", "dt"))].append(c)
+        groups[key(c, ("bins", "quadrature", "dt")) + (c.get("initial_specification", "default"),)].append(c)
     for members in groups.values():
         base = next(
             (
@@ -240,20 +256,24 @@ def measure_tables(cases, tasks, protocol):
         if base is None:
             continue
         for c in members:
-            if c is base:
-                continue
             for n in ("node", "edge"):
                 a, b = release_clock(base["tau"], base[n + "_energy"]), release_clock(c["tau"], c[n + "_energy"])
                 numerics.append(
                     {
                         **metadata(c),
+                        "id": c["source"].removesuffix(".npz"),
+                        "reference_id": base["source"].removesuffix(".npz"),
+                        "reference_initial_specification": base.get("initial_specification", "default"),
+                        "reference_request_specification": base.get("request_specification", "default"),
                         "channel": n,
+                        "is_reference": c is base,
                         "reference_bins": base["bins"],
                         "reference_quadrature": base["quadrature"],
                         "reference_dt": base["dt"],
                         "reference_observed_horizon_tau": float(base["tau"][-1]),
                         "observed_horizon_tau": float(c["tau"][-1]),
                         "final_fields_at_own_observed_endpoints": True,
+                        **peak_comparison(case_terminal_peaks(c), case_terminal_peaks(base)),
                         "mean_relative_change": abs(b.area / a.area - 1) if a.area > 0 else np.nan,
                         **curve_distance(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"]),
                         **compare_fields(
@@ -295,6 +315,8 @@ def micro_tables(records, protocol):
             "pair_discordant": pair[-1]["discordant"],
             "micro_pairing_excess": pairing_excess(micro[-1], p["epsilon"], p["bins"]),
             "pair_pairing_excess": pairing_excess(pair[-1], p["epsilon"], p["bins"]),
+            **peak_comparison(frame_terminal_peaks(micro[-1], record.get("micro_task", task)["parameters"], microscopic=True),
+                              frame_terminal_peaks(pair[-1], p)),
             **compare_fields(
                 dict(zip(("rho", "edge"), comparison_fields(micro[-1], p["bins"]))),
                 dict(zip(("rho", "edge"), comparison_fields(pair[-1], p["bins"]))),
@@ -476,7 +498,8 @@ def recommendation_rows(clocks):
     endpoint = [r for r in clocks if "effects" in r["roles"].split(",") and r["is_observed_endpoint"]]
     groups: dict[tuple, dict[str, Any]] = defaultdict(dict)
     for r in endpoint:
-        groups[tuple((k, r[k]) for k in (*KEYS, *METHOD_KEYS) if k in r)][r["channel"]] = r
+        groups[tuple((k, r[k]) for k in (*KEYS, *METHOD_KEYS, "initial_specification", "request_specification")
+                     if k in r)][r["channel"]] = r
     ratios = {}
     for identity, channels in groups.items():
         if {"node", "edge"} <= channels.keys():
@@ -486,6 +509,7 @@ def recommendation_rows(clocks):
             )
             ratios[identity] = {
                 **dict(identity),
+                **{k: v for k, v in node.items() if k.startswith("terminal_peak_")},
                 "delta": float(value),
                 "confirmed": bool(node["plateau_confirmed"] and edge["plateau_confirmed"]),
                 "observed_horizon_tau": node["reference_horizon_tau"],
@@ -535,6 +559,8 @@ def code_identity(functions):
         hellinger,
         actual_fields,
         comparison_fields,
+        case_terminal_peaks,
+        solver_observations.display_peaks,
         solver_observations.tables,
     )
 
@@ -614,6 +640,7 @@ def compute_analysis(directory, output, *, force):
         "snapshot_moving_ledger_steps", "snapshot_moving_ledgers_json",
     }
     loaded_measure = {}
+    terminal_peak_cache: dict[str, Any] = {}
 
     def load_case(task, fields):
         case = bundle.case(task, fields=fields)
@@ -621,6 +648,7 @@ def compute_analysis(directory, output, *, force):
             k: v for k, v in task.get("request_options", {}).items() if k.startswith("initial_")
         })
         case["request_specification"] = fingerprint(task.get("request_options", {}))
+        case.update(case_terminal_peaks(case))
         return case
 
     try:
@@ -733,9 +761,12 @@ def compute_analysis(directory, output, *, force):
                     {k: protocol[k] for k in ("main_snapshot_tau", "matched_population")},
                 ),
                 ("population_variation", population_variation, True, {}),
+                ("matched_peak_groups", matched_peak_bands, True,
+                 {k: protocol[k] for k in ("bootstrap_seed", "bootstrap_samples", "confidence_level")}),
             ):
                 enabled = (
                     name == "micro_summaries"
+                    or (name == "matched_peak_groups" and any("matched" in t["roles"] for t in members))
                     or (name == "matched_curves" and any("matched" in t["roles"] for t in members))
                     or (name == "population_variation" and any("population" in t["roles"] for t in members))
                     or (
@@ -755,6 +786,10 @@ def compute_analysis(directory, output, *, force):
                 )
                 if not enabled:
                     continue
+                if name in ("micro_summaries", "representative_fields", "population_variation"):
+                    if any(r.get("micro_task", r["task"])["parameters"]["bins"] != r["task"]["parameters"]["bins"]
+                           for r in get_records(True)):
+                        continue  # Cross-grid reuse is an energy comparison, not a reprojected microscopic CDF.
                 if name == "micro_summaries":
                     full = get_records(True)
                     required = {"rho", "edge", "exact_variance", "exact_discordant"}
@@ -789,6 +824,8 @@ def compute_analysis(directory, output, *, force):
                         with Tables(path) as tables:
                             if name == "population_variation":
                                 cast(Callable[..., Any], function)(records, tables)
+                            elif name == "matched_peak_groups":
+                                matched_peak_bands(records, protocol, tables, peak_cache=terminal_peak_cache)
                             else:
                                 cast(Callable[..., Any], function)(records, protocol, tables)
 
@@ -949,6 +986,7 @@ def compute_analysis(directory, output, *, force):
                     "negative_corrections": "retained",
                     "structure_intervals": "95% whole-initial-group bootstrap; exploratory",
                 },
+                "terminal_peak_protocol": TERMINAL_PEAK_PROTOCOL,
                 "portable": True,
             },
         )

@@ -4,6 +4,8 @@ from collections import defaultdict
 
 from theory.scaling import curve_distance
 
+from ...evidence.peak_observations import case_terminal_peaks, peak_comparison
+
 
 def scaling_rows(cases, *, population=False):
     """Return channel-wise curve gaps within matching physical/numerical groups; reference the smallest alpha or, for population=True, the largest N."""
@@ -49,6 +51,7 @@ def scaling_rows(cases, *, population=False):
         for case in members:
             if case is reference:
                 continue
+            peaks = peak_comparison(case_terminal_peaks(case), case_terminal_peaks(reference))
             for name in ("node_energy", "edge_energy"):
                 rows.append(
                     {
@@ -65,6 +68,7 @@ def scaling_rows(cases, *, population=False):
                         **{k: case[k] for k in ("degree", "recommendations", "opinion_tolerance", "bins", "dt",
                                                "horizon", "record_tau", "initial_specification") if k in case},
                         "energy": name,
+                        **peaks,
                         **{k: v for k, v in case.items() if k == "opinion_method" or k.startswith("moving_")},
                         **curve_distance(reference["tau"], reference[name], case["tau"], case[name]),
                     }

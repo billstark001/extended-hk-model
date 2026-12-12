@@ -106,6 +106,25 @@ func TestMovingPairStartsFromTheSameCompleteMicroscopicState(t *testing.T) {
 			if len(result.Pair.Frames) != 3 || len(result.Frames) != 3 {
 				t.Fatalf("pair/micro recording incomplete: %d/%d", len(result.Pair.Frames), len(result.Frames))
 			}
+			for i, frame := range result.Frames {
+				if i < len(result.Frames)-1 && frame.MicroscopicOpinions != nil {
+					t.Fatalf("continuous terminal opinions were recorded at intermediate step %d", frame.Step)
+				}
+			}
+			terminal := result.Frames[len(result.Frames)-1]
+			if len(terminal.MicroscopicOpinions) != request.Population {
+				t.Fatal("terminal microscopic opinions are incomplete")
+			}
+			masses := make([]float64, request.OpinionBins)
+			for _, x := range terminal.MicroscopicOpinions {
+				bin := max(0, min(request.OpinionBins-1, int((x+1)*float64(request.OpinionBins)/2)))
+				masses[bin] += 1 / float64(request.Population)
+			}
+			for i := range masses {
+				if math.Abs(masses[i]-terminal.Rho[i]) > 1e-14 {
+					t.Fatal("terminal opinions disagree with the recorded microscopic distribution")
+				}
+			}
 			initial := result.Pair.Frames[0]
 			if math.Abs(initial.NodeEnergy-result.Frames[0].ExactNodeEnergy) > 1e-14 || math.Abs(initial.EdgeEnergy-result.Frames[0].ExactEdgeEnergy) > 1e-14 {
 				t.Fatalf("pair did not start at the exact empirical energies: %+v / %+v", initial, result.Frames[0])

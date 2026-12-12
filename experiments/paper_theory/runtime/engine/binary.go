@@ -91,6 +91,9 @@ func init() {
 			"mean_degree": f.MeanDegree, "exact_variance": f.ExactVariance,
 			"exact_discordant": f.ExactDiscordant, "projected": f.Projected,
 		}
+		if f.MicroscopicOpinions != nil {
+			fields["microscopic_opinions"] = f.MicroscopicOpinions
+		}
 		if f.Projected {
 			fields["node_energy"], fields["edge_energy"] = f.NodeEnergy, f.EdgeEnergy
 			fields["reference_energy"], fields["variance"], fields["discordant"] = f.ReferenceEnergy, f.Variance, f.Discordant
