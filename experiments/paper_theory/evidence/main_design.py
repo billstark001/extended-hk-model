@@ -1,6 +1,6 @@
 """Formal manuscript designs: recommendation, scaling, controls and two ensembles."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import product
 from math import ceil
 from typing import cast
@@ -95,7 +95,7 @@ class StudyDesign:
             if kind == "measure" and self.settings.adaptive_stopping:
                 options["stopping"] = stopping_options(setting)
             task: TaskSpecification = dict(
-                kind=kind, parameters=cast(ParametersData, asdict(setting)), request_options=options, **extra
+                kind=kind, parameters=cast(ParametersData, setting.to_dict()), request_options=options, **extra
             )
             identifier = kind + "_" + fingerprint(task)[:20]
             if identifier not in self.tasks:

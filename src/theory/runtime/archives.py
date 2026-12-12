@@ -19,9 +19,15 @@ def save_result(path: Path, item: MeasureTask, result: MeasureResult) -> None:
     # essential for large r, where much edge release happens in the first step.
     first = item["parameters"]["dt"]
     if len(series["time"]) > 1 and series["time"][1] > first + 1e-12:
-        rho = np.asarray(snapshots["rho"])[1]
-        node = 0.5 * np.sum(rho * np.asarray(snapshots["node_potential"])[1])
-        edge = np.nansum(rho * np.asarray(snapshots["edge_potential"])[1])
+        if "node_energy" in snapshots and "edge_energy" in snapshots:
+            node = np.asarray(snapshots["node_energy"])[1]
+            edge = np.asarray(snapshots["edge_energy"])[1]
+        elif item["parameters"].get("opinion_method", "measure") == "measure_moving":
+            raise ValueError("moving snapshots must retain actual-support energies at the first update")
+        else:
+            rho = np.asarray(snapshots["rho"])[1]
+            node = 0.5 * np.sum(rho * np.asarray(snapshots["node_potential"])[1])
+            edge = np.nansum(rho * np.asarray(snapshots["edge_potential"])[1])
         for key in series:
             if key in ("time", "node_energy", "edge_energy"):
                 value = {"time": first, "node_energy": node, "edge_energy": edge}[key]
@@ -32,12 +38,15 @@ def save_result(path: Path, item: MeasureTask, result: MeasureResult) -> None:
     else:
         series["observable_time"] = series["time"].copy()
     series["tau"] = series["time"] * item["parameters"]["alpha"]
-    for key in ("time", "rho", "edge"):
-        if key in snapshots:
-            series["snapshot_" + key] = np.asarray(snapshots[key])
-    for key in ("final_rho", "final_edge"):
-        if key in snapshots:
-            series[key] = np.asarray(snapshots[key])
+    for key, value in snapshots.items():
+        if value is not None:
+            name = key if key.startswith("final_") else "snapshot_" + key
+            if key == "moving_ledgers":
+                # A Unicode vector remains readable with allow_pickle=False.
+                # Each entry describes one opportunity step, never an interval sum.
+                series[name + "_json"] = np.asarray([json.dumps(ledger, sort_keys=True, allow_nan=False) for ledger in value], dtype=str)
+            else:
+                series[name] = np.asarray(value, dtype=float)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     with temporary.open("wb") as handle:

@@ -30,7 +30,11 @@ class KineticParameters:
     dt: float = 1.0
     steps: int = 10000
     record_every: int = 1
-    confidence_mode: str = "cell_average"
+    confidence_mode: str | None = None
+    moving_representation_version: str = "moving_moment_v1"
+    moving_supports_per_bin: int = 2
+    moving_hk_closure: str = "finite_count_gaussian"
+    moving_structure_mode: str = "histogram_l0"
 
 
 @dataclass(frozen=True)
@@ -76,8 +80,14 @@ def kinetic_request(
     rewiring-only probes. endpoint_complement includes the pathway terminal
     term by default and is independent of output selection. No solver import
     or execution occurs here.
+
+    An unspecified confidence mode selects the method's default: cell_average
+    for fixed cells and actual_support for moving atoms. Explicit incompatible
+    moving confidence modes are rejected instead of changing their meaning.
     """
     p = parameters
+    if p.opinion_method == "measure_moving" and p.confidence_mode not in (None, "actual_support"):
+        raise ValueError("measure_moving requires actual_support confidence")
     # The first-step splitting audit permits zero influence. Build the public
     # schema using a valid placeholder, then supply the physical update rates.
     request = measure_request(
@@ -95,12 +105,19 @@ def kinetic_request(
             horizon=0.01 * p.dt,
             steepness=p.recommendation_steepness,
             opinion_tolerance=p.opinion_tolerance,
+            opinion_method=p.opinion_method if p.opinion_method == "measure_moving" else "measure",
+            moving_representation_version=p.moving_representation_version,
+            moving_supports_per_bin=p.moving_supports_per_bin,
+            moving_hk_closure=p.moving_hk_closure,
+            moving_structure_mode=p.moving_structure_mode,
         ),
         endpoint_complement=endpoint_complement,
     )
     request.update(
-        steps=p.steps, record_every=p.record_every, noise_diffusion=p.noise_diffusion, confidence_mode=p.confidence_mode
+        steps=p.steps, record_every=p.record_every, noise_diffusion=p.noise_diffusion
     )
+    if p.confidence_mode is not None:
+        request["confidence_mode"] = p.confidence_mode
     request["dynamics"].update(influence=p.influence, rewiring_rate=p.rewiring, opinion_method=p.opinion_method)
     request["recommender"]["random_ratio"] = p.recommendation_random_ratio
     request["resolution"] = asdict(resolution)

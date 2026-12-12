@@ -39,6 +39,13 @@ class ParametersData(TypedDict):
     steepness: float
     opinion_tolerance: float
     quadrature: int
+    opinion_method: NotRequired[Literal["measure", "measure_moving"]]
+    moving_representation_version: NotRequired[Literal[
+        "moving_moment_v1", "moving_moment_hull_v1", "moving_linear_hull_v1", "moving_moment_source_v1",
+    ]]
+    moving_supports_per_bin: NotRequired[int]
+    moving_hk_closure: NotRequired[Literal["finite_count_gaussian"]]
+    moving_structure_mode: NotRequired[Literal["histogram_l0"]]
 
 
 class StoppingOptions(TypedDict, total=False):
@@ -53,6 +60,9 @@ class StoppingOptions(TypedDict, total=False):
 
 class MeasureOptions(TypedDict, total=False):
     initial_mass: FloatVector
+    initial_positions: FloatVector
+    initial_masses: FloatVector
+    initial_edge: FloatArray | Sequence[Sequence[float]]
     final_state: bool
     snapshot_taus: Sequence[float]
     stopping: StoppingOptions
@@ -132,11 +142,20 @@ class ConservationDiagnostics(TypedDict):
     final_node_energy_rate: NotRequired[float]
     final_edge_energy_rate: NotRequired[float]
     stable_steps: NotRequired[int]
+    representation_version: NotRequired[str]
+    supports_per_bin: NotRequired[int]
+    hk_closure: NotRequired[str]
+    structure_mode: NotRequired[str]
+    physical_bins: NotRequired[int]
+    moving: NotRequired[dict[str, Any]]
 
 
 class _StateFields(TypedDict, total=False):
+    positions: FloatVector
     rho: FloatVector
     edge: FloatVector
+    projected_rho: FloatVector
+    projected_edge: FloatVector
     velocity: FloatVector
     node_potential: FloatVector
     edge_potential: FloatArray | Sequence[float | None]
@@ -174,6 +193,8 @@ class PairTrace(TypedDict):
     frames: list[PairFrame]
     diagnostics: ConservationDiagnostics
     axis: NotRequired[FloatVector]
+    opinion_method: NotRequired[str]
+    representation_version: NotRequired[str]
     pathway: NotRequired[float | None]
     polarization: NotRequired[FloatVector]
     homophily: NotRequired[FloatVector]
@@ -229,7 +250,7 @@ class MeasureResult(TypedDict):
     diagnostics: ConservationDiagnostics
     request_id: NotRequired[str]
     summary: NotRequired[dict[str, Any]]
-    snapshots: NotRequired[dict[str, NumericArray]]
+    snapshots: NotRequired[dict[str, Any]]
 
 
 class PopulationPolicies(TypedDict):

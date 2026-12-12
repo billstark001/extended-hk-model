@@ -20,7 +20,11 @@ def population_request(task: MicroTask) -> PopulationRequest:
     """Bind frozen physical parameters and seeds to the public population adapter."""
     from smp_meso_bindings.kinetic_runner import prepare_kinetic_request
 
-    raw = measure_request(task["id"], Parameters(**task["parameters"]), **task.get("request_options", {}))
+    parameters = Parameters(**task["parameters"])
+    options = task.get("request_options", {})
+    if parameters.opinion_method == "measure_moving" and any(name.startswith("initial_") for name in options):
+        raise ValueError("moving population pairs derive their actual initial state from the shared microscopic generator")
+    raw = measure_request(task["id"], parameters, **options)
     return {
         "id": task["id"],
         "kind": "micro",

@@ -100,6 +100,15 @@ func init() {
 			if f.Edge != nil {
 				fields["edge"] = f.Edge
 			}
+			if f.Positions != nil {
+				fields["positions"] = f.Positions
+			}
+			if f.ProjectedRho != nil {
+				fields["projected_rho"] = f.ProjectedRho
+			}
+			if f.ProjectedEdge != nil {
+				fields["projected_edge"] = f.ProjectedEdge
+			}
 		}
 		return enc.Encode(fields)
 	}, func(dec *msgpack.Decoder, value reflect.Value) error {

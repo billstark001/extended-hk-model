@@ -13,6 +13,46 @@ from theory.variation import with_loio
 from .bundle import csv_stream
 
 
+def method_metadata(parameters):
+    """Use the same table columns when legacy and moving cohorts coexist."""
+    return {
+        **parameters,
+        "opinion_method": parameters.get("opinion_method", "measure"),
+        **{
+            name: parameters.get(name, "")
+            for name in (
+                "moving_representation_version", "moving_supports_per_bin",
+                "moving_hk_closure", "moving_structure_mode",
+            )
+        },
+    }
+
+
+def comparison_fields(frame, bins):
+    """Return the declared B-cell observation, never infer a grid from atoms."""
+    moving = np.asarray(frame.get("positions", [])).size > 0
+    names = ("projected_rho", "projected_edge") if moving else ("rho", "edge")
+    if any(name not in frame for name in names):
+        raise ValueError("moving fields require an explicit read-only comparison projection")
+    rho, edge = (np.asarray(frame[name], dtype=float) for name in names)
+    if rho.shape != (bins,) or edge.size != bins**2:
+        raise ValueError("comparison fields disagree with the declared physical bins")
+    return rho, edge.reshape(bins, bins)
+
+
+def actual_fields(frame, bins):
+    """Return actual support for nonlinear node/edge observables."""
+    positions = np.asarray(frame.get("positions", []), dtype=float)
+    if positions.size:
+        rho = np.asarray(frame["rho"], dtype=float)
+        edge = np.asarray(frame["edge"], dtype=float)
+        if positions.ndim != 1 or rho.shape != positions.shape or edge.size != positions.size**2:
+            raise ValueError("native moving positions, masses and edge indices disagree")
+        return positions, rho, edge.reshape(positions.size, positions.size)
+    rho, edge = comparison_fields(frame, bins)
+    return -1 + (np.arange(bins) + 0.5) * (2 / bins), rho, edge
+
+
 class Tables:
     def __init__(self, root):
         self.root, self.stack, self.writers = root, ExitStack(), {}
@@ -43,7 +83,7 @@ def matched_bands(records, protocol, tables):
     for members in groups.values():
         members.sort(key=lambda r: r["task"]["branch"])
         t, first = members[0]["task"], members[0]["result"]
-        p = t["parameters"]
+        p = method_metadata(t["parameters"])
         tau = np.array([f["time"] for f in first["frames"]]) * p["alpha"]
         pt = np.array([f["time"] for f in first["pair"]["frames"]]) * p["alpha"]
         for record in members:
@@ -88,7 +128,7 @@ def representative_fields(records, protocol, tables):
         ):
             groups[tuple(p.items())].append(record)
     for members in groups.values():
-        p = members[0]["task"]["parameters"]
+        p = method_metadata(members[0]["task"]["parameters"])
         at = protocol["main_snapshot_tau"]
 
         def snapshot(frames):
@@ -117,6 +157,7 @@ def representative_fields(records, protocol, tables):
                         "representative_response.csv",
                         {
                             "epsilon": p["epsilon"],
+                            "opinion_method": p.get("opinion_method", "measure"),
                             "source": source,
                             "channel": channel,
                             "tau": float(time),
@@ -131,20 +172,24 @@ def representative_fields(records, protocol, tables):
                     )
         fs = [snapshot(r["result"]["frames"]) for r in members]
         pair = snapshot(members[0]["result"]["pair"]["frames"])
-        bins = len(pair["rho"])
+        bins = p["bins"]
         dx = 2 / bins
         axis = -1 + (np.arange(bins) + 0.5) * dx
+        micro_fields = [comparison_fields(frame, bins) for frame in fs]
+        pair_rho, pair_edge = comparison_fields(pair, bins)
         for source, rho, edge in (
             (
                 "micro",
-                np.mean([f["rho"] for f in fs], axis=0),
-                np.mean([np.asarray(f["edge"]).reshape(bins, bins) for f in fs], axis=0),
+                np.mean([field[0] for field in micro_fields], axis=0),
+                np.mean([field[1] for field in micro_fields], axis=0),
             ),
-            ("pair", np.asarray(pair["rho"]), np.asarray(pair["edge"]).reshape(bins, bins)),
+            ("pair", pair_rho, pair_edge),
         ):
             rho, edge = rho / rho.sum(), edge / edge.sum()
             md = {
                 "epsilon": p["epsilon"],
+                "opinion_method": p.get("opinion_method", "measure"),
+                "representation": "comparison_cell_mass",
                 "source": source,
                 "tau": at,
                 "population": p["population"],
@@ -170,6 +215,21 @@ def representative_fields(records, protocol, tables):
                             "density": float(edge[i, j] / dx**2),
                         },
                     )
+        if np.asarray(pair.get("positions", [])).size:
+            positions, rho, edge = actual_fields(pair, bins)
+            md = {
+                "epsilon": p["epsilon"], "opinion_method": p.get("opinion_method", "measure"),
+                "source": "pair", "tau": at, "population": p["population"],
+                "initial": 0, "processes": len(members), "physical_bins": bins,
+                "representation": "actual_atoms",
+            }
+            for i, x in enumerate(positions):
+                tables.add("representative_native_nodes.csv", {**md, "support": i, "x": float(x), "mass": float(rho[i])})
+                for j, y in enumerate(positions):
+                    tables.add(
+                        "representative_native_edges.csv.gz",
+                        {**md, "i": i, "j": j, "x": float(x), "y": float(y), "mass": float(edge[i, j])},
+                    )
 
 
 def population_variation(records, tables):
@@ -179,7 +239,7 @@ def population_variation(records, tables):
         if "population" in t["roles"]:
             groups[tuple(t["parameters"].items())].append(record)
     for members in groups.values():
-        p = members[0]["task"]["parameters"]
+        p = method_metadata(members[0]["task"]["parameters"])
         initials = sorted({r["task"]["initial"] for r in members})
         cohorts = [
             sorted([r for r in members if r["task"]["initial"] == g], key=lambda r: r["task"]["branch"])
@@ -217,29 +277,28 @@ def population_variation(records, tables):
             yscalars, pscalars = [], []
             for g, cohort in enumerate(cohorts):
                 pf = predictions[g][at]
-                prho = np.asarray(pf["rho"])
+                bins = p["bins"]
+                prho, pe = comparison_fields(pf, bins)
                 prho = prho / prho.sum()
-                bins = len(prho)
                 dx = 2 / bins
-                pe = np.asarray(pf["edge"]).reshape(bins, bins)
                 pe = pe / pe.sum()
-                x = -1 + (np.arange(bins) + 0.5) * dx
-                mask = np.abs(x[:, None] - x[None, :]) <= p["epsilon"]
 
-                def excess(e):
+                def excess(frame):
+                    x, _, e = actual_fields(frame, bins)
+                    e = e / e.sum()
+                    mask = np.abs(x[:, None] - x[None, :]) <= p["epsilon"]
                     return float(np.sum((e - np.outer(e.sum(1), e.sum(0))) * mask))
 
                 pfields.append((np.cumsum(prho), np.cumsum(np.cumsum(pe, axis=0), axis=1).ravel()))
-                pscalars.append((pf["variance"], excess(pe)))
+                pscalars.append((pf["variance"], excess(pf)))
                 yf, ys = [], []
                 for b, r in enumerate(cohort):
                     f = frames[g][b][at]
-                    rho = np.asarray(f["rho"])
+                    rho, edge = comparison_fields(f, bins)
                     rho = rho / rho.sum()
-                    edge = np.asarray(f["edge"]).reshape(bins, bins)
                     edge = edge / edge.sum()
                     yf.append((np.cumsum(rho), np.cumsum(np.cumsum(edge, axis=0), axis=1).ravel()))
-                    ys.append((f["exact_variance"], excess(edge)))
+                    ys.append((f["exact_variance"], excess(f)))
                     tables.add(
                         "population_outcomes.csv",
                         {

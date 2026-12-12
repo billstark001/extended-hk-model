@@ -32,6 +32,8 @@ type Task struct {
 	Initial            string                       `json:"initial"`
 	MicroscopicInitial *microscopicInitial          `json:"microscopic_initial"`
 	MicroOptions       *microOptions                `json:"micro_options"`
+	// OutcomeProtocol records actual extrema at every opportunity without changing stepping.
+	OutcomeProtocol *MicroOutcomeProtocol `json:"outcome_protocol,omitempty"`
 	// BranchSeeds gives independent process seeds for each saved audit state.
 	BranchSeeds map[int][]uint64 `json:"branch_seeds"`
 	Network     string           `json:"network"`

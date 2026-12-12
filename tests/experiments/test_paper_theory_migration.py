@@ -3,7 +3,10 @@
 import ast
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from theory.runtime.kinetic import KineticParameters, KineticResolution, kinetic_request
 
@@ -77,3 +80,30 @@ def test_pathway_endpoint_choice_is_independent_of_observable_selection():
         assert request["observables"]["polarization"] is False
     request = kinetic_request("default", KineticParameters(), KineticResolution(), observable_fields=("pathway",))
     assert request["observables"]["endpoint_complement"] is True
+
+
+@pytest.mark.parametrize("version", [
+    "moving_moment_v1", "moving_moment_hull_v1", "moving_linear_hull_v1", "moving_moment_source_v1",
+])
+def test_scan_adapter_selects_moving_representation_and_required_confidence(version):
+    p = KineticParameters(opinion_method="measure_moving", moving_representation_version=version)
+    request = kinetic_request("moving-scan", p, KineticResolution())
+    assert request["confidence_mode"] == "actual_support"
+    assert request["moving"] == {
+        "representation_version": version, "supports_per_bin": 2,
+        "hk_closure": "finite_count_gaussian", "structure_mode": "histogram_l0",
+    }
+    assert request == kinetic_request("moving-scan", replace(p, confidence_mode="actual_support"), KineticResolution())
+    with pytest.raises(ValueError, match="requires actual_support"):
+        kinetic_request("wrong-support", replace(p, confidence_mode="cell_average"), KineticResolution())
+    fixed = kinetic_request("fixed", KineticParameters(), KineticResolution())
+    assert fixed["confidence_mode"] == "cell_average" and "moving" not in fixed
+
+
+@pytest.mark.parametrize("changes", [
+    {"moving_representation_version": "unknown"}, {"moving_supports_per_bin": 3},
+    {"moving_hk_closure": "bounded_gaussian"}, {"moving_structure_mode": "native_overlap"},
+])
+def test_scan_adapter_rejects_unsupported_moving_approximations(changes):
+    with pytest.raises(ValueError, match="unsupported moving"):
+        kinetic_request("unsupported", KineticParameters(opinion_method="measure_moving", **changes), KineticResolution())

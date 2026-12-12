@@ -8,7 +8,11 @@ from common.io.records import promote_arrays, read_record
 from common.types import PathInput
 from theory.types import MicroRecord, PairRecord, PairTrace, ResolvedMicroRecord
 
-ARRAY_FIELDS = {"axis", "rho", "edge", "velocity", "node_potential", "edge_potential", "polarization", "homophily"}
+ARRAY_FIELDS = {
+    "axis", "rho", "edge", "positions", "projected_rho", "projected_edge",
+    "native_positions", "native_masses", "native_edge", "velocity",
+    "node_potential", "edge_potential", "polarization", "homophily",
+}
 
 
 def scientific_arrays(value):

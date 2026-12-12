@@ -23,6 +23,32 @@ def conservation(diagnostics: ConservationDiagnostics) -> None:
         raise ValueError("invalid conservation diagnostics")
 
 
+def final_measure_state(arrays, parameters) -> None:
+    """Validate both declared comparison cells and the moving native state."""
+    bins, degree = parameters["bins"], parameters["degree"]
+    rho, edge = (arrays[name] for name in ("final_rho", "final_edge"))
+    if (
+        rho.shape != (bins,) or edge.shape not in ((bins * bins,), (bins, bins))
+        or not all(np.isfinite(value).all() for value in (rho, edge))
+        or np.any(rho < 0) or np.any(edge < 0)
+        or not np.isclose(rho.sum(), 1, rtol=0, atol=1e-8)
+        or not np.allclose(edge.reshape(bins, bins).sum(axis=1), degree * rho, rtol=0, atol=1e-8)
+    ):
+        raise ValueError("invalid final comparison state")
+    if parameters.get("opinion_method", "measure") == "measure_moving":
+        positions, masses, edge = (arrays["final_native_" + name] for name in ("positions", "masses", "edge"))
+        size = 2 * bins
+        if (
+            positions.shape != (size,) or masses.shape != (size,)
+            or edge.shape not in ((size * size,), (size, size))
+            or not all(np.isfinite(value).all() for value in (positions, masses, edge))
+            or np.any(np.abs(positions) > 1) or np.any(masses < 0) or np.any(edge < 0)
+            or not np.isclose(masses.sum(), 1, rtol=0, atol=1e-8)
+            or not np.allclose(edge.reshape(size, size).sum(axis=1), degree * masses, rtol=0, atol=1e-8)
+        ):
+            raise ValueError("invalid native moving final state")
+
+
 def cached(path: PathInput, task: Task | PairTask, kind: TaskKind | Literal["pair"]) -> bool:
     """Invalid/truncated records are rerun; a different task is never overwritten."""
     try:
@@ -37,12 +63,28 @@ def cached(path: PathInput, task: Task | PairTask, kind: TaskKind | Literal["pai
             for name in ("node_energy", "edge_energy", "tau"):
                 if arrays[name].shape != time.shape or not np.all(np.isfinite(arrays[name])):
                     raise ValueError(f"invalid {name} series")
-            for name in ("final_rho", "final_edge"):
-                if not arrays[name].size or not np.all(np.isfinite(arrays[name])):
-                    raise ValueError(f"invalid {name}")
-            if not len(time) or not np.all(np.isfinite(time)):
+            options, p = task.get("request_options", {}), task["parameters"]
+            if options.get("final_state", True) or any(name.startswith("final_") for name in arrays):
+                final_measure_state(arrays, p)
+            if time.ndim != 1 or not len(time) or not np.all(np.isfinite(time)):
                 raise ValueError("missing time series")
-            if not np.isclose(time[-1], diagnostics["executed_steps"] * task["parameters"]["dt"]):
+            expected = math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12)
+            executed = diagnostics["executed_steps"]
+            if isinstance(executed, bool) or int(executed) != executed or not 1 <= executed <= expected:
+                raise ValueError("invalid executed step count")
+            stopping = options.get("stopping", {})
+            mode = stopping.get("mode", "fixed_steps").strip().lower()
+            if executed < expected and (
+                mode not in ("state", "energy", "state_and_energy", "state_or_energy")
+                or diagnostics.get("converged") is not True
+                or diagnostics.get("stop_reason") != "converged_" + mode
+            ):
+                raise ValueError("partial trajectory is not a completed result")
+            if (
+                not np.isclose(time[0], 0, rtol=0, atol=1e-12) or not np.all(np.diff(time) > 0)
+                or not np.isclose(time[-1], executed * p["dt"])
+                or not np.allclose(arrays["tau"], p["alpha"] * time, rtol=0, atol=1e-10)
+            ):
                 raise ValueError("incomplete recorded endpoint")
         else:
             record = read_record(path)

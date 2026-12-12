@@ -24,6 +24,11 @@ def scaling_rows(cases, *, population=False):
             case.get("noise_diffusion", 0),
             case.get("confidence_mode", "cell_average"),
             case.get("initial_law", "uniform[-1,1]"),
+            case.get("opinion_method", "measure"),
+            case.get("moving_representation_version"),
+            case.get("moving_supports_per_bin"),
+            case.get("moving_hk_closure"),
+            case.get("moving_structure_mode"),
         )
         if population:
             group += (case["alpha"],)
@@ -54,6 +59,7 @@ def scaling_rows(cases, *, population=False):
                         "population": case.get("population", 500),
                         "reference_population": reference.get("population", 500),
                         "energy": name,
+                        **{k: v for k, v in case.items() if k == "opinion_method" or k.startswith("moving_")},
                         **curve_distance(reference["tau"], reference[name], case["tau"], case[name]),
                     }
                 )

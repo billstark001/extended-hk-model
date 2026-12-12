@@ -1,6 +1,6 @@
 """Parameters for the matched measure model."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import numpy as np
 
@@ -30,6 +30,25 @@ class Parameters:
     steepness: float = 1.0
     opinion_tolerance: float = 0.4
     quadrature: int = 9
+    opinion_method: str = "measure"
+    moving_representation_version: str = "moving_moment_v1"
+    moving_supports_per_bin: int = 2
+    moving_hk_closure: str = "finite_count_gaussian"
+    moving_structure_mode: str = "histogram_l0"
+
+    def to_dict(self):
+        """Return scientific parameters while preserving frozen fixed-grid identities.
+
+        Legacy designs predate the method fields. Their default method is
+        implicit, so serializing it must keep the original task bytes. New
+        moving tasks explicitly identify both their engine and approximation.
+        """
+        values = asdict(self)
+        if self.opinion_method == "measure":
+            for name in tuple(values):
+                if name == "opinion_method" or name.startswith("moving_"):
+                    values.pop(name)
+        return values
 
     @property
     def q(self):
@@ -40,6 +59,17 @@ class Parameters:
         """Reject unsupported closures, invalid sizes and per-step update probabilities exceeding one."""
         if self.dynamics not in ("hk", "deffuant"):
             raise ValueError("unknown opinion rule")
+        if self.opinion_method not in ("measure", "measure_moving"):
+            raise ValueError("unknown measure opinion method")
+        if (
+            self.moving_representation_version not in (
+                "moving_moment_v1", "moving_moment_hull_v1", "moving_linear_hull_v1", "moving_moment_source_v1",
+            )
+            or self.moving_supports_per_bin != 2
+            or self.moving_hk_closure != "finite_count_gaussian"
+            or self.moving_structure_mode != "histogram_l0"
+        ):
+            raise ValueError("unsupported moving representation or closure")
         if self.recommender not in ("random", "opinion_random", "structure_random_l0"):
             raise ValueError("use an N-independent pair closure recommender")
         for name in ("degree", "recommendations", "bins", "population", "quadrature"):

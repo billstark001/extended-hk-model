@@ -6,14 +6,11 @@ and reused; a changed design or runtime requires a new output directory.
 
 from __future__ import annotations
 
-from common.runtime.concurrency import parse_concurrency, validate_concurrency
-
 import argparse
 import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +19,7 @@ from common.io.json import atomic_json, fingerprint, sha
 from common.io.records import read_record, write_record
 from common.io.tables import table
 from common.numerics.distributions import rebin_matrix
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from theory.parameters import Parameters
 from theory.runtime.population import binary_result, population_request
 
@@ -43,7 +41,7 @@ def design(epsilons=(0.2, 0.4, 0.8), *, initials=4, processes=16, horizon=30.0):
                         record_tau=0.1, quadrature=33,
                     )
                     task = dict(
-                        kind=kind, parameters=asdict(p), initial=initial, branch=branch,
+                        kind=kind, parameters=p.to_dict(), initial=initial, branch=branch,
                         initial_seed=17000 + initial,
                         process_seed=24000 + 100 * initial + branch,
                         selection="weighted", request_options={"snapshot_taus": [0.0, horizon]},

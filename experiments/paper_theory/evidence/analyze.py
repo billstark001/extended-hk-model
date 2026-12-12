@@ -28,7 +28,14 @@ from ..data import write_csv
 from ..scaling.analyze import scaling_rows
 from ..types import EvidenceReport
 from .bundle import Bundle, csv_rows, csv_stream, export_raw
-from .observations import Tables, matched_bands, population_variation, representative_fields
+from .observations import (
+    Tables,
+    actual_fields,
+    comparison_fields,
+    matched_bands,
+    population_variation,
+    representative_fields,
+)
 
 KEYS = (
     "dynamics",
@@ -43,14 +50,22 @@ KEYS = (
     "dt",
     "horizon",
 )
+METHOD_KEYS = (
+    "opinion_method", "moving_representation_version", "moving_supports_per_bin", "moving_hk_closure", "moving_structure_mode"
+)
+
+
+def method_identity(p):
+    method = p.get("opinion_method", "measure")
+    return (method, *(p.get(k) if method == "measure_moving" else None for k in METHOD_KEYS[1:]))
 
 
 def key(p, exclude=()):
-    return tuple(p[k] for k in KEYS if k not in exclude)
+    return (*tuple(p[k] for k in KEYS if k not in exclude), *(method_identity(p) if "opinion_method" not in exclude else ()))
 
 
 def metadata(p):
-    return {k: p[k] for k in KEYS}
+    return {k: p[k] for k in (*KEYS, *METHOD_KEYS) if k in p}
 
 
 def retain_projection(frame: MicroFrame | PairFrame, endpoint: bool) -> bool:
@@ -90,11 +105,12 @@ def compact_record(record: ResolvedMicroRecord) -> ResolvedMicroRecord:
     return record
 
 
-def pairing_excess(frame, epsilon):
+def pairing_excess(frame, epsilon, bins=None):
     """Binned concordance relative to independent pairing at actual marginals."""
-    edge = np.asarray(frame["edge"], dtype=float).reshape(len(frame["rho"]), -1)
+    if bins is None:
+        bins = len(frame.get("projected_rho", frame["rho"]))
+    centers, _, edge = actual_fields(frame, bins)
     edge = edge / edge.sum()
-    centers = -1 + (np.arange(len(edge)) + 0.5) * 2 / len(edge)
     concordance = np.abs(centers[:, None] - centers[None, :]) <= epsilon
     reference = np.outer(edge.sum(1), edge.sum(0))
     return float(np.sum((edge - reference) * concordance))
@@ -257,7 +273,7 @@ def micro_tables(records, protocol):
         p = task["parameters"]
         hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
         grouped[key(p) + (task["initial"],)].append(record)
-        process_controls[key(p, ("bins", "quadrature")) + (task["initial"], task["branch"])].append(record)
+        process_controls[key(p, ("bins", "quadrature", "opinion_method")) + (task["initial"], task["branch"])].append(record)
         micro, pair = result["frames"], result["pair"]["frames"]
         mt = np.array([f["time"] for f in micro]) * p["alpha"]
         pt = np.array([f["time"] for f in pair]) * p["alpha"]
@@ -271,9 +287,12 @@ def micro_tables(records, protocol):
             "micro_discordant": micro[-1]["exact_discordant"],
             "pair_variance": pair[-1]["variance"],
             "pair_discordant": pair[-1]["discordant"],
-            "micro_pairing_excess": pairing_excess(micro[-1], p["epsilon"]),
-            "pair_pairing_excess": pairing_excess(pair[-1], p["epsilon"]),
-            **compare_fields(micro[-1], pair[-1]),
+            "micro_pairing_excess": pairing_excess(micro[-1], p["epsilon"], p["bins"]),
+            "pair_pairing_excess": pairing_excess(pair[-1], p["epsilon"], p["bins"]),
+            **compare_fields(
+                dict(zip(("rho", "edge"), comparison_fields(micro[-1], p["bins"]))),
+                dict(zip(("rho", "edge"), comparison_fields(pair[-1], p["bins"]))),
+            ),
         }
         for n in ("node", "edge"):
             row[n + "_energy_relative_gap"] = curve_distance(
@@ -289,7 +308,10 @@ def micro_tables(records, protocol):
                         "initial": task["initial"],
                         "branch": task["branch"],
                         "tau": f["time"] * p["alpha"],
-                        **compare_fields(f, pair_by_step[f["step"]]),
+                        **compare_fields(
+                            dict(zip(("rho", "edge"), comparison_fields(f, p["bins"]))),
+                            dict(zip(("rho", "edge"), comparison_fields(pair_by_step[f["step"]], p["bins"]))),
+                        ),
                     }
                 )
     if any(len(h) != 1 for h in hashes.values()):
@@ -388,7 +410,7 @@ def micro_tables(records, protocol):
             for metric in ("node", "edge", "edge_to_node"):
                 contrasts.append(
                     {
-                        **{k: row[k] for k in KEYS},
+                        **metadata(row),
                         "initial": row["initial"],
                         "metric": metric,
                         "difference": row[metric + "_mean"] - baseline[metric + "_mean"],
@@ -416,7 +438,7 @@ def micro_tables(records, protocol):
         )
         points, _ = clock_statistics(time, means["node"], means["edge"], np.full((1, len(members)), 1 / len(members)))
         row = {
-            **{k: md[k] for k in KEYS},
+            **metadata(md),
             **stat,
             "initials": len(members),
             "branches": sum(sizes),
@@ -448,7 +470,7 @@ def recommendation_rows(clocks):
     endpoint = [r for r in clocks if "effects" in r["roles"].split(",") and r["is_observed_endpoint"]]
     groups: dict[tuple, dict[str, Any]] = defaultdict(dict)
     for r in endpoint:
-        groups[tuple((k, r[k]) for k in KEYS)][r["channel"]] = r
+        groups[tuple((k, r[k]) for k in (*KEYS, *METHOD_KEYS) if k in r)][r["channel"]] = r
     ratios = {}
     for identity, channels in groups.items():
         if {"node", "edge"} <= channels.keys():
@@ -465,7 +487,7 @@ def recommendation_rows(clocks):
     for identity, row in ratios.items():
         base = dict(identity)
         base.update(recommender="random", steepness=1.0)
-        reference = ratios.get(tuple((k, base[k]) for k in KEYS))
+        reference = ratios.get(tuple((k, base[k]) for k, _ in identity))
         row["shift"] = row["delta"] - reference["delta"] if reference else np.nan
         row["shift_confirmed"] = bool(row["confirmed"] and reference and reference["confirmed"])
     return list(ratios.values())
@@ -505,10 +527,12 @@ def code_identity(functions):
         curve_distance,
         compare_fields,
         hellinger,
+        actual_fields,
+        comparison_fields,
     )
 
     return {
-        "functions": {f.__name__: fingerprint(inspect.getsource(f)) for f in functions},
+        "functions": {f.__name__: fingerprint(inspect.getsource(f)) for f in (*functions, key, metadata, method_identity, pairing_excess)},
         "readers": {
             f.__qualname__: fingerprint(inspect.getsource(f))
             for f in (
@@ -522,7 +546,7 @@ def code_identity(functions):
             )
         },
         "libraries": {f.__module__: sha(Path(inspect.getfile(f))) for f in libraries},
-        "parameter_columns": KEYS,
+        "parameter_columns": (*KEYS, *METHOD_KEYS),
         "numpy_version": np.__version__,
     }
 
@@ -531,8 +555,8 @@ def scaling_display(rows):
     grouped: dict[tuple, dict[str, Any]] = {}
     keys = ("dynamics", "recommender", "steepness", "epsilon", "r", "alpha", "reference_alpha")
     for row in rows:
-        identity = tuple(row[k] for k in keys)
-        point = grouped.setdefault(identity, {**{k: row[k] for k in keys}, "relative_max": 0.0})
+        identity = (*tuple(row[k] for k in keys), *method_identity(row))
+        point = grouped.setdefault(identity, {**{k: row[k] for k in (*keys, *METHOD_KEYS) if k in row}, "relative_max": 0.0})
         point["relative_max"] = max(point["relative_max"], row["relative_max"])
     return list(grouped.values())
 
@@ -574,10 +598,10 @@ def compute_analysis(directory, output, *, force):
             p = t["parameters"]
             if t["kind"] == "measure":
                 measure_groups[
-                    tuple(p[k] for k in ("dynamics", "recommender", "steepness", "epsilon", "ratio"))
+                    (*tuple(p[k] for k in ("dynamics", "recommender", "steepness", "epsilon", "ratio")), *method_identity(p))
                 ].append(t)
             else:
-                micro_groups[tuple(p[k] for k in KEYS if k not in ("recommender", "steepness"))].append(t)
+                micro_groups[key(p, ("recommender", "steepness"))].append(t)
         for members in measure_groups.values():
 
             def produce(path):

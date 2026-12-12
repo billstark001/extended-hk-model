@@ -99,6 +99,73 @@ func project(ops []float64, g *simple.DirectedGraph, b int) ([]float64, []float6
 	return rho, edge
 }
 
+// initialProjection preserves the complete empirical opinion/graph law for the
+// moving method. Any later support reduction is one joint node/edge map owned
+// by the mesoscopic runtime, with its own initial-compression ledger.
+func initialProjection(t Task, ops []float64, g *simple.DirectedGraph) (protocol.NodeEdgeProjection, float64, error) {
+	b := t.Request.OpinionBins
+	var rho, edge []float64
+	if t.Request.Dynamics.OpinionMethod == "measure_moving" {
+		b = len(ops)
+		rho, edge = make([]float64, b), make([]float64, b*b)
+		inv := 1 / float64(b)
+		for u := range ops {
+			rho[u] = inv
+			it := g.From(int64(u))
+			for it.Next() {
+				edge[u*b+int(it.Node().ID())] += inv
+			}
+		}
+	} else {
+		rho, edge = project(ops, g, b)
+	}
+	adjustment := 0.0
+	if t.Projection == "fixed_degree_rows" {
+		edge, adjustment = feasible(rho, edge, t.Request.OutDegree)
+	}
+	projection, err := protocol.EncodeNodeEdgeProjection(rho, edge, b)
+	if err != nil {
+		return projection, adjustment, err
+	}
+	if t.Request.Dynamics.OpinionMethod == "measure_moving" {
+		positions, err := protocol.EncodeFloat64(ops, len(ops))
+		if err != nil {
+			return projection, adjustment, err
+		}
+		projection.Positions = &positions
+	}
+	return projection, adjustment, nil
+}
+
+// A micro-only branch reuses its separately stored pair and needs no N by N
+// initial matrix. This reproduces the row-adjustment ledger with the same
+// nonzero arithmetic as feasible(), including its empty-row fallback.
+func movingProjectionAdjustment(t Task, ops []float64, g *simple.DirectedGraph) float64 {
+	if t.Projection != "fixed_degree_rows" {
+		return 0
+	}
+	inv, adjustment := 1/float64(len(ops)), 0.0
+	for u := range ops {
+		count := g.From(int64(u)).Len()
+		sum := 0.0
+		for j := 0; j < count; j++ {
+			sum += inv
+		}
+		if sum > 0 {
+			x := float64(t.Request.OutDegree) * inv * inv / sum
+			for j := 0; j < count; j++ {
+				adjustment += math.Abs(x - inv)
+			}
+		} else {
+			x := float64(t.Request.OutDegree) * inv * inv
+			for range ops {
+				adjustment += x
+			}
+		}
+	}
+	return adjustment
+}
+
 // feasible enforces the pair closure's row sums k*rho without changing rho.
 // Empty source rows use random mixing. The returned L1 change is audit evidence.
 func feasible(rho, edge []float64, k int) ([]float64, float64) {
@@ -144,6 +211,7 @@ type MicroResult struct {
 	Frames       []MicroFrame        `json:"frames"`
 	Pair         kinetic.TraceResult `json:"pair"`
 	Audits       []MicroAudit        `json:"audits"`
+	Outcome      *MicroOutcome       `json:"outcome,omitempty"`
 }
 
 func runMicro(t Task) (MicroResult, error) {
@@ -169,8 +237,20 @@ func runMicro(t Task) (MicroResult, error) {
 	if err := t.Request.Validate(); err != nil {
 		return out, err
 	}
-	if t.Request.Dt != 1 || t.PhysicalDt != 1 || t.Request.Dynamics.OpinionMethod != "measure" {
-		return out, fmt.Errorf("micro comparison requires measure and unit physical dt")
+	if t.OutcomeProtocol != nil && t.Kind == "pair_only" {
+		return out, fmt.Errorf("outcome protocol requires a microscopic path")
+	}
+	var outcomeErr error
+	out.Outcome, outcomeErr = newMicroOutcome(t.OutcomeProtocol, t.Request.Dynamics.Tolerance, t.Request.Dynamics.Influence, t.Request.Steps)
+	if outcomeErr != nil {
+		return out, outcomeErr
+	}
+	method := t.Request.Dynamics.OpinionMethod
+	if t.Request.Dt != 1 || t.PhysicalDt != 1 || (method != "measure" && method != "measure_moving") {
+		return out, fmt.Errorf("micro comparison requires measure or measure_moving and unit physical dt")
+	}
+	if method == "measure_moving" && len(t.AuditSteps) > 0 && t.Branches > 0 {
+		return out, fmt.Errorf("moving conditional process audits require an actual-support audit implementation")
 	}
 	ops, g, err := initialize(t)
 	if err != nil {
@@ -194,20 +274,19 @@ func runMicro(t Task) (MicroResult, error) {
 		Edges    [][2]int
 	}{ops, pairs})
 	out.InitialHash = fmt.Sprintf("%x", sha256.Sum256(bytes))
-	rho, edge := project(ops, g, t.Request.OpinionBins)
-	pe, adj := edge, 0.0
-	if t.Projection == "fixed_degree_rows" {
-		pe, adj = feasible(rho, edge, t.Request.OutDegree)
-	}
-	out.ProjectionL1 = adj
-	projection, e := protocol.EncodeNodeEdgeProjection(rho, pe, t.Request.OpinionBins)
-	if e != nil {
-		return out, e
-	}
-	if t.Kind != "micro_only" {
-		out.Pair, err = kinetic.TraceFromState(t.Request, kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets})
-		if err != nil {
-			return out, err
+	if t.Kind == "micro_only" && method == "measure_moving" {
+		out.ProjectionL1 = movingProjectionAdjustment(t, ops, g)
+	} else {
+		projection, adj, e := initialProjection(t, ops, g)
+		if e != nil {
+			return out, e
+		}
+		out.ProjectionL1 = adj
+		if t.Kind != "micro_only" {
+			out.Pair, err = kinetic.TraceFromState(t.Request, kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets})
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	wanted := map[int]bool{}
@@ -219,8 +298,10 @@ func runMicro(t Task) (MicroResult, error) {
 			f := &out.Pair.Frames[i]
 			if !wanted[f.Step] && f.Step != t.Request.Steps {
 				f.Edge = nil
+				f.ProjectedEdge = nil
 				if t.CompactRecords {
 					f.Rho = nil
+					f.Positions, f.ProjectedRho = nil, nil
 				}
 			}
 			f.Velocity, f.NodePotential, f.EdgePotential = nil, nil, nil
@@ -247,6 +328,11 @@ func runMicro(t Task) (MicroResult, error) {
 	}
 	rewires := 0
 	for step := 0; step <= t.Request.Steps; step++ {
+		if out.Outcome != nil {
+			if err := out.Outcome.observe(step, t.Request.Dynamics.Influence, t.Request.Dynamics.Tolerance, m.Model.GetOpinions()); err != nil {
+				return out, err
+			}
+		}
 		if t.CheckpointDir != "" && wanted[step] {
 			path := filepath.Join(t.CheckpointDir, fmt.Sprintf("checkpoint-%09d.msgpack.lz4", step))
 			if err := saveFullCheckpoint(m, path); err != nil {

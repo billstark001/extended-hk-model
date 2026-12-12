@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from common.experiments.execution import execute_tasks
@@ -39,10 +40,12 @@ def diagnostics():
 
 
 def measure_result():
+    p = Parameters()
+    rho = np.full(p.bins, 1 / p.bins)
     return {
         "series": {"time": [0.0, 1.0], "node_energy": [1.0, 0.0], "edge_energy": [1.0, 0.0]},
         "diagnostics": diagnostics(),
-        "snapshots": {"final_rho": [1.0], "final_edge": [1.0]},
+        "snapshots": {"final_rho": rho.tolist(), "final_edge": (p.degree * np.outer(rho, rho)).tolist()},
     }
 
 

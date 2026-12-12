@@ -10,7 +10,7 @@ A new execution uses the explicitly bound current production runtimes. Retaining
 this design does not claim to restore the historical executables or outcomes.
 """
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 from itertools import product
 from math import ceil
 
@@ -84,7 +84,7 @@ def design(smoke=False, horizon=None):
             options = {"snapshot_taus": snapshots}
             if kind == "measure" and not smoke:
                 options["stopping"] = stopping_options(setting)
-            task = dict(kind=kind, parameters=asdict(setting), request_options=options, **extra)
+            task = dict(kind=kind, parameters=setting.to_dict(), request_options=options, **extra)
             identifier = kind + "_" + fingerprint(task)[:20]
             if identifier not in tasks:
                 tasks[identifier] = dict(task, id=identifier, roles=[])
