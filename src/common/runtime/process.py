@@ -18,6 +18,20 @@ _process_lock = threading.Lock()
 _processes = {}
 
 
+def check_process_interrupted(returncode=None, *, stop=None):
+    """Preserve native/user cancellation across subprocess and worker boundaries."""
+    if stop is None:
+        stop = cancellation_event()
+    if stop is not None and stop.is_set():
+        raise KeyboardInterrupt("task execution cancelled")
+    # Popen uses negative signal numbers on POSIX; shell/native launchers may
+    # instead return 128+signal. Windows reports STATUS_CONTROL_C_EXIT as an
+    # unsigned DWORD, while some launchers expose its signed representation.
+    if returncode in (-signal.SIGINT, -signal.SIGTERM, 128 + signal.SIGINT,
+                      128 + signal.SIGTERM, 0xC000013A, 0xC000013A - (1 << 32)):
+        raise KeyboardInterrupt(f"subprocess interrupted ({returncode})")
+
+
 def process_exists(pid):
     """Query process liveness without sending a signal on Windows."""
     if pid <= 0:
@@ -99,6 +113,14 @@ def _kill_isolated_tree(pid):
             pass
 
 
+def _join_isolated(process, stop):
+    while process.is_alive():
+        process.join(timeout=0.1)
+        check_process_interrupted(stop=stop)
+    process.join()
+    check_process_interrupted(process.exitcode, stop=stop)
+
+
 def run_isolated(function, *arguments):
     """Run an opaque callable in its own process group, cancelling its descendants.
 
@@ -109,6 +131,7 @@ def run_isolated(function, *arguments):
     parent, child = context.Pipe(duplex=False)
     process = context.Process(target=_isolated_call, args=(child, function, arguments))
     try:
+        check_process_interrupted()
         process.start()
         child.close()
         stop = cancellation_event()
@@ -116,11 +139,16 @@ def run_isolated(function, *arguments):
             if stop is not None and stop.is_set():
                 raise KeyboardInterrupt("task execution cancelled")
             if not process.is_alive():
+                check_process_interrupted(process.exitcode, stop=stop)
                 raise RuntimeError(f"isolated task exited without a result ({process.exitcode})")
-        success, result = parent.recv()
+        try:
+            success, result = parent.recv()
+        except EOFError:
+            _join_isolated(process, stop)
+            raise RuntimeError(f"isolated task exited without a result ({process.exitcode})") from None
         if not success:
             raise result
-        process.join()
+        _join_isolated(process, stop)
         if process.exitcode != 0:
             raise RuntimeError(f"isolated task exited with {process.exitcode}")
         return result
@@ -140,22 +168,24 @@ def run_isolated(function, *arguments):
 
 def run_jsonl(binary, line, *, timeout=None, arguments=()):
     """Execute a one-request JSONL adapter and return stdout."""
-    stop = getattr(_local, "stop", None)
+    stop = cancellation_event()
     with _process_lock:
-        if stop is not None and stop.is_set():
-            raise RuntimeError("task execution cancelled")
+        check_process_interrupted(stop=stop)
         process = subprocess.Popen(
             [str(binary), *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         _processes[process] = stop
     try:
         stdout, stderr = process.communicate(line, timeout=timeout)
+        check_process_interrupted(process.returncode, stop=stop)
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, process.args, stdout, stderr)
         return stdout
-    except BaseException:
+    except BaseException as error:
         process.kill()
         process.communicate()
+        if isinstance(error, Exception):
+            check_process_interrupted(process.returncode, stop=stop)
         raise
     finally:
         with _process_lock:
@@ -170,8 +200,7 @@ def run_binary(binary, line, output, *, arguments=(), timeout=None, max_bytes=1 
     """Drain binary stdout to APFS with bounded buffers; preserve cancellation."""
     stop = cancellation_event()
     with _process_lock:
-        if stop is not None and stop.is_set():
-            raise KeyboardInterrupt("task execution cancelled")
+        check_process_interrupted(stop=stop)
         process = subprocess.Popen(
             [str(binary), *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
@@ -200,20 +229,26 @@ def run_binary(binary, line, output, *, arguments=(), timeout=None, max_bytes=1 
                 stream.write(block)
         process.wait()
         reader.join()
+        check_process_interrupted(process.returncode, stop=stop)
         if timeout and time.monotonic() - started >= timeout and process.returncode:
             raise subprocess.TimeoutExpired(process.args, timeout)
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, process.args, stderr=bytes(stderr))
-    except BaseException:
+    except BaseException as error:
         process.kill()
         process.wait()
         reader.join()
+        if isinstance(error, Exception):
+            check_process_interrupted(process.returncode, stop=stop)
         raise
     finally:
         if timer:
             timer.cancel()
         for stream in (process.stdin, process.stdout, process.stderr):
-            stream.close()
+            try:
+                stream.close()
+            except BrokenPipeError:
+                pass
         with _process_lock:
             _processes.pop(process, None)
 
@@ -246,11 +281,13 @@ def run_tasks(
         _local.stop = stop
         try:
             for attempt in range(1, attempts + 1):
+                check_process_interrupted(stop=stop)
                 if event:
                     event(task, "running", attempt=attempt)
                 try:
                     result = function(task)
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    check_process_interrupted(getattr(error, "returncode", None), stop=stop)
                     if not isolate_failures or attempt == attempts:
                         raise
                     if event:
@@ -258,9 +295,14 @@ def run_tasks(
                     if stop.wait(min(2 ** (attempt - 1), 30)):
                         raise KeyboardInterrupt("task execution cancelled")
                 else:
+                    check_process_interrupted(stop=stop)
                     if event:
                         event(task, "complete", attempt=attempt)
                     return result
+        except KeyboardInterrupt:
+            # Stop sibling workers before the coordinator observes this future.
+            stop.set()
+            raise
         finally:
             del _local.stop
 
@@ -285,7 +327,9 @@ def run_tasks(
                 submitted[future] = task
                 pending.add(future)
         while pending:
-            complete, pending = wait(pending, return_when=FIRST_COMPLETED)
+            # A finite wait lets Python deliver Ctrl+C even when a platform's
+            # underlying condition wait does not wake for console signals.
+            complete, pending = wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
             for future in complete:
                 task = submitted.pop(future)
                 try:
@@ -295,12 +339,14 @@ def run_tasks(
                 except ProtocolError:
                     raise
                 except Exception as error:
+                    check_process_interrupted(getattr(error, "returncode", None), stop=stop)
                     if not isolate_failures:
                         raise
                     failures.append(str(error))
                     if event:
                         event(task, "failed", error=str(error))
             for _ in complete:
+                check_process_interrupted(stop=stop)
                 task = next(iterator, None)
                 if task is not None:
                     future = submit(task)
@@ -308,10 +354,15 @@ def run_tasks(
                     pending.add(future)
         if failures and raise_failures:
             raise BatchTaskError(failures)
-    except BaseException:
+    except BaseException as error:
         stop.set()
         if cancel is not None:
-            cancel()
+            try:
+                cancel()
+            except BaseException as cancel_error:
+                # Cleanup hooks cannot replace the original interruption or
+                # bypass reaping native children before executor shutdown.
+                error.add_note(f"task cancellation hook failed: {cancel_error!r}")
         if executor == "process":
             # Python 3.10-3.13 have no public terminate_workers API.
             children = list(getattr(pool, "_processes", {}).values())

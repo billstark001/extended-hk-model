@@ -115,6 +115,17 @@ def test_persistent_adapter_waits_for_graceful_save_then_resumes(fake_smp, tmp_p
     assert observe_persistent(fake_smp, base, metadata, [0, 2]).stopped_at == 2
 
 
+@pytest.mark.parametrize("returncode", [-2, -15, 130, 143, 3221225786, -1073741510])
+def test_persistent_adapter_preserves_native_interrupt_exits(fake_smp, tmp_path, monkeypatch, returncode):
+    from types import SimpleNamespace
+
+    child = SimpleNamespace(returncode=returncode, args=[str(fake_smp)],
+                            communicate=lambda **kw: ("", None), poll=lambda: returncode)
+    monkeypatch.setattr("ehk.micro.persistent.subprocess.Popen", lambda *a, **kw: child)
+    with pytest.raises(KeyboardInterrupt, match="interrupted"):
+        observe_persistent(fake_smp, tmp_path / "raw", create_scenario_metadata("interrupted"), [0, 2])
+
+
 @pytest.mark.parametrize("steps", [[], [-1, 2], [0, 2, 1], [0, 1, 1], [0, True], [0, 1.5]])
 def test_persistent_adapter_rejects_invalid_steps_before_launch(fake_smp, tmp_path, steps):
     with pytest.raises(ValueError, match="observation steps"):

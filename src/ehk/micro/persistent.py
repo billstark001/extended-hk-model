@@ -9,7 +9,7 @@ from pathlib import Path
 from common.experiments.plans import freeze_manifest
 from common.io.json import canonical
 from common.io.references import resolve_path
-from common.runtime.process import cancellation_event
+from common.runtime.process import cancellation_event, check_process_interrupted
 from ehk.domain import ArmObservation, PersistentJob, PolicyChange, ResearchFrame, ScenarioMetadata, parse_dataclass
 
 
@@ -149,8 +149,7 @@ def observe_persistent(
                     break
                 except subprocess.TimeoutExpired:
                     pass
-            if returncode == 130:
-                raise KeyboardInterrupt(f"SMP job interrupted: {name}")
+            check_process_interrupted(returncode, stop=stop)
             if returncode:
                 raise subprocess.CalledProcessError(returncode, process.args, stderr=f"see {directory / 'smp.log'}")
         except BaseException:
