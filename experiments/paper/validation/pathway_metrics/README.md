@@ -4,12 +4,7 @@ Read-only full-scan threshold, historical-pilot and Figure 5 entry points and co
 
 ## Render the frozen paper cutoff table
 
-`table` exports `tables/pathway_cutoffs.tex` from explicitly supplied scientific summary
-exports and their original provenance receipts. It selects the zero-history reference from
-the frozen data2/data3 analysis (12,285 runs), the complete 512-run diagnostic, and its four
-disjoint repost strata at `alpha=q` (32 runs per algorithm). The five displayed cutoffs are
-`.50,.55,.60,.65,.70`; no new KDE, trajectory integration or simulation runs. A new study's
-results are not substituted for this frozen paper comparison.
+`table` exports `tables/pathway_cutoffs.tex` from explicitly supplied scientific summary exports and their original provenance receipts. It selects the zero-history reference from the frozen data2/data3 analysis (12,285 runs), the complete 512-run diagnostic, and its four disjoint repost strata at `alpha=q` (32 runs per algorithm). The five displayed cutoffs are `.50,.55,.60,.65,.70`; no new KDE, trajectory integration or simulation runs. A new study's results are not substituted for this frozen paper comparison.
 
 ```sh
 python -m experiments.paper.validation.pathway_metrics.table \
@@ -20,15 +15,7 @@ python -m experiments.paper.validation.pathway_metrics.table \
   --output /path/to/report
 ```
 
-All four inputs are required; there is no source discovery or alternate-data fallback. The
-reference analysis ID, diagnostic report and snapshot IDs, cohort sizes, unique cutoff rows,
-stratum coverage, and count/fraction consistency are checked before the shared
-`common.io.latex.write_tabular` writes the bare booktabs table. The manuscript owns the float,
-caption and label. These CSVs are display inputs, not continuation caches or extra observations.
-When re-exporting the original diagnostic SQLite with `report export`, explicitly supply its
-`thresholds.csv` and `provenance.csv` instead of the renamed paper exhibits; they retain the
-same frozen report identity. The original source commands are documented below and in
-[AUDITS.md](AUDITS.md).
+All four inputs are required; there is no source discovery or alternate-data fallback. The reference analysis ID, diagnostic report and snapshot IDs, cohort sizes, unique cutoff rows, stratum coverage, and count/fraction consistency are checked before the shared `common.io.latex.write_tabular` writes the bare booktabs table. The manuscript owns the float, caption and label. These CSVs are display inputs, not continuation caches or extra observations. When re-exporting the original diagnostic SQLite with `report export`, explicitly supply its `thresholds.csv` and `provenance.csv` instead of the renamed paper exhibits; they retain the same frozen report identity. The original source commands are documented below and in [AUDITS.md](AUDITS.md).
 
 This experiment compares the recorded continuous `I_w` pathway tendency with independent P/E observations on the same saved trajectories. PbS/SbP are tendency labels; `I_w = 0.6` is a working split. P/E first-observed threshold order is a separate diagnostic, not classification ground truth.
 
@@ -175,16 +162,11 @@ The export keeps the original analysis receipt and independently records the ren
 
 ## Measurement and rendering
 
-- `I_w` and its endpoint convention come from authenticated revision-6 primary
-statistics. P/E are measured at completed steps `0,16,...,T`, including `T`.
-- Existing Python event-header graph replay matches primary-statistics input.
-Every saved graph must match the replay. Historical body actor discrepancies are recorded; original event databases are not modified.
-- An event-database backup and performance index exist only in memory. At most
-16 detached states are sent to one native JSONL probe per run. Process workers avoid Python graph-replay/encoding contention.
-- Reports commit aggregate tables and provenance to their own `analysis.sqlite`
-before export. `comparison.pdf` is vector output; `comparison.png` uses 300 dpi. `comparison_caption.txt` carries sample size, incomplete coverage and the min/quartile/median/max definition outside the figure.
-- The two-panel figure is about 8 inches wide, using shared paper serif/CM
-fonts, 12-point axis labels and 10-point ticks/annotations. It is intended for approximately `0.9\textwidth` across the manuscript's two columns.
+- `I_w` and its endpoint convention come from authenticated revision-6 primary statistics. P/E are measured at completed steps `0,16,...,T`, including `T`.
+- Existing Python event-header graph replay matches primary-statistics input. Every saved graph must match the replay. Historical body actor discrepancies are recorded; original event databases are not modified.
+- An event-database backup and performance index exist only in memory. At most 16 detached states are sent to one native JSONL probe per run. Process workers avoid Python graph-replay/encoding contention.
+- Reports commit aggregate tables and provenance to their own `analysis.sqlite` before export. `comparison.pdf` is vector output; `comparison.png` uses 300 dpi. `comparison_caption.txt` carries sample size, incomplete coverage and the min/quartile/median/max definition outside the figure.
+- The two-panel figure is about 8 inches wide, using shared paper serif/CM fonts, 12-point axis labels and 10-point ticks/annotations. It is intended for approximately `0.9\textwidth` across the manuscript's two columns.
 
 Run the experiment's focused tests:
 

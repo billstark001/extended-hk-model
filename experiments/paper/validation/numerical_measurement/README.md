@@ -2,12 +2,7 @@
 
 ## Verified bounded cohort
 
-On 2026-12-01 the complete pipeline ran on three selected task groups from the
-new native alignment fixtures, preserving all 21 paths in those groups. All
-four internal grids `1021,2041,4081,8161` were compared with freshly evaluated
-exact references, including fixed/adaptive trajectory results. Six states with
-one repeat exercised the paired timing route. These short histories validate
-execution and numerical bookkeeping; they are not the formal performance cohort.
+On 2026-12-01 the complete pipeline ran on three selected task groups from the new native alignment fixtures, preserving all 21 paths in those groups. All four internal grids `1021,2041,4081,8161` were compared with freshly evaluated exact references, including fixed/adaptive trajectory results. Six states with one repeat exercised the paired timing route. These short histories validate execution and numerical bookkeeping; they are not the formal performance cohort.
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS='1'
@@ -19,11 +14,7 @@ python -m experiments.paper.validation.numerical_measurement `
   --max-tasks 3 --benchmark-states 6 --repeats 1 --concurrency 3
 ```
 
-Collection completed 21/21 paths, with zero failed/pending paths; report tables
-and PDF/PNG/SVG figures completed. Repeating the command verified cached receipt
-and report recovery. Actual configuration, progress, timing and report hashes
-remain under this output root, with the cross-experiment check in
-`E:/ResearchData/ehk/validation/20261201/verification.json`.
+Collection completed 21/21 paths, with zero failed/pending paths; report tables and PDF/PNG/SVG figures completed. Repeating the command verified cached receipt and report recovery. Actual configuration, progress, timing and report hashes remain under this output root, with the cross-experiment check in `E:/ResearchData/ehk/validation/20261201/verification.json`.
 
 This independent experiment evaluates linear binning and Gaussian convolution for the observed distance densities used by `I_p` and `I_s`. It reads existing simulation histories and a completed canonical metric-comparison cohort. The formal cohort uses B=4081; this numerical study computes explicit `method="exact"` references internally with the same formula and independent adaptive sampling. It neither advances a model nor replaces the production metrics.
 

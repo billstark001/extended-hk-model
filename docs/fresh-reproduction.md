@@ -39,3 +39,33 @@ python -m experiments.paper_theory illustrate --output-dir FIGURES
 These routes cover the five theory main figures, three selected supplementary figures, numerical controls, and three analytical illustrations; technical notes reuse the recommendation figure. The restored historical design is separate from the revised current `main` design. Actual runtime versions and new producer identities are recorded. Fresh repetitions retain their actual outcomes and are not required to reproduce the historical six near-consensus observations.
 
 The [theory study guide](../experiments/paper_theory/README.md) documents runtime binding, recovery and portable table exports. Existing-data redraw commands in [manuscript-figures.md](manuscript-figures.md) remain optional reuse routes.
+
+## Moving-measure integration and finite-account event gates
+
+Experiments use scientific topic profiles and independent execution parts, rather than dated solver rerun profiles. The same topic may be run with either solver or any moving representation, and offline analysis may combine explicit inputs from multiple batches. See [composable experiments](composable-experiments.md) for parameter, filter and source selection.
+
+Native supports, projected observations and sampled compression ledgers retain their scientific identities through portable export. A solver choice does not change microscopic task identity. Independent continuum initial laws are not relabeled as identical finite-account initial states.
+
+The account-candidate reference runs without a solver or data files:
+
+```powershell
+python -m experiments.paper_theory.evidence.finite_accounts
+```
+
+It separates iid slots, self exclusion, followee exclusion, and weighted sampling without replacement. The N500 single-center example and exact small account lists check candidate depletion and distinct accounts with equal opinions. This reference changes a candidate law; it is not a production finite-N rho/E model.
+
+The bounded actual-microscopic event pilot creates its own initial states, binds current SMP/mesoscopic/adapter sources, and stores bulk observations in a fresh caller-selected directory:
+
+```powershell
+python -m experiments.paper_theory.evidence.micro_outcome_pilot --directory EVENT_RUN --meso-root MESO_SOURCE --micro-root SMP_SOURCE
+```
+
+Defaults are N24, degree3, kR4, alpha=.2, r2, tau20, three initial laws, HK/DD, two full initial states and four conditional processes: 48 microscopic paths. Each path records exact extrema and the largest all-account sorted gap at every opportunity. The event is strict diameter<.01. Updates retain the actual SMP self/followee exclusions and weighted lists. The observation protocol leaves stepping and the fixed horizon unchanged. `summary.json` reports conditional probabilities, equal-weight initial-state probabilities, event times, restricted means, separated certificates and administrative censoring. This is a small workflow/scientific toy check, not a population phase diagram. A supplied `--binary` requires a frozen source/backend/binary `manifest.json` beside it.
+
+For independently supplied actual-account paths, the generic outcome analyzer accepts JSON containing `protocol` and `paths`:
+
+```powershell
+python -m experiments.paper_theory.evidence.outcomes PATHS.json --output OUTCOMES.json
+```
+
+The protocol names `horizon`, `delta`, `epsilon`, `bounded_convex_updates` and `every_opportunity_observed`. Each path supplies `times`, complete `opinions` at those times, `initial`, `process`, and `terminal_reason`. Sparse observations retain interval event times. State-triggered early stops are incomplete; failures remain failures. The summary retains identification bounds instead of treating these as independent administrative censoring. Only an explicitly valid bounded convex-update model can use a strict all-account gap>epsilon as a permanent-separation certificate. First-passage analysis rejects sparse samples from a model without the bounded monotone contract: history or noise can produce an unobserved early crossing and return, so adjacent samples do not bound the true first passage. Such a model must record every opportunity. Declared bounded paths and microscopic extrema are checked for nonincreasing diameter, nested opinion hulls, and incompatible separation/consensus events. The arithmetic validation allowance is fixed at 32 float64 machine epsilons (about 7.11e-15 in opinion units); it does not relax the strict diameter or confidence-gap event comparisons.

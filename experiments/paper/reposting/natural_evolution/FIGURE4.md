@@ -6,36 +6,13 @@ Starting with no observations, follow [FROM_SOURCE.md](FROM_SOURCE.md) for the c
 
 ### Figure layout and retained assets
 
-The command below uses a separately exported schematic PDF and its same-stem SVG.
-This vector composition needs `pypdf` and Poppler's `pdftoppm`; it preserves vector graphics in
-the PDF and SVG and reads the same scientific inputs as the full figure.
+The command below uses a separately exported schematic PDF and its same-stem SVG. This vector composition needs `pypdf` and Poppler's `pdftoppm`; it preserves vector graphics in the PDF and SVG and reads the same scientific inputs as the full figure.
 
-The main figure shows the schematic as (a), O/P stock as (b), O/P continuous
-qualification as (c), and terminal peaks as (d). The lower-row canvas is 13.8 by
-3.25 inches, with the existing font sizes. It keeps the original full figure
-under `cluster_and_retweet_revised_full`, its activity panels under
-`reposting_opinion_activity`, and the existing policy-separated U/O/P bridge
-supplement. All scientific source tables retain their original definitions and
-include the channels and metrics omitted from the compact main figure.
+The main figure shows the schematic as (a), O/P stock as (b), O/P continuous qualification as (c), and terminal peaks as (d). The lower-row canvas is 13.8 by 3.25 inches, with the existing font sizes. It keeps the original full figure under `cluster_and_retweet_revised_full`, its activity panels under `reposting_opinion_activity`, and the existing policy-separated U/O/P bridge supplement. All scientific source tables retain their original definitions and include the channels and metrics omitted from the compact main figure.
 
-The adopted Figure 4 uses the schematic exported with the maintained
-[`illustrations/config/paper-202605.json`](../../mechanisms/pathway_formation/illustrations/config/paper-202605.json),
-with outputs under `E:/ResearchData/ehk/original/20261211/figure4`.
-Export its schematic PDF/SVG to that directory's `schematic/` subdirectory using
-the [SVG export workflow](../../mechanisms/pathway_formation/illustrations/README.md#export)
-before running the complete command below.
+The adopted Figure 4 uses the schematic exported with the maintained [`illustrations/config/paper-202605.json`](../../mechanisms/pathway_formation/illustrations/config/paper-202605.json), with outputs under `E:/ResearchData/ehk/original/20261211/figure4`. Export its schematic PDF/SVG to that directory's `schematic/` subdirectory using the [SVG export workflow](../../mechanisms/pathway_formation/illustrations/README.md#export) before running the complete command below.
 
-For later schematic layout edits, use `--recompose --bridge-schematic <PDF>
---output <existing-output-directory>`. This mode verifies the saved quantitative
-PDF/SVG against the existing receipt and recomposes only the main figure. It
-updates schematic/composite hashes and dimensions without opening statistics
-databases or the bridge-analysis archive; full, activity and bridge supplement
-assets remain unchanged.
-Add `--redraw-quantitative` when the lower-row presentation also changes. This
-verifies and reads only the saved terminal-count and bridge-summary CSVs, then
-redraws the same values. In the compact main figure, O/P curves and error bars
-are offset by -/+ .004 in p units to separate overlapping quartile bars; the
-axis ticks still show the original repost probabilities.
+For later schematic layout edits, use `--recompose --bridge-schematic <PDF> --output <existing-output-directory>`. This mode verifies the saved quantitative PDF/SVG against the existing receipt and recomposes only the main figure. It updates schematic/composite hashes and dimensions without opening statistics databases or the bridge-analysis archive; full, activity and bridge supplement assets remain unchanged. Add `--redraw-quantitative` when the lower-row presentation also changes. This verifies and reads only the saved terminal-count and bridge-summary CSVs, then redraws the same values. In the compact main figure, O/P curves and error bars are offset by -/+ .004 in p units to separate overlapping quartile bars; the axis ticks still show the original repost probabilities.
 
 ### Reproduce Figure 4 on this machine
 

@@ -2,11 +2,7 @@
 
 ## Native end-to-end verification
 
-The `smoke` entry creates three bounded 500-node initial-state groups for each
-of staged and recommendation-variant inputs. Staged inputs include a reference
-through step 64 and hold/switch branches from checkpoint 16 through step 48;
-variant inputs retain all nine arms through step 64. These are validation
-fixtures, independent of the formal staged/timing evidence gate.
+The `smoke` entry creates three bounded 500-node initial-state groups for each of staged and recommendation-variant inputs. Staged inputs include a reference through step 64 and hold/switch branches from checkpoint 16 through step 48; variant inputs retain all nine arms through step 64. These are validation fixtures, independent of the formal staged/timing evidence gate.
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS='1'
@@ -16,12 +12,7 @@ python -m experiments.paper.validation.pathway_metrics.alignment.smoke `
   --smp-binary E:/ResearchData/ehk/validation/20261201/runtime/smp-864f6bb.exe --concurrency 3
 ```
 
-Verified on 2026-12-01: 36/36 native paths, 168 prepared observations, complete
-canonical measurement/alignment/report, and no missing or failed paths.
-`native-inputs`, authenticated `bundles`, `preparation`, `baseline` and
-`verification.json` remain under that output root. A repeat command reuses the
-original bundle generation and committed metric receipts, preserving report
-hashes; it does not reexport an unchanged bundle with a new timestamp.
+Verified on 2026-12-01: 36/36 native paths, 168 prepared observations, complete canonical measurement/alignment/report, and no missing or failed paths. `native-inputs`, authenticated `bundles`, `preparation`, `baseline` and `verification.json` remain under that output root. A repeat command reuses the original bundle generation and committed metric receipts, preserving report hashes; it does not reexport an unchanged bundle with a new timestamp.
 
 This offline workflow evaluates the paper's single `I_p/I_s/I_h/I_w` protocol on saved trajectories and compares it with the independent P/E observations from the intervention studies. It never launches a simulation. All analysis inputs, tables and per-path receipts use SQLite; CSV files are exports for inspection.
 

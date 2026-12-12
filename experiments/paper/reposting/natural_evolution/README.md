@@ -108,16 +108,11 @@ For a bounded integration run, substitute `--profile smoke` and a **new** study 
 
 ## Window and measurement contract
 
-* The first original union epoch is selected, including a zero-length epoch.
-No later, longer, more active or more favourable episode replaces it.
-* Main H=128 native rounds after that epoch opens; H=64/256 and the original
-absolute [0,128] window are sensitivities. Short domains remain censored; no global minimum window or complete-window filtering is applied.
-* Bounded acquisition first locates the first union and pair domains using
-summary-only U prefixes, then stores only the lifecycle prefix needed for all fixed windows, with one closure-lookahead frame. Probe limits, the selected first epoch and the final collection horizon are authenticated in a discovery certificate. A late or absent first domain extends the search to the original source end; a smoke never extends past its explicit cap. This does not thin observation or substitute a different domain. The original source terminal is retained. Legacy readers can still decompress whole accumulated-state files and scan source event tables before filtering. Discovery and final collection repeat those fixed costs: fewer retained frames do not guarantee shorter wall time.
-* `StopAtContact=false` is the main protocol; contact is a marker. For the
-contact-stop sensitivity, prepare a separate study with `--stop-at-contact`. Its data are never mixed into the main study.
-* Collection selects U/O/P/S, union and pair scopes, and only summaries, dense
-aggregate series and holder episodes. Side O/P/S ledgers are enabled; U has no independent side lifecycle. Unrequested or unsupported channels are NA.
+* The first original union epoch is selected, including a zero-length epoch. No later, longer, more active or more favourable episode replaces it.
+* Main H=128 native rounds after that epoch opens; H=64/256 and the original absolute [0,128] window are sensitivities. Short domains remain censored; no global minimum window or complete-window filtering is applied.
+* Bounded acquisition first locates the first union and pair domains using summary-only U prefixes, then stores only the lifecycle prefix needed for all fixed windows, with one closure-lookahead frame. Probe limits, the selected first epoch and the final collection horizon are authenticated in a discovery certificate. A late or absent first domain extends the search to the original source end; a smoke never extends past its explicit cap. This does not thin observation or substitute a different domain. The original source terminal is retained. Legacy readers can still decompress whole accumulated-state files and scan source event tables before filtering. Discovery and final collection repeat those fixed costs: fewer retained frames do not guarantee shorter wall time.
+* `StopAtContact=false` is the main protocol; contact is a marker. For the contact-stop sensitivity, prepare a separate study with `--stop-at-contact`. Its data are never mixed into the main study.
+* Collection selects U/O/P/S, union and pair scopes, and only summaries, dense aggregate series and holder episodes. Side O/P/S ledgers are enabled; U has no independent side lifecycle. Unrequested or unsupported channels are NA.
 
 **d** is active holder-rounds / observed union rounds. Unknown exposure yields bounds and NA for the complete-count estimate. **e** is loss / active exposure and regeneration / seen-inactive exposure, each per 1,000 appropriate holder-rounds. Their denominators differ; they are not a net-flow subtraction. Total frequency per 1,000 observed rounds and first formations are supplementary.
 

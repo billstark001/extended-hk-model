@@ -8,7 +8,7 @@ The design covers matched microscopic and mesoscopic comparisons, relative contr
 
 Use the [empty-data reproduction map](../../docs/fresh-reproduction.md) for plan/run/analyze/plot commands, including the separate `network_snapshot` profile and analytical illustrations. This covers the compiled main figures and the three selected supplementary layouts without an old bundle. It is a fresh repetition of the same design, not a claim to reconstruct historical executables or exact observed numbers. Actual near-consensus outcome counts are rendered, including an explicitly empty case panel where appropriate.
 
-The revised `main`/`main_smoke` profiles below retain their 1,794/142-task designs. They are not silently substituted for the historical manuscript plan. Generated raw data, SQLite/CSV analysis and figures all belong outside this source repository; see the [reproduction contract](../../docs/reproduction-contract.md).
+The revised `main`/`main_smoke` profiles below split their population designs into independently executable microscopic trajectories and paired mesoscopic predictions. They are not silently substituted for the historical manuscript plan. Generated raw data, SQLite/CSV analysis and figures all belong outside this source repository; see the [reproduction contract](../../docs/reproduction-contract.md).
 
 ## Named tasks
 
@@ -22,7 +22,9 @@ Use `--profile NAME` for `plan` or `run`. Formal and smoke tasks have separate e
 | Microscopic / mesoscopic matching | `matched` | `smoke_matched` | 288 micro | Proposed Fig. 2 and supplementary distributions/errors |
 | Population structure and variation | `population` | `smoke_population` | 768 micro | Proposed Figs. 1/5 and supplementary population comparisons |
 
-Shared trajectories are deduplicated in the aggregate. The new `main` has **1794 tasks: 738 measure and 1056 micro**. The new `main_smoke` has **142 tasks: 62 measure and 80 micro**. Topic selection also controls analysis and plotting; a measure-only topic does not need micro data, and vice versa. Population records supply the snapshots and repeated processes needed by the proposed structure and W/I analyses. The five revision figures now use these records through a portable CSV analysis bundle; the estimators belong to `src/theory/variation.py`.
+Shared trajectories are deduplicated in the aggregate. A fresh `main` plan contains **2022 tasks: 738 measure, 1056 micro and 228 pair**. The `micro` part evolves only microscopic paths; the `pair` part predicts each complete initial opinion/graph state once, independently of its process branches. The frozen historical manuscript blueprint retains its original combined-record schema.
+
+Each scientific topic can be divided into parts, filtered to selected coordinates, and run with different parameters. No dated run cohort has a special planning entry point. See [composable experiments](../../docs/composable-experiments.md) for independently running all mesoscopic tasks and composing analysis from several batches. Source-only finite-account and outcome protocols remain independent research capabilities.
 
 ```sh
 python -m experiments.paper_theory --help
@@ -49,7 +51,7 @@ The current manuscript's energy-accounting and fixed-ensemble grid audits use ep
 
 Removed code includes `energy_scan` baseline/expanded/channel-scaling generation and whole-grid plot menus, the old alternative scaling/release/ nominal-population sweeps, the duplicate microscopic population design, old parameter-clock fitting and plotting, historical smoke/minimum/extended variants, unrun robustness/alpha/confidence extensions, and superseded historical figure assemblers. The old analysis libraries retain the tables used by the supplement; they no longer emit those obsolete plot menus.
 
-The nominal-N analytic closure scan had no retained figure or supplementary evidence role. Its 90 exclusive formal tasks (20 smoke) are removed. Overlapping recommendation/scaling/numerical tasks remain. Retained scientific task IDs and settings are unchanged; the selected roles and aggregate plan fingerprints change. **Use a new run directory for the revised design.** Offline analysis and plotting still read the original frozen 1884-task dataset and its saved protocol, without regenerating a plan or rewriting raw records.
+The nominal-N analytic closure scan had no retained figure or supplementary evidence role. Its 90 exclusive formal tasks (20 smoke) are removed. Overlapping recommendation/scaling/numerical tasks remain. Original scientific settings remain available; fresh split population task identities explicitly declare their execution part; the selected roles and aggregate plan fingerprints change. **Use a new run directory for the revised design.** Offline analysis and plotting still read the original frozen 1884-task dataset and its saved protocol, without regenerating a plan or rewriting raw records.
 
 ## Energy accounting and fixed-ensemble grid audits
 
