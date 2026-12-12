@@ -24,6 +24,7 @@ def measure_request(
     snapshot_taus: Sequence[float] = (),
     stopping: StoppingOptions | None = None,
     endpoint_complement: bool = True,
+    max_request_working_set_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Translate Parameters into a public kinetic request with cell masses on [-1,1].
 
@@ -33,11 +34,17 @@ def measure_request(
     scaled horizon/record_tau to physical steps, retaining initial/first-step
     energy snapshots; final_state controls final rho/edge fields. Pathway
     requests include the terminal complement unless explicitly disabled.
+    An explicit working-set budget is a positive integer byte limit forwarded
+    to the solver; omission retains the solver's resource-policy default.
     """
     p = parameters
     p.validate()
     if not identifier:
         raise ValueError("a request identifier is required")
+    if max_request_working_set_bytes is not None and (
+        type(max_request_working_set_bytes) is not int or max_request_working_set_bytes <= 0
+    ):
+        raise ValueError("max_request_working_set_bytes must be a positive integer byte count")
     atomic = initial_positions is not None or initial_masses is not None or initial_edge is not None
     if atomic and (p.opinion_method != "measure_moving" or initial_mass is not None):
         raise ValueError("atomic initial state requires measure_moving and excludes initial_mass")
@@ -164,6 +171,8 @@ def measure_request(
 
     if stopping is not None:
         request["stopping"].update(stopping)
+    if max_request_working_set_bytes is not None:
+        request["max_request_working_set_bytes"] = max_request_working_set_bytes
     return request
 
 

@@ -580,7 +580,9 @@ class Bundle:
                     parameters.pop(name)
             return fingerprint({
                 "initial_hash": entry["initial_hash"], "parameters": parameters,
-                "request_options": task.get("request_options", {}), "selection": task.get("selection"),
+                "request_options": {name: value for name, value in task.get("request_options", {}).items()
+                                    if name != "max_request_working_set_bytes"},
+                "selection": task.get("selection"),
             })
 
         predictions = defaultdict(list)

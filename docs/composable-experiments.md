@@ -29,7 +29,9 @@ The selection used for `plan` and `run` must agree. Use distinct directories for
 python -m experiments.paper_theory plan --profile recommendation --part measure --where 'dynamics="deffuant"' --where epsilon=0.2 --where ratio=2 --where ratio=4 --set 'opinion_method="measure_moving"' --set 'moving_representation_version="moving_moment_hull_v1"' --request stopping=null --work-dir DD_WORK
 ```
 
-Use the public representation identifiers accepted by `Parameters`; invalid parameter or request names fail during planning. `--request NAME=JSON` replaces recording or stopping options, including `snapshot_taus`. Process branches sharing an initial state schedule one deterministic `pair` task. Task identities depend on their execution specification, not their batch directory or topic membership.
+Use the public representation identifiers accepted by `Parameters`; invalid parameter or request names fail during planning. `--request NAME=JSON` replaces recording, stopping or resource options, including `snapshot_taus`. Process branches sharing an initial state schedule one deterministic `pair` task. Task identities depend on their execution specification, not their batch directory or topic membership.
+
+`--request max_request_working_set_bytes=1073741824` explicitly permits a 1 GiB estimated working set per mesoscopic request. The option accepts a positive integer byte count; omission retains the Go solver's default limit. Current B321 moving HK controls exceed the default 512 MiB estimate, so select a larger budget when the machine has sufficient memory for the requested concurrency. This resource option remains in authenticated task/cache specifications but does not distinguish scientific pairing coordinates or change the numerical equations.
 
 ## Compose offline analysis inputs
 

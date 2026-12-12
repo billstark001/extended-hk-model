@@ -67,6 +67,7 @@ class MeasureOptions(TypedDict, total=False):
     snapshot_taus: Sequence[float]
     stopping: StoppingOptions
     endpoint_complement: bool
+    max_request_working_set_bytes: int
 
 
 class MicroTaskFields(TypedDict, total=False):
