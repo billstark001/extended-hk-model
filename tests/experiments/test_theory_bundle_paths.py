@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from copy import deepcopy
 
 import numpy as np
 import pytest
@@ -11,8 +12,10 @@ from common.io.json import atomic_json, sha
 from common.io.records import content_fingerprint
 from common.io.tables import csv_rows, write_rows
 from common.runtime.failures import ProtocolError
+from common.storage.documents import DocumentStore
 from experiments.paper_theory.evidence import figures
 from experiments.paper_theory.evidence.bundle import Bundle, export_raw
+from experiments.paper_theory.evidence.storage import DATABASE, OBS_NAMESPACE
 from tests.experiments.test_theory_named_tasks import synthetic_records
 
 
@@ -243,3 +246,77 @@ def test_legacy_table_keys_are_read_without_rewriting_or_skipping_hashes(legacy_
     table.write_bytes(b"changed table")
     with pytest.raises(ProtocolError, match="analysis table changed"):
         figures.Analysis(output).rows("probe", 0.4)
+
+
+@pytest.mark.parametrize("fixture", ["exported", "legacy_exported"])
+def test_named_frame_fields_preserve_scalar_and_full_bool_reads_and_isolate_pair_cache(request, fixture):
+    _, root, plan = request.getfixturevalue(fixture)
+    task = next(task for task in plan["tasks"] if task["kind"] == "micro")
+    with Bundle(root) as bundle:
+        cache = {}
+        scalar = bundle.record(task, fields=False, pair_cache=cache)["result"]
+        selected = bundle.record(task, fields=frozenset({"rho"}), pair_cache=cache)["result"]
+        full = bundle.record(task, fields=True, pair_cache=cache)["result"]
+        for container in ("frames", "pair"):
+            a, b, c = (result["frames"] if container == "frames" else result["pair"]["frames"]
+                       for result in (scalar, selected, full))
+            for plain, named, whole in zip(a, b, c):
+                assert named.keys() == plain.keys() | ({"rho"} if "rho" in whole else set())
+                assert "edge" not in named and "rho" not in plain
+                for name in named:
+                    np.testing.assert_array_equal(named[name], whole[name])
+
+
+@pytest.mark.parametrize("fixture", ["exported", "legacy_exported"])
+def test_unrequested_missing_edge_is_not_read_or_hashed_by_named_frame_selection(request, fixture):
+    _, root, plan = request.getfixturevalue(fixture)
+    task = next(task for task in plan["tasks"] if task["kind"] == "micro")
+    with Bundle(root) as bundle:
+        entry = bundle.manifest["records"][task["id"]]
+        edge = entry["arrays"]["edge"]
+        before = bundle.dependencies([task], fields=frozenset({"rho"}))
+        if bundle.store is not None:
+            with DocumentStore(root / DATABASE) as writer:
+                with writer.connection:
+                    writer.connection.execute("DELETE FROM documents WHERE namespace=? AND key=?",
+                                              (OBS_NAMESPACE, edge["document"]))
+            selected_refs = {ref["document"] for ref in bundle.document_refs(entry, fields=frozenset({"rho"}))}
+            assert edge["document"] not in selected_refs
+        else:
+            (root / edge["file"]).unlink()
+        selected = bundle.record(task, fields={"rho"})["result"]
+        assert any("rho" in frame for frame in selected["frames"])
+        assert bundle.dependencies([task], fields={"rho"}) == before
+        with pytest.raises((ProtocolError, FileNotFoundError)):
+            bundle.record(task, fields=True)
+        # Unread array metadata is not a dependency; record identity is.
+        entry["arrays"]["edge"] = {"unused": "different array metadata"}
+        assert bundle.dependencies([task], fields={"rho"}) == before
+        entry["initial_hash"] = "different recorded initialization"
+        assert bundle.dependencies([task], fields={"rho"})["metadata"] != before["metadata"]
+
+
+@pytest.mark.parametrize("fixture", ["exported", "legacy_exported"])
+def test_selected_frame_field_tampering_and_shape_changes_are_rejected(request, fixture):
+    _, root, plan = request.getfixturevalue(fixture)
+    task = next(task for task in plan["tasks"] if task["kind"] == "micro")
+    with Bundle(root) as bundle:
+        entry = bundle.manifest["records"][task["id"]]
+        declared = deepcopy(entry)
+        first = next(iter(declared["arrays"]["rho"]["shapes"]))
+        declared["arrays"]["rho"]["shapes"][first][0] += 1
+        with pytest.raises(ProtocolError, match="shape"):
+            bundle.frames(declared, fields={"rho"})
+        rho = entry["arrays"]["rho"]
+        if bundle.store is not None:
+            with DocumentStore(root / DATABASE) as writer:
+                with writer.connection:
+                    writer.connection.execute("UPDATE documents SET body=? WHERE namespace=? AND key=?",
+                                              ('"changed array"', OBS_NAMESPACE, rho["document"]))
+        else:
+            (root / rho["file"]).write_bytes(b"changed CSV")
+    with Bundle(root) as bundle:
+        with pytest.raises(ProtocolError, match="content changed"):
+            bundle.record(task, fields={"rho"})
+        with pytest.raises(ProtocolError, match="content changed"):
+            bundle.dependencies([task], fields={"rho"})

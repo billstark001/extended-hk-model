@@ -2,6 +2,7 @@
 
 import json
 from collections import defaultdict
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -14,6 +15,31 @@ from common.runtime.failures import ProtocolError
 
 SCHEMA = 3
 READABLE_SCHEMAS = (1, 2, 3)
+
+
+def _field_names(fields):
+    """Normalize the public all/scalar/named-array selection contract."""
+    if fields is True:
+        return None
+    if fields is False:
+        return frozenset()
+    if (not isinstance(fields, Collection) or isinstance(fields, (str, bytes))
+            or any(not isinstance(name, str) for name in fields)):
+        raise TypeError("fields must be a bool or a collection of array field names")
+    return frozenset(fields)
+
+
+def _selected_entry(entry, fields):
+    names = _field_names(fields)
+    if names is None:
+        return entry
+    selected = {key: value for key, value in entry.items() if key not in ("arrays", "structured")}
+    for key in ("arrays", "structured"):
+        members = {name: value for name, value in entry.get(key, {}).items()
+                   if name in names or key == "structured" and name.removesuffix("_json") in names}
+        if members:
+            selected[key] = members
+    return selected
 
 
 def json_value(value):
@@ -313,9 +339,7 @@ class Bundle:
     def document_refs(self, entry, *, fields=True):
         from .storage import document_references
 
-        selected = entry if fields else {key: value for key, value in entry.items()
-                                       if key not in ("arrays", "structured")}
-        return document_references(selected)
+        return document_references(_selected_entry(entry, fields))
 
     def path(self, relative):
         if self.store is not None:
@@ -354,6 +378,7 @@ class Bundle:
         return result
 
     def frames(self, info, fields=True):
+        names = _field_names(fields)
         if self.store is not None:
             document = self.read_document(info["series"])
             if document.get("format") != "frames-v1" or not isinstance(document.get("length"), int):
@@ -368,8 +393,10 @@ class Bundle:
                     if not 0 <= int(index) < len(frames):
                         raise ProtocolError("stored scalar frame index is outside the declared range")
                     frames[int(index)][name] = value.item() if isinstance(value, np.generic) else value
-            if fields:
+            if names is None or names:
                 for name, item in info["arrays"].items():
+                    if names is not None and name not in names:
+                        continue
                     arrays = self.read_document(item)
                     if set(arrays) != set(item["shapes"]):
                         raise ProtocolError("stored frame array indices differ from declared snapshots")
@@ -382,16 +409,33 @@ class Bundle:
         frames = []
         for row in csv_rows(self.path(info["series"])):
             frames.append({k: parse_csv_scalar(v) for k, v in row.items() if k not in ("frame", "tau") and v != ""})
-        if fields:
+        if names is None or names:
             for name, item in info["arrays"].items():
+                if names is not None and name not in names:
+                    continue
+                indices = [int(index) for index in item["shapes"]]
+                if len(indices) != len(set(indices)) or any(not 0 <= index < len(frames) for index in indices):
+                    raise ProtocolError("stored frame array index differs from declared snapshots")
                 for index, shape in item["shapes"].items():
                     frames[int(index)][name] = np.zeros(shape, dtype=float)
                 width = item["width"]
+                if width < 1:
+                    raise ProtocolError("stored frame array row width must be positive")
+                covered: dict[int, set[int]] = {index: set() for index in indices}
                 for row in csv_rows(self.path(item["file"])):
-                    flat = frames[int(row["frame"])][name].ravel()
+                    index = int(row["frame"])
+                    if index not in covered:
+                        raise ProtocolError("stored frame array index differs from declared snapshots")
+                    flat = frames[index][name].ravel()
                     start = int(row["row"]) * width
+                    if not 0 <= start < len(flat) or start in covered[index]:
+                        raise ProtocolError("stored frame array rows differ from declared shape")
                     cells = [float(row[f"v{i}"]) for i in range(min(width, len(flat) - start))]
                     flat[start : start + len(cells)] = cells
+                    covered[index].add(start)
+                if any(sum(min(width, frames[index][name].size - start) for start in offsets)
+                       != frames[index][name].size for index, offsets in covered.items()):
+                    raise ProtocolError("stored frame array rows differ from declared shape")
         return frames
 
     def structured(self, info, names=None):
@@ -435,17 +479,16 @@ class Bundle:
             if task["kind"] == "micro" and pair_id is not None:
                 items[pair_id] = self.manifest["pairs"][pair_id]
             for identifier, item in items.items():
+                selected = _selected_entry(item, fields)
                 if self.store is not None:
-                    files.update(ref["document"] for ref in self.document_refs(item, fields=fields))
-                    metadata[identifier] = fingerprint({k: v for k, v in item.items()
-                                                        if fields or k not in ("arrays", "structured")})
+                    files.update(ref["document"] for ref in self.document_refs(selected))
+                    metadata[identifier] = fingerprint(selected)
                     continue
                 series = item["series"]
                 files.update(series if isinstance(series, list) else [series])
-                if fields:
-                    files.update(value["file"] for value in item["arrays"].values())
-                    files.update(value["file"] for value in item.get("structured", {}).values())
-                metadata[identifier] = fingerprint({k: v for k, v in item.items() if fields or k not in ("arrays", "structured")})
+                files.update(value["file"] for value in selected.get("arrays", {}).values())
+                files.update(value["file"] for value in selected.get("structured", {}).values())
+                metadata[identifier] = fingerprint(selected)
         if self.store is not None:
             references = {key: self.manifest["documents"][key] for key in sorted(files)}
             for key, digest in references.items():
@@ -616,7 +659,7 @@ class Bundle:
                 continue
             rows = list(csv_rows(self.path(file)))
             result.update({k: np.array([parse_csv_scalar(r[k]) for r in rows]) for k in rows[0]})
-        names = None if fields is True else (set() if fields is False else fields)
+        names = _field_names(fields)
         result.update(self.matrices(entry["arrays"], names))
         result.update(self.structured(entry.get("structured", {}), names))
         return result
@@ -629,11 +672,12 @@ class Bundle:
         if pair_id is None:
             return {"task": task, "micro_task": self.tasks[source_id], "result": result}
         cached = pair_cache if pair_cache is not None else {}
-        if pair_id not in cached:
-            cached[pair_id] = self.frames(self.manifest["pairs"][pair_id], fields)
+        cache_key = pair_id, _field_names(fields)
+        if cache_key not in cached:
+            cached[cache_key] = self.frames(self.manifest["pairs"][pair_id], fields)
         pair_entry = self.manifest["pairs"][pair_id]
         micro_times = np.asarray([f["time"] for f in result["frames"]])
-        pair_times = np.asarray([f["time"] for f in cached[pair_id]])
+        pair_times = np.asarray([f["time"] for f in cached[cache_key]])
         if task.get("comparison") and (
             not len(micro_times) or not len(pair_times)
             or not np.array_equal(micro_times[[0, -1]], pair_times[[0, -1]])
@@ -648,7 +692,7 @@ class Bundle:
                 **result,
                 "pair": {
                     **pair_entry.get("trace_metadata", {}),
-                    "frames": cached[pair_id],
+                    "frames": cached[cache_key],
                     "diagnostics": pair_entry.get("diagnostics", entry.get("pair_diagnostics", {})),
                 },
                 "pair_frames_fingerprint": pair_entry["frames_fingerprint"],
