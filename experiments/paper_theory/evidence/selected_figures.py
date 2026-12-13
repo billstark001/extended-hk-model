@@ -10,7 +10,6 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, NullFormatter
 
@@ -77,25 +76,63 @@ def recommendation(tables, output, *, parameters=None):
     return metadata
 
 
-def response_factors(tables, output):
-    rows = select(
-        tables["conditional_means"],
-        population=500,
-        bins=161,
-        quadrature=33,
-        horizon=480,
-        plateau_reference="own_endpoint",
-        processes=8,
+def response_factors(tables, output, *, parameters=None):
+    from .rate_grid_plots import COHORT_FIELDS, cohort_label, field, select_plot_cohort, tolerance_metadata
+
+    if "conditional_energy_gaps" not in tables:
+        raise ValueError("response factors require all-process conditional energy gaps; rerun analyze")
+    gaps = tables["conditional_energy_gaps"]
+    if any(row["comparison_scope"] != "all_processes_conditional_mean" for row in gaps):
+        raise ValueError("response factors require all-process conditional means, not terminal peak subgroups")
+    identity_fields = (*COHORT_FIELDS, "epsilon", "dynamics", "recommender", "steepness", "initial",
+                       "initial_hash", "producer_cohort", "micro_producer", "pair_producer", "processes")
+
+    def identity(row):
+        return tuple(field(row, name) for name in identity_fields)
+
+    # The all-process matched receipt identifies the release-clock cohorts.
+    # Population-only release rows are not part of this prediction comparison.
+    gap_identities = {identity(row) for row in gaps}
+    candidates = [row for row in tables["conditional_means"]
+                  if row["plateau_reference"] == "own_endpoint" and identity(row) in gap_identities]
+    requested = dict(parameters or {})
+    for name, preferred in (("population", 500), ("ratio", 2.), ("alpha", .02)):
+        available = {field(row, name) for row in candidates}
+        if name not in requested and len(available) > 1 and preferred in available:
+            requested[name] = preferred
+    rows, chosen = select_plot_cohort(candidates, requested, context="response factors")
+    selected_identities = {identity(row) for row in rows}
+    gap_rows = [row for row in gaps if identity(row) in selected_identities]
+    epsilons = sorted({row["epsilon"] for row in rows})
+    rules = [rule for rule in RULES if any(row["dynamics"] == rule for row in rows)]
+    initials = sorted({row["initial"] for row in rows})
+    laws_present = {(row["recommender"], row["steepness"]) for row in rows}
+    laws = [law for law in KERNELS if law in laws_present] + sorted(laws_present - set(KERNELS))
+    if not {("random", 1), ("opinion_random", 4)}.issubset(laws_present):
+        raise ValueError("response factors require both Random and Opinion4 in the selected scientific cohort")
+    markers = ("o", "s", "D", "v", "^", "P", "X")
+    initial_markers = {initial: markers[index % len(markers)] for index, initial in enumerate(initials)}
+    policies = {row["window_policy"] for row in gap_rows}
+    if len(policies) != 1:
+        raise ValueError("response factors require one declared energy comparison window policy")
+    policy, = policies
+    horizons = sorted({row["comparison_horizon_tau"] for row in gap_rows})
+    window_caption = (
+        "Each pair uses T=max(observed endpoints), holding the shorter curve at its last recorded value; "
+        "this extension is not an observed tail. " if policy == "pair_max_last_value" else
+        "Every comparison uses its explicitly recorded common observation window without extending either trajectory. "
     )
     fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.25), layout="constrained")
     derived, errors = [], []
-    for ri, rule in enumerate(RULES):
-        for initial, marker in ((0, "o"), (1, "s")):
-            for epsilon in EPS:
+    for rule in rules:
+        ri = RULES.index(rule)
+        for initial_index, initial in enumerate(initials):
+            marker = initial_markers[initial]
+            for epsilon in epsilons:
                 common = dict(epsilon=epsilon, dynamics=rule, initial=initial)
                 baseline = one(rows, **common, recommender="random", steepness=1)
                 opinion = one(rows, **common, recommender="opinion_random", steepness=4)
-                x = epsilon + (ri - 0.5) * 0.015 + (initial - 0.5) * 0.006
+                x = epsilon + (ri - 0.5) * 0.015 + (initial_index - (len(initials) - 1) / 2) * 0.006
                 for ax, channel in zip(axes[:2], ("node", "edge")):
                     value = opinion[channel + "_mean"] / baseline[channel + "_mean"]
                     prediction = opinion["pair_" + channel + "_mean"] / baseline["pair_" + channel + "_mean"]
@@ -114,54 +151,59 @@ def response_factors(tables, output):
                             "random_map_area": baseline["pair_" + channel + "_mean"],
                         }
                     )
-                for idx in (0, 2, 4):
-                    rec, exponent = KERNELS[idx]
-                    item = one(rows, **common, recommender=rec, steepness=exponent)
+                for rec, exponent in laws:
                     for channel in ("node", "edge"):
-                        errors.append(
-                            {
-                                **common,
-                                "recommender": rec,
-                                "steepness": exponent,
-                                "channel": channel,
-                                "absolute_relative_error": abs(
-                                    item["pair_" + channel + "_mean"] / item[channel + "_mean"] - 1
-                                ),
-                            }
-                        )
+                        errors.append(dict(one(gap_rows, **common, recommender=rec, steepness=exponent,
+                                               channel=channel)))
     for ax, channel in zip(axes[:2], ("Node", "Edge")):
         ax.axhline(1, color=".45", ls=":", lw=0.7)
         ax.set(title=f"{channel} contrast", ylabel="Opinion4 / Random area")
-    ranges: dict[str, dict[str, list[float]]] = {}
+    ranges: dict[str, dict[str, list[float | None]]] = {}
     for ax, channel in zip(axes[2:], ("node", "edge")):
         ranges[channel] = {}
-        for epsilon in EPS:
-            values = [
-                100 * row["absolute_relative_error"]
-                for row in errors
-                if row["epsilon"] == epsilon and row["channel"] == channel
-            ]
-            if len(values) != 12:
-                raise ValueError("area-error ranges require twelve matched configurations")
-            lo, hi = min(values), max(values)
-            ax.vlines(epsilon, lo, hi, color=".25", lw=1.1)
-            ax.plot([epsilon, epsilon], [lo, hi], "_", color=".25", ms=7)
-            ax.plot(epsilon + np.linspace(-0.017, 0.017, len(values)), values, ".", color=".65", ms=2.1)
-            ranges[channel][f"{epsilon:g}"] = [lo, hi]
-        ax.set(title=f"{channel.capitalize()} area error", ylabel="Relative area error (%)", ylim=(0, None))
+        for epsilon in epsilons:
+            members = [row for row in errors if row["epsilon"] == epsilon and row["channel"] == channel]
+            expected = len(rules) * len(initials) * len(laws)
+            if len(members) != expected:
+                raise ValueError("energy-gap ranges require every selected matched initial-state configuration")
+            values = []
+            for x, item in zip(epsilon + np.linspace(-0.017, 0.017, len(members)), members):
+                value = float(item["relative_mean_absolute_gap"])
+                if not np.isfinite(value):
+                    continue
+                # Stored gaps and intervals are fractions; only the plotted
+                # axis uses percentages. Each bootstrap resamples mean curves.
+                value *= 100
+                values.append(value)
+                lower, upper = item["lower"], item["upper"]
+                if lower is not None and upper is not None and np.isfinite([lower, upper]).all():
+                    ax.vlines(x, 100 * lower, 100 * upper, color=".75", lw=.5)
+                ax.plot(x, value, ".", color=".45", ms=2.4)
+            if values:
+                lo, hi = min(values), max(values)
+                ax.vlines(epsilon, lo, hi, color=".25", lw=1.1)
+                ax.plot([epsilon, epsilon], [lo, hi], "_", color=".25", ms=7)
+                ranges[channel][f"{epsilon:g}"] = [lo, hi]
+            else:
+                ranges[channel][f"{epsilon:g}"] = [None, None]
+        ax.set(title=f"{channel.capitalize()} energy gap", ylabel="Mean energy gap (%)", ylim=(0, None))
     for ax in axes:
-        ax.set(xlabel=r"Confidence radius $\epsilon$", xticks=EPS, xticklabels=(".2", ".4", ".8"), xlim=(0.15, 0.85))
+        ax.set(xlabel=r"Confidence radius $\epsilon$", xticks=epsilons,
+               xticklabels=[f"{epsilon:g}".removeprefix("0") for epsilon in epsilons],
+               xlim=(min(epsilons) - .05, max(epsilons) + .05))
         ax.yaxis.set_major_locator(MaxNLocator(4))
     decorate(axes)
-    handles = [Line2D([], [], color=c, label=rule) for c, rule in ((COLORS[2], "HK"), (COLORS[4], "Deffuant"))]
+    handles = [Line2D([], [], color=(COLORS[2], COLORS[4])[RULES.index(rule)],
+                      label="HK" if rule == "hk" else "Deffuant") for rule in rules]
     handles += [
-        Line2D([], [], color=".3", marker=m, ls="none", label=label)
-        for m, label in (("o", "Initial 0"), ("s", "Initial 1"), ("x", "Measure map"))
+        Line2D([], [], color=".3", marker=initial_markers[initial], ls="none", label=f"Initial {initial}")
+        for initial in initials
     ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=5, frameon=False)
+    handles.append(Line2D([], [], color=".3", marker="x", ls="none", label="Measure map"))
+    fig.legend(handles=handles, loc="outside lower center", ncol=min(5, len(handles)), frameon=False)
     save(fig, output, "response_factors")
     write_dict_rows(output / "response_factors.csv", derived)
-    write_dict_rows(output / "area_prediction_errors.csv", errors)
+    write_dict_rows(output / "energy_prediction_errors.csv", errors)
     ratio_ranges = {
         f"{epsilon:g}": {
             channel: {
@@ -181,17 +223,35 @@ def response_factors(tables, output):
             }
             for channel in ("node", "edge")
         }
-        for epsilon in EPS
+        for epsilon in epsilons
     }
     return {
         "selected_conditional_rows": len(rows),
         "ratio_rows": len(derived),
         "error_rows": len(errors),
         "ratio_ranges": ratio_ranges,
-        "area_error_ranges_percent": ranges,
-        "uncertainty": "ratio point estimates only; error bars are min-max over twelve point estimates, not confidence intervals",
-        "selection": "N=500; tau<=480; eight processes per initial state; own_endpoint; two initial states",
-        "caption": "Matched recommendation response factors (a,b), and absolute area-prediction errors relative to microscopic values (c,d), across confidence radii. Error bars span twelve point estimates, not uncertainty intervals.",
+        "parameters": chosen,
+        **tolerance_metadata(rows),
+        "confidence_radii": epsilons,
+        "dynamics_present": rules,
+        "initial_states": initials,
+        "process_counts": sorted({row["processes"] for row in rows}),
+        "recommendation_laws": [list(law) for law in laws],
+        "configurations_per_channel_and_epsilon": len(rules) * len(initials) * len(laws),
+        "normalized_energy_gap_ranges_percent": ranges,
+        "finite_error_rows": sum(bool(np.isfinite(row["relative_mean_absolute_gap"])) for row in errors),
+        "error_metric": "relative_mean_absolute_gap",
+        "stored_error_units": "fraction",
+        "display_error_units": "percent",
+        "comparison_scope": "all_processes_conditional_mean",
+        "window_policy": policy,
+        "comparison_horizons_tau": horizons,
+        "comparison_horizon_range_tau": [min(horizons), max(horizons)],
+        "error_table": "energy_prediction_errors.csv",
+        "uncertainty": "release-time ratios are point estimates; energy-gap thin bars are conditional mean-curve bootstrap intervals; dark bars span the selected configuration point estimates, not confidence intervals",
+        "selection": f"{cohort_label(chosen)}; N={chosen.get('population')}; r={chosen.get('ratio')}; alpha={chosen.get('alpha')}; {len(initials)} initial states; all processes retained without terminal peak selection",
+        "caption": "Matched recommendation response factors (a,b) retain the Opinion4/Random ratios of own-endpoint normalized residual-energy release areas. Panels c,d show normalized L1 differences between each all-process conditional microscopic mean energy curve and its deterministic prediction, divided by T times the microscopic mean's initial energy. No independently estimated plateau is subtracted for these differences. "
+        + window_caption + "Stored gaps and intervals are fractions, displayed as percentages. Thin gray intervals resample complete process mean curves within the fixed initial state; dark bars span the selected configuration point estimates, not uncertainty intervals. These comparisons describe finite-window trajectory discrepancies rather than error against a known exact solution.",
     }
 
 
@@ -411,111 +471,6 @@ def variability(tables, output):
     }
 
 
-def matched_compact(tables, output):
-    rows = select(
-        tables["matched_curves"], epsilon=0.4, population=500, bins=161, quadrature=33, horizon=480, processes=8
-    )
-    areas = select(
-        tables["conditional_means"],
-        epsilon=0.4,
-        population=500,
-        bins=161,
-        quadrature=33,
-        horizon=480,
-        plateau_reference="own_endpoint",
-        processes=8,
-    )
-    fig = plt.figure(figsize=(7.1, 4.7), layout="constrained")
-    grid = fig.add_gridspec(3, 4, height_ratios=(1, 1, 0.95))
-    top: list[Axes] = []
-    for j, (channel, rule, initial) in enumerate((c, r, i) for c in ("node", "edge") for r in RULES for i in (0, 1)):
-        row, col = divmod(j, 4)
-        ax = fig.add_subplot(grid[row, col], sharey=top[j - 1] if col % 2 else None, sharex=top[col] if row else None)
-        top.append(ax)
-        for idx in (0, 2, 4):
-            rec, exponent = KERNELS[idx]
-            rs = sorted(
-                select(rows, dynamics=rule, initial=initial, channel=channel, recommender=rec, steepness=exponent),
-                key=lambda item: item["tau"],
-            )
-            xs = [item["tau"] for item in rs]
-            ax.fill_between(
-                xs,
-                [item["lower"] for item in rs],
-                [item["upper"] for item in rs],
-                color=COLORS[idx],
-                alpha=0.16,
-                lw=0,
-                rasterized=True,
-            )
-            ax.plot(xs, [item["mean"] for item in rs], color=COLORS[idx], ls="-")
-            ax.plot(xs, [item["pair"] for item in rs], color=COLORS[idx], ls="--")
-        symbol = r"\rho" if channel == "node" else "E"
-        ax.set_ylabel(rf"$\mathcal{{U}}_{symbol}/\mathcal{{E}}_\star$")
-        ax.set_title(("HK" if rule == "hk" else "Deffuant") + f" / {initial}" if row == 0 else "")
-        ax.set_xscale("symlog", linthresh=1)
-        ax.set(xlim=(0, 480), xticks=(0, 1, 10, 480), xticklabels=("0", "1", "10", "480"))
-        ax.yaxis.set_major_locator(MaxNLocator(3))
-        if col % 2:
-            ax.set_ylabel("")
-            ax.tick_params(axis="y", labelleft=False)
-        if row == 0:
-            ax.tick_params(axis="x", labelbottom=False)
-        else:
-            ax.set_xlabel(r"Scaled time $\tau$")
-    bottom = [fig.add_subplot(grid[-1, :2]), fig.add_subplot(grid[-1, 2:])]
-    for ax, channel in zip(bottom, ("node", "edge")):
-        for j, idx in enumerate((0, 2, 4)):
-            for rule, offset in zip(RULES, (-0.16, 0.16)):
-                for initial, marker in ((0, "o"), (1, "s")):
-                    item = one(
-                        areas, dynamics=rule, initial=initial, recommender=KERNELS[idx][0], steepness=KERNELS[idx][1]
-                    )
-                    x = j + offset + (initial - 0.5) * 0.1
-                    ax.vlines(x, item[channel + "_lower"], item[channel + "_upper"], color=COLORS[idx], lw=0.7)
-                    ax.plot(
-                        x,
-                        item[channel + "_mean"],
-                        marker,
-                        mec=COLORS[idx],
-                        mfc=COLORS[idx] if rule == "hk" else "white",
-                        ms=3.2,
-                    )
-                    ax.plot(x + 0.035, item["pair_" + channel + "_mean"], "x", color=COLORS[idx], ms=3.6)
-        symbol = r"\rho" if channel == "node" else "E"
-        ax.set(
-            xticks=range(3),
-            xticklabels=[LABELS[i] for i in (0, 2, 4)],
-            ylabel=rf"$\widehat\Theta_{symbol}$",
-            title=channel.capitalize() + " area",
-            xlim=(-0.45, 2.45),
-            yscale="log",
-        )
-    decorate([*top, *bottom], [f"{chr(97 + j % 4)}{j // 4 + 1}" for j in range(8)] + ["e", "f"])
-    handles = [Line2D([], [], color=COLORS[i], label=LABELS[i]) for i in (0, 2, 4)]
-    handles += [
-        Line2D([], [], color=".3", ls=ls, label=label) for ls, label in (("-", "Microscopic"), ("--", "Measure map"))
-    ]
-    handles += [
-        Line2D([], [], color=".3", ls="none", marker=marker, label=label)
-        for marker, label in (("o", "Initial 0"), ("s", "Initial 1"), ("x", "Measure map area"))
-    ]
-    handles += [
-        Line2D([], [], color=".3", ls="none", marker="o", mfc=fill, label=label)
-        for fill, label in ((".3", "HK (filled)"), ("white", "Deffuant (hollow)"))
-    ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=5, frameon=False)
-    save(fig, output, "matched")
-    return {
-        "selection": "epsilon=.4; N=500; r=2; tau<=480; two rules; two initial states; eight processes per state",
-        "matched_curve_rows": len(rows),
-        "conditional_area_rows": len(areas),
-        "layout": "same eight energy panels and two area panels, 7.1x4.7 inches; existing 8pt axes/labels retained",
-        "uncertainty": "original whole-process bootstrap mean-energy bands and conditional area intervals, unchanged",
-        "caption": "Raw microscopic and matched measure-map node/edge energy histories, with original conditional bootstrap bands. Columns are HK/0, HK/1, Deffuant/0, Deffuant/1. Bottom panels retain all own-reference areas, intervals and map predictions.",
-    }
-
-
 def render(tables, output, *, include=None):
     """Render every selected layout whose validated tables are supplied."""
     settings: dict[Any, Any] = dict(plt.rcParamsDefault)
@@ -558,8 +513,12 @@ def render(tables, output, *, include=None):
             figures["structure"] = structure(tables, output)
         if "population_variation" in tables and (include is None or "variability" in include):
             figures["variability"] = variability(tables, output)
-        if all(name in tables for name in ("conditional_means", "matched_curves")) and (
-            include is None or "matched" in include
-        ):
-            figures["matched"] = matched_compact(tables, output)
+        if include is None or "matched" in include:
+            from . import matched_figures
+
+            required = (matched_figures.CURVES, matched_figures.GAPS)
+            if all(name in tables for name in required):
+                figures["matched"] = matched_figures.render(tables, output)
+            elif include is not None or all(name in tables for name in ("conditional_means", "matched_curves")):
+                raise ValueError("matched layout requires raw peak-group curves and normalized energy-gap statistics; rerun analyze")
     return figures

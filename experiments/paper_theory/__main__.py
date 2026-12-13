@@ -2,13 +2,26 @@
 
 import argparse
 import json
+from math import isfinite
 from pathlib import Path
+from typing import cast
 
 from common.experiments.lifecycle import Workflow
 from common.experiments.plans import coverage, dataset_directory, read_plan
 from common.runtime.concurrency import parse_concurrency
 
 from .evidence.design import PROFILES
+from .types import MainProfile
+
+
+def positive_float(value):
+    try:
+        result = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a finite positive number") from error
+    if not isfinite(result) or result <= 0:
+        raise argparse.ArgumentTypeError("must be a finite positive number")
+    return result
 
 
 def parser():
@@ -38,10 +51,16 @@ def parser():
     p.add_argument("--work-dir", type=Path, help="new bulk run directory")
     p.add_argument("--publish-dir", type=Path)
     p.add_argument("--output-dir", type=Path, help="local analysis bundle or figure destination")
-    p.add_argument("--figure", choices=("scaling", "recommendation", "matched", "numerical_controls"),
+    p.add_argument("--figure", choices=("scaling", "recommendation", "matched", "numerical_controls", "response_factors"),
                    action="append", help="publication layout to render; repeat to select several")
     p.add_argument("--plot-set", action="append", metavar="NAME=JSON",
                    help="select physical/solver parameters for plotting without changing the frozen data")
+    p.add_argument("--comparison-metric", choices=("relative_mean_absolute_gap", "integrated_absolute_gap"),
+                   help="plot/run/resume only: normalized or raw absolute energy integral on the selected window")
+    p.add_argument("--comparison-horizon", type=positive_float, metavar="T",
+                   help="common_observed only: require actual energy coverage through scaled time T; omit to use the cohort's common observed endpoint")
+    p.add_argument("--comparison-window-policy", dest="window_policy", choices=("common_observed", "pair_max_last_value"),
+                   help="plot/run/resume only: use pairwise maximum observed endpoints with last-value hold (default), or a strictly observed common window")
     p.add_argument("--network-dir", type=Path, help="portable matched-snapshot analysis export for Figure 1(b-d)")
     p.add_argument(
         "--intuition-graph",
@@ -71,7 +90,7 @@ def parser():
     )
     p.add_argument("--spool-mib", type=int, default=4096, help="aggregate binary/staged-record allowance")
     p.add_argument(
-        "--tables-only", action="store_true", help="compatibility flag; all figures now read the portable CSV bundle"
+        "--tables-only", action="store_true", help="retained CLI option; figures read authenticated observation stores"
     )
     p.add_argument("--dynamics", choices=("hk", "deffuant"), help="energy-slot update rule")
     p.add_argument("--epsilon", type=float, help="energy-slot confidence radius")
@@ -109,6 +128,12 @@ def main(argv=None):
         p.error(str(error))
     if (a.figure or a.plot_set) and a.action not in ("plot", "run", "resume"):
         p.error("--figure and --plot-set belong to plot/run/resume")
+    if (a.comparison_metric is not None or a.comparison_horizon is not None or a.window_policy is not None) and a.action not in ("plot", "run", "resume"):
+        p.error("comparison metric, horizon and window policy belong to plot/run/resume")
+    a.comparison_metric = a.comparison_metric or "relative_mean_absolute_gap"
+    a.window_policy = a.window_policy or "pair_max_last_value"
+    if a.comparison_horizon is not None and a.window_policy != "common_observed":
+        p.error("--comparison-horizon requires --comparison-window-policy common_observed")
     if a.task_scope is not None:
         if a.action not in ("run", "resume", "export"):
             p.error("--task-where and --task-ids-file belong to run/resume/export")
@@ -160,7 +185,7 @@ def main(argv=None):
             p.error("plan requires --work-dir")
         from .study import plan
 
-        profile = a.profile or "main"
+        profile = cast(MainProfile, a.profile or "main")
         return plan(a.work_dir / "evidence" / profile, profile, a.horizon, selection=a.selection)
     if a.run_dir is None:
         p.error(f"{a.action} requires --run-dir")
@@ -195,8 +220,11 @@ def main(argv=None):
         output = a.output_dir or (directory / "figures_csv" if a.tables_only else None)
         if a.network_dir or a.intuition_graph:
             return plot(directory, output, network_dir=a.network_dir, intuition_graph=a.intuition_graph,
-                        figures=a.figure, parameters=a.plot_parameters)
-        return plot(directory, output, figures=a.figure, parameters=a.plot_parameters)
+                        figures=a.figure, parameters=a.plot_parameters, comparison_metric=a.comparison_metric,
+                        comparison_horizon=a.comparison_horizon, window_policy=a.window_policy)
+        return plot(directory, output, figures=a.figure, parameters=a.plot_parameters,
+                    comparison_metric=a.comparison_metric, comparison_horizon=a.comparison_horizon,
+                    window_policy=a.window_policy)
     if a.action == "analyze":
         from .evidence.analyze import analyze
 
@@ -205,14 +233,14 @@ def main(argv=None):
         from common.io.records import record_path
         from theory.runtime.completed import cached
 
-        plan = read_plan(directory / "plan.json")
+        frozen = read_plan(directory / "plan.json")
         available = []
-        for task in plan["tasks"]:
+        for task in frozen["tasks"]:
             raw = directory / task["kind"] / "raw"
             path = raw / (task["id"] + ".npz") if task["kind"] == "measure" else record_path(raw, task["id"])
             if path.exists() and cached(path, task, task["kind"]):
                 available.append(task["id"])
-        counts = coverage(plan["tasks"], available)
+        counts = coverage(frozen["tasks"], available)
         result = {
             "planned": counts["planned"],
             "valid_raw_records": counts["completed"],

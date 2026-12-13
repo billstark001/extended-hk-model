@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from theory.scaling import curve_distance
+from theory.scaling import curve_distance, residual_area_comparison
 
 from ...evidence.peak_observations import case_terminal_peaks, peak_comparison
 
@@ -76,6 +76,9 @@ def scaling_rows(cases, *, population=False):
                         "reference_observed_horizon_tau": float(reference["tau"][-1]),
                         "comparison_horizon_tau": comparison_horizon,
                         "energy": name,
+                        "area_reference": "own_endpoint",
+                        "area_horizon_policy": "each_observed_endpoint",
+                        **residual_area_comparison(reference["tau"], reference[name], case["tau"], case[name]),
                         **peaks,
                         **{k: v for k, v in case.items() if k == "opinion_method" or k.startswith("moving_")},
                         **distance,

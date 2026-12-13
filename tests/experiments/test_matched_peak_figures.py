@@ -7,13 +7,15 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 
+from common.io.tables import csv_rows
 from experiments.paper_theory.evidence import matched_figures as figures
 
 
 def tables(*, methods=("measure", "measure_moving"), categories=figures.CATEGORIES):
-    curves, areas = [], []
+    curves, gaps = [], []
     for method in methods:
         for category_index, category in enumerate(categories):
             metadata = {
@@ -34,15 +36,16 @@ def tables(*, methods=("measure", "measure_moving"), categories=figures.CATEGORI
             if method == "measure_moving":
                 metadata.update(moving_representation_version="moving_moment_v1", moving_supports_per_bin=2,
                                 moving_hk_closure="finite_count_gaussian", moving_structure_mode="histogram_l0")
-            areas.append({**metadata, "plateau_reference": "own_endpoint",
-                          "node_mean": .12, "node_lower": .1, "node_upper": .14, "pair_node_mean": .13,
-                          "edge_mean": .06, "edge_lower": .04, "edge_upper": .08, "pair_edge_mean": .05})
+            gaps.append({**metadata, "metric": "relative_mean_absolute_gap", "window_policy": "pair_max_last_value",
+                         "reference": "conditional_microscopic_mean",
+                         "node_gap": .12, "node_lower": .1, "node_upper": .14,
+                         "edge_gap": .06, "edge_lower": .04, "edge_upper": .08})
             for channel in ("node", "edge"):
                 for tau, energy in ((0., .1), (1., .06), (480., .01)):
                     curves.append({**metadata, "channel": channel, "tau": tau,
                                    "mean": energy, "lower": energy * .9, "upper": energy * 1.1,
                                    "pair": energy * .8})
-    return {figures.CURVES: curves, figures.AREAS: areas}
+    return {figures.CURVES: curves, figures.GAPS: gaps}
 
 
 def test_categories_keep_both_methods_and_method_specific_counts(tmp_path, monkeypatch):
@@ -57,13 +60,17 @@ def test_categories_keep_both_methods_and_method_specific_counts(tmp_path, monke
     assert result["methods_present"] == ["measure", "measure_moving"]
     assert result["methods_missing"] == []
     assert set(saved) == {"matched", "matched_same_peaks", "matched_different_peaks", "matched_unknown"}
-    assert all(result["categories"][category]["area_groups"] == 2 for category in figures.CATEGORIES)
+    assert all(result["categories"][category]["gap_groups"] == 2 for category in figures.CATEGORIES)
     assert len(saved["matched"].axes) == 4
     same = saved["matched"].axes[0]
     assert {line.get_marker() for line in same.lines} >= {"x", "+"}
     notes = [text.get_text() for axis in saved["matched_same_peaks"].axes for text in axis.texts]
     assert any("F=1/8" in text and "M=1/8" in text for text in notes)
     assert "piecewise-uniform cell distribution" in result["caption"]
+    assert result["metric"] == "relative_mean_absolute_gap" and result["display_scale"] == 100.
+    assert result["point_definition"] == "normalized_L1_of_conditional_microscopic_mean_and_prediction"
+    assert "not a mean of individual-trajectory errors" in result["caption"]
+    assert "can differ between fixed and moving" in result["caption"]
 
 
 def test_missing_method_and_empty_category_are_explicit_without_fake_points(tmp_path, monkeypatch):
@@ -71,7 +78,7 @@ def test_missing_method_and_empty_category_are_explicit_without_fake_points(tmp_
     monkeypatch.setattr(figures, "save", lambda figure, stem: (saved.update({stem.name: figure}), plt.close(figure)))
     result = figures.render(tables(methods=("measure_moving",), categories=("same_peaks",)), tmp_path)
     assert result["methods_missing"] == ["measure"]
-    assert result["categories"]["different_peaks"]["area_groups"] == 0
+    assert result["categories"]["different_peaks"]["gap_groups"] == 0
     different = saved["matched"].axes[1]
     assert not different.lines
     assert any("No processes" in text.get_text() for text in different.texts)
@@ -80,7 +87,7 @@ def test_missing_method_and_empty_category_are_explicit_without_fake_points(tmp_
 
 def test_single_process_mean_is_visible_when_its_interval_is_unavailable(tmp_path, monkeypatch):
     data = tables(methods=("measure_moving",), categories=("same_peaks",))
-    for row in data[figures.AREAS]:
+    for row in data[figures.GAPS]:
         for key in ("node_lower", "node_upper", "edge_lower", "edge_upper"):
             row[key] = ""
     saved = {}
@@ -91,17 +98,72 @@ def test_single_process_mean_is_visible_when_its_interval_is_unavailable(tmp_pat
     assert not panel.collections
 
 
-@pytest.mark.parametrize("kind", ("duplicate_area", "duplicate_time", "mixed_population"))
+def test_gap_of_mean_and_bootstrap_interval_are_converted_to_percent_only_for_display(tmp_path, monkeypatch):
+    data = tables(categories=("same_peaks",))
+    for row in data[figures.GAPS]:
+        row.update(node_mean=99., pair_node_mean=80., edge_mean=77., pair_edge_mean=66.)
+    saved = {}
+    monkeypatch.setattr(figures, "save", lambda figure, stem: (saved.update({stem.name: figure}), plt.close(figure)))
+    result = figures.render(data, tmp_path)
+    for index, point, bounds in ((0, 12., [10., 14.]), (2, 6., [4., 8.])):
+        panel = saved["matched"].axes[index]
+        assert panel.get_ylabel() == ("Node" if index == 0 else "Edge") + " energy gap (%)"
+        assert all(list(line.get_ydata()) == [point] for line in panel.lines)
+        assert len(panel.collections) == 2
+        for collection in panel.collections:
+            np.testing.assert_allclose(collection.get_segments()[0][:, 1], bounds)
+    exported = list(csv_rows(tmp_path / result["counts_table"]))
+    assert all(float(row["node_gap"]) == .12 and float(row["node_lower"]) == .1 for row in exported)
+    assert result["stored_gap_units"] == "fraction"
+    assert "complete conditional mean curve" in result["caption"]
+
+
+def test_old_release_area_tables_cannot_supply_formal_energy_gap_points(tmp_path):
+    data = tables()
+    data["conditional_means_by_peaks"] = data.pop(figures.GAPS)
+    with pytest.raises(ValueError, match="matched_energy_gaps_by_peaks"):
+        figures.render(data, tmp_path)
+    data[figures.GAPS] = data.pop("conditional_means_by_peaks")
+    data[figures.GAPS][0]["reference"] = "mean_of_individual_path_errors"
+    with pytest.raises(ValueError, match="conditional microscopic mean"):
+        figures.render(data, tmp_path)
+
+
+def test_raw_energy_pages_keep_recorded_means_predictions_and_bands(tmp_path, monkeypatch):
+    data = tables(categories=("same_peaks",))
+    original = deepcopy(data)
+    saved = {}
+    monkeypatch.setattr(figures, "save", lambda figure, stem: (saved.update({stem.name: figure}), plt.close(figure)))
+    figures.render(data, tmp_path)
+    panel = saved["matched_same_peaks"].axes[0]
+    for index, line in enumerate(panel.lines):
+        expected = np.array([.1, .06, .01]) * (.8 if index % 2 else 1)
+        np.testing.assert_allclose(line.get_ydata(), expected)
+    for band in panel.collections:
+        values = band.get_paths()[0].vertices[:, 1]
+        assert values.min() == pytest.approx(.009) and values.max() == pytest.approx(.11)
+    assert data == original
+
+
+@pytest.mark.parametrize("lower,upper", ((-.01, .14), (.2, .1), (.1, None)))
+def test_invalid_energy_gap_intervals_are_rejected(tmp_path, lower, upper):
+    data = tables()
+    data[figures.GAPS][0].update(node_lower=lower, node_upper=upper)
+    with pytest.raises(ValueError, match="nonnegative and ordered"):
+        figures.render(data, tmp_path)
+
+
+@pytest.mark.parametrize("kind", ("duplicate_gap", "duplicate_time", "mixed_population"))
 def test_ambiguous_scientific_inputs_are_rejected(tmp_path, kind):
     data = tables()
-    if kind == "duplicate_area":
-        data[figures.AREAS].append(deepcopy(data[figures.AREAS][0]))
+    if kind == "duplicate_gap":
+        data[figures.GAPS].append(deepcopy(data[figures.GAPS][0]))
     elif kind == "duplicate_time":
         data[figures.CURVES].append(deepcopy(data[figures.CURVES][0]))
     else:
-        changed = deepcopy(data[figures.AREAS][0])
+        changed = deepcopy(data[figures.GAPS][0])
         changed["population"] = 250
-        data[figures.AREAS].append(changed)
+        data[figures.GAPS].append(changed)
     with pytest.raises(ValueError, match="duplicate|multiple population"):
         figures.render(data, tmp_path)
 
@@ -147,7 +209,7 @@ def test_formal_grid_has_priority_and_other_multigrid_inputs_require_a_selection
     result = figures.render(joined, tmp_path / "preferred")
     assert result["parameters"]["bins"] == 241
     assert result["grid_selection"] == "preferred_241"
-    assert result["categories"]["same_peaks"]["area_groups"] == 2
+    assert result["categories"]["same_peaks"]["gap_groups"] == 2
     other = _with_grid(formal, 161)
     joined = {name: [*rows, *other[name]] for name, rows in coarse.items()}
     with pytest.raises(ValueError, match="multiple grids"):
@@ -169,7 +231,7 @@ def test_moving_parameter_selection_keeps_the_fixed_reference(tmp_path, monkeypa
     result = figures.render(data, tmp_path, parameters=parameters)
     assert result["methods_present"] == ["measure", "measure_moving"]
     assert result["moving_representation_version"] == "moving_moment_source_v1"
-    assert result["categories"]["same_peaks"]["area_groups"] == 2
+    assert result["categories"]["same_peaks"]["gap_groups"] == 2
 
 
 def test_multiple_moving_controls_are_never_silently_combined(tmp_path, monkeypatch):
@@ -187,4 +249,4 @@ def test_multiple_moving_controls_are_never_silently_combined(tmp_path, monkeypa
         figures.render(data, tmp_path / "ambiguous")
     result = figures.render(data, tmp_path / "selected", parameters={"moving_supports_per_bin": 2})
     assert result["methods_present"] == ["measure", "measure_moving"]
-    assert result["categories"]["same_peaks"]["area_groups"] == 2
+    assert result["categories"]["same_peaks"]["gap_groups"] == 2

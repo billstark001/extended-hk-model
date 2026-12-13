@@ -1,16 +1,19 @@
 """Publication layouts selected from scientific tables, independently of batches."""
 
 from math import isfinite
+import inspect
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
 from common.io.json import atomic_json, sha
+from theory.energy_statistics import conditional_energy_gap_statistics
+from theory.scaling import energy_curve_comparison
 
 from .figure_style import publication_style
 from .figures import Analysis
 
-LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls")
+LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors")
 IDENTITY_SELECTORS = {"initial_specification", "request_specification", "producer_cohort",
                       "micro_producer", "pair_producer", "initial_hash", "initial"}
 
@@ -31,12 +34,13 @@ def parse_parameters(values):
     return selected
 
 
-def plot(directory, output=None, *, figures=None, parameters=None):
+def plot(directory, output=None, *, figures=None, parameters=None,
+         comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     """Render supported layouts and authenticate their selected observations."""
     from .exploration import plot as energy_plot
     from .figures import numerical_controls, scaling
     from .matched_figures import render as matched
-    from .selected_figures import recommendation
+    from .selected_figures import recommendation, response_factors
 
     data = Analysis(directory)
     output = Path(output).resolve() if output else data.root / "figures"
@@ -46,10 +50,13 @@ def plot(directory, output=None, *, figures=None, parameters=None):
     available = {
         "scaling": "scaling" in roles and data.has("scaling"),
         "recommendation": "effects" in roles and data.has("mean_release") and data.has("recommendation"),
-        "matched": "matched" in roles and data.has("matched_curves_by_peaks") and data.has("conditional_means_by_peaks"),
+        "matched": "matched" in roles and data.has("matched_curves_by_peaks") and data.has("matched_energy_gaps_by_peaks"),
         "numerical_controls": "numerics" in roles and data.has("numerics"),
+        "response_factors": "matched" in roles and data.has("conditional_means") and data.has("conditional_energy_gaps"),
     }
-    requested = list(dict.fromkeys(figures)) if figures is not None else [name for name in LAYOUTS if available[name]]
+    requested = list(dict.fromkeys(figures)) if figures is not None else [
+        name for name in LAYOUTS if name != "response_factors" and available[name]
+    ]
     for name in requested:
         if name not in LAYOUTS:
             raise ValueError(f"unknown publication layout: {name}")
@@ -68,18 +75,29 @@ def plot(directory, output=None, *, figures=None, parameters=None):
     rendered = {}
     with plt.rc_context(publication_style()):
         if "scaling" in requested:
-            rendered["scaling"] = scaling(data, output, captions, parameters=parameters)
+            rendered["scaling"] = scaling(data, output, captions, parameters=parameters,
+                                          comparison_metric=comparison_metric, comparison_horizon=comparison_horizon,
+                                          window_policy=window_policy)
         if "recommendation" in requested:
             tables = {name: data.rows(name, None) for name in ("mean_release", "recommendation")}
             rendered["recommendation"] = recommendation(tables, output, parameters=parameters)
             files.update(("recommendation.pdf", "recommendation.png"))
         if "matched" in requested:
-            tables = {name: data.rows(name, None) for name in ("matched_curves_by_peaks", "conditional_means_by_peaks")}
+            tables = {name: data.rows(name, None) for name in ("matched_curves_by_peaks", "matched_energy_gaps_by_peaks")}
             rendered["matched"] = matched(tables, output, parameters=parameters)
             files.update(rendered["matched"]["files"])
+        if "response_factors" in requested:
+            tables = {name: data.rows(name, None) for name in ("conditional_means", "conditional_energy_gaps")}
+            rendered["response_factors"] = response_factors(tables, output, parameters=parameters)
+            caption = rendered["response_factors"]["caption"]
+            (output / "response_factors.txt").write_text(caption + "\n", encoding="utf-8")
+            files.update(("response_factors.pdf", "response_factors.png", "response_factors.txt",
+                          "response_factors.csv", "energy_prediction_errors.csv"))
         if "numerical_controls" in requested:
             epsilon = parameters.get("epsilon")
-            rendered["numerical_controls"] = numerical_controls(data, epsilon, output, captions, parameters=parameters)
+            rendered["numerical_controls"] = numerical_controls(
+                data, epsilon, output, captions, parameters=parameters,
+                comparison_metric=comparison_metric, comparison_horizon=comparison_horizon, window_policy=window_policy)
     for stem in captions:
         relative = Path(stem).relative_to(output).as_posix()
         files.update(relative + suffix for suffix in (".pdf", ".png", ".txt"))
@@ -94,6 +112,8 @@ def plot(directory, output=None, *, figures=None, parameters=None):
         "inputs": {**energy_inputs, **data.used, **data.bundle.used},
         "font": publication_style(),
         "renderer_sources": {path.name: sha(path) for path in sources},
+        "calculation_sources": {function.__module__: sha(Path(inspect.getfile(function)))
+                                for function in (energy_curve_comparison, conditional_energy_gap_statistics)},
         "figures": sorted(name for name in files if name.endswith(".pdf")),
         "output_sha256": {name: sha(output / name) for name in sorted(files)},
     }

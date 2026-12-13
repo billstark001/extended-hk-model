@@ -377,181 +377,23 @@ def intuition(data, epsilon, output, captions):
     finish(fig, output, "intuition", caption, captions)
 
 
-def matched(data, epsilon, output, captions, *, variant="v1"):
-    """Both initial states, with separate (v1) or overlaid (v2) energy panels."""
-    if variant not in ("v1", "v2"):
-        raise ValueError(f"unknown matched figure variant: {variant}")
-    if ("selection" in data.plan or data.plan["profile"] == "composed") and all(
-        data.has(name) for name in ("matched_curves_by_peaks", "conditional_means_by_peaks")
-    ):
-        if variant == "v1":
-            from .matched_figures import AREAS, CURVES, render
+def matched(data, epsilon, output, captions):
+    """Render normalized conditional-mean energy gaps and original energy curves."""
+    from .matched_figures import CURVES, GAPS, render
 
-            protocol = data.plan["analysis_protocol"]
-            metadata = render({name: data.rows(name, epsilon) for name in (CURVES, AREAS)}, output, parameters={
-                "epsilon": epsilon, "bins": protocol["matched_bins"],
-                "population": protocol["matched_population"], "quadrature": protocol["matched_quadrature"],
-                "horizon": protocol["maximum_horizon_tau"],
-            })
-            captions.update({str(Path(output) / stem): metadata["caption"] for stem in metadata["figures"]})
-        return
-    protocol = data.plan["analysis_protocol"]
-    rows = data.rows("matched_curves", epsilon)
-    areas = [
-        r
-        for r in data.rows("conditional_means", epsilon)
-        if matches(
-            r,
-            population=protocol["matched_population"],
-            bins=protocol["matched_bins"],
-            quadrature=protocol["matched_quadrature"],
-            horizon=protocol["maximum_horizon_tau"],
-            plateau_reference="own_endpoint",
-        )
-    ]
-    separate = variant == "v1"
-    fig = plt.figure(figsize=(7.1, 5.4 if separate else 3.65), layout="constrained")
-    gs = fig.add_gridspec(3 if separate else 2, 4, height_ratios=[1, 1, 1.05] if separate else [1, 1.05])
-    panels = (
-        [(initial, rule, (channel,)) for channel in ("node", "edge") for rule in RULES for initial in (0, 1)]
-        if separate
-        else [(initial, rule, ("node", "edge")) for rule in RULES for initial in (0, 1)]
-    )
-    top: list[Axes] = []
-    for j in range(len(panels)):
-        row, col = divmod(j, 4)
-        top.append(
-            fig.add_subplot(
-                gs[row, col], sharey=top[j - 1] if col % 2 else None, sharex=top[col] if separate and row else None
-            )
-        )
-    bottom = [fig.add_subplot(gs[-1, :2]), fig.add_subplot(gs[-1, 2:])]
-    curve_styles = {"node": ("-", "--"), "edge": (":", "-.")}
-    for ax, (initial, rule, channels) in zip(top, panels):
-        for channel in channels:
-            microscopic_style, map_style = ("-", "--") if separate else curve_styles[channel]
-            matched_energy(ax, rows, rule, initial, channel, microscopic_style, map_style)
-        time_axis(ax)
-        rule_label = "HK" if rule == "hk" else "Deffuant"
-        label = (r"\rho" if channels[0] == "node" else "E") if separate else "X"
-        ax.set(
-            ylabel=rf"$\mathcal{{U}}_{label}/\mathcal{{E}}_\star$",
-            title=f"{rule_label} / {channels[0]}\nInitial {initial}"
-            if separate
-            else f"{rule_label} / initial {initial}",
-        )
-        ax.yaxis.set_major_locator(MaxNLocator(3))
-    for j, ax in enumerate(top):
-        row, col = divmod(j, 4)
-        if col % 2:
-            ax.set_ylabel("")
-            ax.tick_params(axis="y", which="both", labelleft=False)
-            ax.yaxis.get_offset_text().set_visible(False)
-        if separate and row == 0:
-            ax.set_xlabel("")
-            ax.tick_params(axis="x", which="both", labelbottom=False)
-    for ax, channel in zip(bottom, ("node", "edge")):
-        for j, idx in enumerate((0, 2, 4)):
-            for rule, offset in zip(RULES, (-0.16, 0.16)):
-                for initial, marker in ((0, "o"), (1, "s")):
-                    rs = [
-                        r
-                        for r in areas
-                        if matches(
-                            r, dynamics=rule, initial=initial, recommender=KERNELS[idx][0], steepness=KERNELS[idx][1]
-                        )
-                    ]
-                    for r in rs:
-                        x = j + offset + (initial - 0.5) * 0.1
-                        ax.vlines(x, r[channel + "_lower"], r[channel + "_upper"], color=COLORS[idx], lw=1)
-                        ax.plot(
-                            x,
-                            r[channel + "_mean"],
-                            marker,
-                            mec=COLORS[idx],
-                            mfc=COLORS[idx] if rule == "hk" else "white",
-                            ms=3.5,
-                        )
-                        ax.plot(x + 0.035, r["pair_" + channel + "_mean"], "x", color=COLORS[idx], ms=4)
-        symbol = r"\rho" if channel == "node" else "E"
-        ax.set(
-            xticks=range(3),
-            xticklabels=[LABELS[i] for i in (0, 2, 4)],
-            ylabel=rf"$\widehat\Theta_{symbol}$",
-            title=f"{channel.capitalize()} residual area",
-            xlim=(-0.45, 2.45),
-            yscale="log",
-        )
-    panel_labels = [f"{chr(97 + j % 4)}{j // 4 + 1}" for j in range(8)] + ["e", "f"] if separate else None
-    decorate([*top, *bottom], panel_labels=panel_labels)
-    handles = [Line2D([], [], color=COLORS[i], label=LABELS[i]) for i in (0, 2, 4)]
-    styles = (
-        (("-", "Microscopic"), ("--", "Measure map"))
-        if separate
-        else (("-", "Node / microscopic"), ("--", "Node / map"), (":", "Edge / microscopic"), ("-.", "Edge / map"))
-    )
-    handles += [Line2D([], [], color=".3", ls=ls, label=label) for ls, label in styles]
-    handles += [
-        Line2D([], [], color=".3", ls="", marker=m, label=label)
-        for m, label in (("o", "Initial 0"), ("s", "Initial 1"), ("x", "Map area"))
-    ]
-    handles += [
-        Line2D([], [], color=".3", ls="", marker="o", mfc=fill, label=label)
-        for fill, label in ((".3", "HK (filled)"), ("white", "Deffuant (hollow)"))
-    ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=5 if separate else 4, frameon=False)
-    layout_description = (
-        "First row (a1-d1): raw node energies; second row (a2-d2): raw edge energies. "
-        "Columns are HK/0, HK/1, Deffuant/0, Deffuant/1. Corresponding columns share time axes; "
-        "only the second row displays time labels. "
-        if separate
-        else "Top row: HK/0, HK/1, Deffuant/0, Deffuant/1, overlaying raw node and edge energies. "
-        "Solid/dashed lines show microscopic/map node energies; dotted/dash-dot lines show microscopic/map edge energies. "
-    )
-    caption = (
-        f"Matched microscopic and measure-map dynamics ({variant}), epsilon={epsilon:g}, N=500, r=2. "
-        + layout_description
-        + "Adjacent initial-state panels share energy scales within each rule; only left panels display y labels. "
-        + "Each microscopic mean uses eight conditional processes and 95% whole-process bootstrap bands. "
-        "Time is linear up to tau=1 and logarithmic thereafter. Bottom (e,f): node and edge areas for both initial graphs; circles/squares "
-        "denote initial 0/1, filled/hollow HK/Deffuant, crosses predictions. The bootstrap conditions on each "
-        "initial state; processes are not independent initial states. Own-reference areas use each mean curve's "
-        f"final-10% median through tau={protocol['maximum_horizon_tau']:g}, recomputed in 1000 resamples. "
-        "B=161 and 33-point HK quadrature. These are finite-window areas."
-    )
-    finish(fig, output, "matched" if separate else "matched_overlaid", caption, captions)
+    metadata = render({name: data.rows(name, epsilon) for name in (CURVES, GAPS)}, output,
+                      parameters={"epsilon": epsilon})
+    captions.update({str(Path(output) / stem): metadata["caption"] for stem in metadata["figures"]})
+    return metadata
 
 
-def matched_energy(ax, rows, rule, initial, channel, microscopic_style, map_style):
-    """Draw the same saved mean, uncertainty band and prediction in either layout."""
-    for idx in (0, 2, 4):
-        rs = sorted(
-            [
-                r
-                for r in rows
-                if matches(
-                    r,
-                    dynamics=rule,
-                    channel=channel,
-                    initial=initial,
-                    recommender=KERNELS[idx][0],
-                    steepness=KERNELS[idx][1],
-                )
-            ],
-            key=lambda r: r["tau"],
-        )
-        t = [r["tau"] for r in rs]
-        ax.fill_between(
-            t, [r["lower"] for r in rs], [r["upper"] for r in rs], color=COLORS[idx], alpha=0.16, lw=0, rasterized=True
-        )
-        ax.plot(t, [r["mean"] for r in rs], color=COLORS[idx], lw=1.2, ls=microscopic_style)
-        ax.plot(t, [r["pair"] for r in rs], color=COLORS[idx], lw=1.05, ls=map_style)
-
-
-def scaling(data, output, captions, *, parameters=None):
+def scaling(data, output, captions, *, parameters=None,
+            comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     from .rate_grid_plots import draw_scaling
 
-    fig, caption, metadata = draw_scaling(data, parameters=parameters)
+    fig, caption, metadata = draw_scaling(data, parameters=parameters,
+                                         comparison_metric=comparison_metric, comparison_horizon=comparison_horizon,
+                                         window_policy=window_policy)
     finish(fig, output, "scaling", caption, captions)
     return metadata
 
@@ -864,9 +706,11 @@ def absolute_areas(data, output, captions):
     )
 
 
-def supplementary(data, epsilon, output, captions, selected):
+def supplementary(data, epsilon, output, captions, selected, *,
+                  comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     if "numerics" in selected:
-        numerical_controls(data, epsilon, output, captions)
+        numerical_controls(data, epsilon, output, captions, comparison_metric=comparison_metric,
+                           comparison_horizon=comparison_horizon, window_policy=window_policy)
     if "population" not in selected:
         return
     rows = data.rows("population_variation", epsilon)
@@ -975,23 +819,71 @@ def terminal_variation(data, output, captions):
         finish(fig, output, name, caption, captions)
 
 
-def numerical_controls(data, epsilon, output, captions, *, parameters=None):
-    from .rate_grid_plots import draw_numerical_controls
+def numerical_controls(data, epsilon, output, captions, *, parameters=None,
+                       comparison_metric="relative_mean_absolute_gap", comparison_horizon=None,
+                       window_policy="pair_max_last_value"):
+    from theory.scaling import energy_curve_comparison
 
-    fig, caption, metadata = draw_numerical_controls(data.rows("numerics", None), epsilon,
-                                                  parameters=parameters)
+    from .rate_grid_plots import draw_numerical_controls, select_plot_cohort
+
+    if window_policy not in ("common_observed", "pair_max_last_value"):
+        raise ValueError("unknown energy comparison window policy")
+    if window_policy == "pair_max_last_value" and comparison_horizon is not None:
+        raise ValueError("pair_max_last_value selects its horizon from recorded endpoints")
+    requested = dict(parameters or {})
+    if epsilon is not None:
+        if "epsilon" in requested and requested["epsilon"] != epsilon:
+            raise ValueError("numerical controls: conflicting confidence-radius selections")
+        requested["epsilon"] = epsilon
+    # Frozen tasks own the requested scientific parameters. Derived tables
+    # provide authenticated pair identities and recorded endpoint peak groups.
+    rows = [{**row, **data.bundle.tasks[row["id"]]["parameters"]}
+            for row in data.rows("numerics", None)]
+    cohort, _ = select_plot_cohort(rows, requested,
+                                  varying=("bins", "quadrature", "dt", "request_specification"),
+                                  context="numerical controls")
+    identifiers = {row[key] for row in cohort for key in ("id", "reference_id")}
+    cases = {}
+    for identifier in identifiers:
+        task = data.bundle.tasks[identifier]
+        if task["kind"] != "measure":
+            raise ProtocolError("numerical controls require recorded measure trajectories")
+        cases[identifier] = data.bundle.case(task, fields=False)
+    horizon = None
+    if window_policy == "common_observed":
+        horizon = (comparison_horizon if comparison_horizon is not None
+                   else min(float(case["tau"][-1]) for case in cases.values()))
+    compared = []
+    for row in cohort:
+        if row["channel"] not in ("node", "edge"):
+            raise ProtocolError("numerical controls contain an unsupported energy channel")
+        reference, case = cases[row["reference_id"]], cases[row["id"]]
+        energy = row["channel"] + "_energy"
+        compared.append({**row, **energy_curve_comparison(reference["tau"], reference[energy],
+                                                        case["tau"], case[energy], horizon=horizon,
+                                                        window_policy=window_policy)})
+    fig, caption, metadata = draw_numerical_controls(compared, epsilon, parameters=parameters,
+                                                   comparison_metric=comparison_metric, comparison_horizon=horizon,
+                                                   window_policy=window_policy)
+    metadata.update(comparison_source="authenticated_scalar_trajectories",
+                    comparison_horizon_selection="pair_observed_max_last_value" if window_policy == "pair_max_last_value"
+                    else "explicit" if comparison_horizon is not None else "common_observed_endpoint")
     finish(fig, output, "numerical_controls", caption, captions)
     return metadata
 
 
-def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figures=None, parameters=None):
+def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figures=None, parameters=None,
+         comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     from common.experiments.plans import read_plan
+    from theory.scaling import energy_curve_comparison
 
     plan = read_plan(Path(directory) / "plan.json")
     if figures is not None or parameters is not None or "selection" in plan or plan["profile"] == "composed":
         from .publication import plot as plot_experiments
 
-        return plot_experiments(directory, output, figures=figures, parameters=parameters)
+        return plot_experiments(directory, output, figures=figures, parameters=parameters,
+                                comparison_metric=comparison_metric, comparison_horizon=comparison_horizon,
+                                window_policy=window_policy)
     if (Path(directory) / "analysis_manifest.json").exists() and "solver_energy" in json.loads(
         (Path(directory) / "analysis_manifest.json").read_text()
     ).get("tables", {}):
@@ -1050,19 +942,20 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
         if "population" in selected or "network_snapshot" in selected:
             intuition(intuition_data if epsilon == baseline else data, epsilon, destination, captions)
         if "matched" in selected:
-            for variant in ("v1", "v2"):
-                matched(data, epsilon, destination, captions, variant=variant)
+            matched(data, epsilon, destination, captions)
         if "population" in selected:
             render_population = population if epsilon == baseline else supplementary_population
             render_population(data, epsilon, destination, captions)
         supplement = destination if epsilon != baseline else output / "supplementary"
         supplement.mkdir(exist_ok=True)
-        supplementary(data, epsilon, supplement, captions, selected)
+        supplementary(data, epsilon, supplement, captions, selected, comparison_metric=comparison_metric,
+                      comparison_horizon=comparison_horizon, window_policy=window_policy)
         data.cache.clear()
     if "population" in selected:
         terminal_variation(data, output / "supplementary", captions)
     if "scaling" in selected:
-        scaling(data, output, captions)
+        scaling(data, output, captions, comparison_metric=comparison_metric, comparison_horizon=comparison_horizon,
+                window_policy=window_policy)
     if "recommendation" in selected:
         absolute_areas(data, output / "supplementary", captions)
         recommendation(data, output, captions)
@@ -1074,7 +967,9 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
             "mean_release",
             "recommendation",
             "conditional_means",
-            "matched_curves",
+            "matched_curves_by_peaks",
+            "matched_energy_gaps_by_peaks",
+            "conditional_energy_gaps",
             "population_structure",
             "population_variation",
             "population_outcomes",
@@ -1116,8 +1011,9 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
             "inputs": intuition_data.used,
         },
         "research_topics": list(selected),
-        "input_scope": "portable local CSV only; no raw path lookup, solver, bootstrap or fitting",
+        "input_scope": "authenticated local observation stores; no solver, bootstrap or fitting",
         "analysis_manifest_sha256": sha(data.root / "analysis_manifest.json"),
+        "calculation_sources": {energy_curve_comparison.__module__: sha(Path(inspect.getfile(energy_curve_comparison)))},
         "inputs": {**data.used, **data.bundle.used},
         "renderer_sources": {
             str(path.relative_to(Path(__file__).resolve().parents[3])): sha(path)

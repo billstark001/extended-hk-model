@@ -8,6 +8,7 @@ import numpy as np
 from common.io.json import fingerprint
 from common.io.records import content_fingerprint
 from common.statistics import bootstrap_weights
+from theory.energy_statistics import conditional_energy_gap_statistics
 from theory.release import release_clock
 from theory.release.ensemble import clock_statistics
 
@@ -103,7 +104,7 @@ def peak_comparison(current, reference):
 
 
 def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
-    """Recompute conditional curves and areas after terminal process grouping.
+    """Recompute conditional curves and trajectory gaps after process grouping.
 
     No peak count is assigned to a conditional mean mixture. A process belongs
     to the same/different category relative to its deterministic prediction;
@@ -140,8 +141,8 @@ def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
             parameters = task["parameters"]
             time = np.asarray([frame["time"] for frame in result["frames"]]) * parameters["alpha"]
             pair_time = np.asarray([frame["time"] for frame in result["pair"]["frames"]]) * parameters["alpha"]
-            if not len(time) or not len(pair_time) or not np.array_equal(time[[0, -1]], pair_time[[0, -1]]):
-                raise ValueError("terminal peak comparisons require a common observation window")
+            if not len(time) or not len(pair_time) or time[0] != pair_time[0]:
+                raise ValueError("terminal peak comparisons require the same initial observation time")
             if len({entry[0]["task"]["process_seed"] for entry in selected}) != len(selected):
                 raise ValueError("duplicate processes in terminal peak category")
             if any(not np.array_equal(time, np.asarray([frame["time"] for frame in entry[0]["result"]["frames"]])
@@ -180,8 +181,9 @@ def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
             }
             matrices = {name: np.asarray([[frame["exact_" + name + "_energy"] for frame in entry[0]["result"]["frames"]]
                                           for entry in selected]) for name in ("node", "edge")}
-            predictions = {name: np.interp(time, pair_time, [frame[name + "_energy"] for frame in result["pair"]["frames"]])
-                           for name in ("node", "edge")}
+            recorded_predictions = {name: np.asarray([frame[name + "_energy"] for frame in result["pair"]["frames"]])
+                                    for name in ("node", "edge")}
+            predictions = {name: np.interp(time, pair_time, values) for name, values in recorded_predictions.items()}
             weights = bootstrap_weights(len(selected), protocol)
             quantile = (1 - protocol["confidence_level"]) / 2
             for name, values in matrices.items():
@@ -193,14 +195,46 @@ def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
                         "upper": float(high[i]) if len(selected) > 1 else "", "pair": float(predictions[name][i]),
                         "confidence_level": protocol["confidence_level"],
                     })
-            pair_clocks = {name: release_clock(time, values) for name, values in predictions.items()}
+            gap_row = {
+                **md,
+                "metric": "relative_mean_absolute_gap",
+                "calculation_scale": 1,
+                "comparison_scope": "terminal_peak_subset_conditional_mean",
+                "reference": "conditional_microscopic_mean",
+                "estimate": "conditional_mean_energy_trajectory_gap",
+                "time_units": "tau=alpha*t",
+                "confidence_level": protocol["confidence_level"],
+                "bootstrap_samples": len(weights),
+            }
+            for name, values in matrices.items():
+                gap, _ = conditional_energy_gap_statistics(
+                    time, values, pair_time, recorded_predictions[name], weights,
+                    confidence=protocol["confidence_level"], window_policy="pair_max_last_value",
+                )
+                gap_row.update({
+                    name + "_gap": gap["relative_mean_absolute_gap"],
+                    name + "_lower": gap["lower"],
+                    name + "_upper": gap["upper"],
+                    name + "_valid_fraction": gap["valid_fraction"],
+                    name + "_bootstrap_valid_samples": gap["bootstrap_valid_samples"],
+                    name + "_reference_initial_energy": gap["reference_initial_energy"],
+                    name + "_integrated_absolute_gap": gap["integrated_absolute_gap"],
+                    name + "_normalization_status": gap["normalization_status"],
+                })
+                gap_row.update({key: gap[key] for key in (
+                    "window_policy", "comparison_horizon_tau", "reference_observed_horizon_tau",
+                    "observed_horizon_tau", "reference_held_duration_tau", "held_duration_tau",
+                    "coverage_status", "observed_coverage_status",
+                )})
+            tables.add("matched_energy_gaps_by_peaks", gap_row)
+            pair_clocks = {name: release_clock(pair_time, values) for name, values in recorded_predictions.items()}
             for plateaus in (None, {name: clock.plateau for name, clock in pair_clocks.items()}):
                 stat, _ = clock_statistics(time, matrices["node"], matrices["edge"], weights,
                                            confidence=protocol["confidence_level"], plateaus=plateaus)
-                row = {**md, **stat, "time_units": "tau=alpha*t",
-                       "relative_error_reference": "conditional microscopic mean area"}
+                row = {**md, **stat, "time_units": "tau=alpha*t", "release_clock_diagnostic": True,
+                       "release_clock_reference": "conditional microscopic mean release area"}
                 for name, clock in pair_clocks.items():
                     row["pair_" + name + "_mean"] = clock.area
-                    row[name + "_relative_error"] = abs(clock.area / stat[name + "_mean"] - 1) if stat[name + "_mean"] > 0 else np.nan
+                    row[name + "_release_clock_relative_change"] = abs(clock.area / stat[name + "_mean"] - 1) if stat[name + "_mean"] > 0 else np.nan
                 row["pair_edge_to_node"] = pair_clocks["edge"].area / pair_clocks["node"].area if pair_clocks["node"].area > 0 else np.nan
                 tables.add("conditional_means_by_peaks", row)

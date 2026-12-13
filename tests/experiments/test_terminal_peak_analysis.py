@@ -17,6 +17,7 @@ from experiments.paper_theory.evidence.solver_observations import cell_display_p
 from experiments.paper_theory.scaling.analyze.comparison import scaling_rows
 from theory.parameters import Parameters
 from theory.release import release_clock
+from theory.scaling import energy_curve_comparison
 
 
 def test_recorded_uniform_cell_law_has_no_grid_comb_and_uses_physical_bandwidth():
@@ -105,10 +106,31 @@ def test_conditional_peak_groups_are_formed_before_bootstrap_and_can_reuse_cross
     expected = release_clock(tau, np.mean([[f["exact_node_energy"] for f in r["result"]["frames"]]
                                          for r in records[1:]], axis=0)).area
     assert different["node_mean"] == pytest.approx(expected)
-    assert different["node_relative_error"] == pytest.approx(abs(different["pair_node_mean"] / expected - 1))
+    assert different["release_clock_diagnostic"]
+    assert "node_relative_error" not in different
+    assert different["node_release_clock_relative_change"] == pytest.approx(abs(different["pair_node_mean"] / expected - 1))
     curves = [row for row in tables.rows["matched_curves_by_peaks"]
               if row["peak_agreement"] == "same_peaks" and row["channel"] == "node"]
     assert all(row["lower"] == row["upper"] == "" for row in curves)
+    gaps = tables.rows["matched_energy_gaps_by_peaks"]
+    assert len(gaps) == 2
+    same_gap = next(row for row in gaps if row["peak_agreement"] == "same_peaks")
+    different_gap = next(row for row in gaps if row["peak_agreement"] == "different_peaks")
+    expected_gap = energy_curve_comparison(
+        tau, np.mean([[f["exact_node_energy"] for f in record["result"]["frames"]]
+                      for record in records[1:]], axis=0),
+        tau, [frame["node_energy"] for frame in records[0]["result"]["pair"]["frames"]],
+        window_policy="pair_max_last_value",
+    )
+    assert different_gap["node_gap"] == pytest.approx(expected_gap["relative_mean_absolute_gap"])
+    assert different_gap["node_gap"] == pytest.approx(1 / 15)
+    assert different_gap["edge_gap"] == pytest.approx(different_gap["node_gap"])
+    assert same_gap["node_lower"] is same_gap["node_upper"] is None
+    assert different_gap["process_seeds"] == "25,26" and different_gap["total_processes"] == 3
+    assert different_gap["initial_hash"] == "complete-shared-state"
+    assert different_gap["micro_producer"] == "original" and different_gap["pair_producer"] == "new"
+    assert different_gap["metric"] == "relative_mean_absolute_gap" and different_gap["calculation_scale"] == 1
+    assert different_gap["reference"] == "conditional_microscopic_mean"
 
 
 def test_legacy_projection_group_retains_its_original_grid_and_missing_distributions_are_separate():
@@ -127,10 +149,32 @@ def test_legacy_projection_group_retains_its_original_grid_and_missing_distribut
     unknown = next(row for row in areas if row["peak_agreement"] == "unknown")
     assert unknown["processes"] == 2
     assert unknown["micro_terminal_peak_counts"] == "[]"
+    unknown_gap = next(row for row in tables.rows["matched_energy_gaps_by_peaks"] if row["peak_agreement"] == "unknown")
+    assert unknown_gap["processes"] == 2 and np.isfinite(unknown_gap["node_gap"])
     corrupt = deepcopy(records[0])
     corrupt["result"]["frames"][-1]["rho"] = np.ones(241)
     with pytest.raises(ValueError, match="declared grid"):
         matched_peak_bands([corrupt], {"bootstrap_seed": 1, "bootstrap_samples": 20, "confidence_level": .95}, CollectedTables())
+
+
+def test_peak_group_energy_gap_uses_actual_prediction_window_before_last_value_hold():
+    records = matched_records()
+    # The prediction extends beyond the microscopic observations. Its last
+    # segment must enter the gap rather than being dropped by display-grid interpolation.
+    records[0]["result"]["pair"]["frames"][-1]["time"] = 5.
+    tables = CollectedTables()
+    matched_peak_bands(records, {"bootstrap_seed": 1, "bootstrap_samples": 20, "confidence_level": .95}, tables)
+    row = next(value for value in tables.rows["matched_energy_gaps_by_peaks"]
+               if value["peak_agreement"] == "same_peaks")
+    tau = np.arange(4) * .02
+    pair = records[0]["result"]["pair"]["frames"]
+    expected = energy_curve_comparison(tau, [f["exact_node_energy"] for f in records[0]["result"]["frames"]],
+        np.asarray([frame["time"] for frame in pair]) * .02, [frame["node_energy"] for frame in pair],
+        window_policy="pair_max_last_value")
+    assert row["comparison_horizon_tau"] == pytest.approx(.1)
+    assert row["reference_held_duration_tau"] == pytest.approx(.04) and row["held_duration_tau"] == 0
+    assert row["observed_coverage_status"] == "last_value_extended"
+    assert row["node_gap"] == pytest.approx(expected["relative_mean_absolute_gap"])
 
 
 def case(bins, alpha, positions):
@@ -166,6 +210,7 @@ def test_numerical_controls_keep_requested_window_separate_from_early_stopping()
     import matplotlib.pyplot as plt
 
     from experiments.paper_theory.evidence.rate_grid_plots import draw_numerical_controls
+    from theory.scaling import energy_curve_comparison
 
     cases = [case(81, .02, [-.5, .5]), case(321, .02, [0.])]
     for value, observed in zip(cases, (140., 160.)):
@@ -173,14 +218,30 @@ def test_numerical_controls_keep_requested_window_separate_from_early_stopping()
     rows = comparison_fixture(cases, "numerics")[3]
     assert len(rows) == 4 and {row["horizon"] for row in rows} == {480.}
     changed = [row for row in rows if not row["is_reference"]]
-    assert all(row["comparison_horizon_tau"] == row["observed_horizon_tau"] == 140.
-               and row["reference_observed_horizon_tau"] == 160. for row in changed)
+    assert all(row["comparison_horizon_tau"] == 160. and row["observed_horizon_tau"] == 140.
+               and row["distance_horizon_tau"] == 140.
+               and row["reference_observed_horizon_tau"] == 160.
+               and row["held_duration_tau"] == 20. for row in changed)
+    assert all(row["mean_relative_change"] == pytest.approx(.125) for row in changed)
+    by_id = {value["source"].removesuffix(".npz"): value for value in cases}
+    for row in rows:
+        current, reference = by_id[row["id"]], by_id[row["reference_id"]]
+        energy = row["channel"] + "_energy"
+        row.update(energy_curve_comparison(reference["tau"], reference[energy], current["tau"], current[energy],
+                                           horizon=140.))
+    # Full-energy L1 gaps use the same explicit T=140 window, without the
+    # release-clock plateau subtraction underlying the separate 12.5% check.
+    assert all(row["relative_mean_absolute_gap"] == pytest.approx(.03125) for row in changed)
+    assert sorted(row["integrated_absolute_gap"] for row in changed) == pytest.approx([.875, 1.75])
     rows.extend({**row, "horizon": 120., "mean_relative_change": 99.} for row in list(rows))
-    fig, _, metadata = draw_numerical_controls(rows, parameters={"horizon": 480.})
+    fig, _, metadata = draw_numerical_controls(rows, parameters={"horizon": 480.}, comparison_horizon=140.,
+                                               window_policy="common_observed")
     assert metadata["parameters"]["horizon"] == 480.
     assert metadata["comparisons"] == 2 and metadata["reference_rows_omitted"] == 2
     assert metadata["control_labels"] == ["B81"]
-    assert metadata["color_max"] == pytest.approx(12.5)
+    assert metadata["different_peak_comparisons"] == 2
+    assert metadata["color_scale"] == "no_same_peak_values" and metadata["color_max"] is None
+    assert [row["display_value"] for row in metadata["coverage_rows"]] == pytest.approx([3.125, 3.125])
     plt.close(fig)
 
 

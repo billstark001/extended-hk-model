@@ -169,6 +169,9 @@ def run(args, work, publish):
             force_analysis=getattr(args, "force", False),
             figures=getattr(args, "figure", None),
             plot_parameters=getattr(args, "plot_parameters", None),
+            comparison_metric=getattr(args, "comparison_metric", "relative_mean_absolute_gap"),
+            comparison_horizon=getattr(args, "comparison_horizon", None),
+            window_policy=getattr(args, "window_policy", "pair_max_last_value"),
         )
         study = TheoryStudy(options, work, work / "build", args.meso_root.resolve(), args.micro_root.resolve())
         workflow = study.workflow(attempt / "status.json")

@@ -150,8 +150,20 @@ def kernel_label(rec, exponent):
     return LABELS[KERNELS.index((rec, exponent))] if (rec, exponent) in KERNELS else f"{rec}({exponent:g})"
 
 
-def draw_scaling(data, *, parameters=None):
+def draw_scaling(data, *, parameters=None, comparison_metric="relative_mean_absolute_gap", comparison_horizon=None,
+                 window_policy="pair_max_last_value"):
     """Compare the observed alpha range inside one selected solver/grid cohort."""
+    from theory.scaling import energy_curve_comparison
+
+    if comparison_metric not in ("relative_mean_absolute_gap", "integrated_absolute_gap"):
+        raise ValueError("unknown energy comparison metric: " + str(comparison_metric))
+    if window_policy not in ("pair_max_last_value", "common_observed"):
+        raise ValueError("unknown energy comparison window policy")
+    if window_policy == "pair_max_last_value" and comparison_horizon is not None:
+        raise ValueError("pair_max_last_value determines its window from both recorded endpoints")
+    display_scale = 100. if comparison_metric == "relative_mean_absolute_gap" else 1.
+    units = "percent" if comparison_metric == "relative_mean_absolute_gap" else "energy_times_scaled_time"
+
     tasks = [task for task in data.plan["tasks"] if task["kind"] == "measure" and "scaling" in task["roles"]
              and (task["id"] in data.bundle.manifest["records"])]
     rows, chosen = select_plot_cohort([
@@ -161,20 +173,22 @@ def draw_scaling(data, *, parameters=None):
                                       varying=("alpha", "ratio", "request_specification"), context="scaling")
     selected_ids = {row["id"] for row in rows}
     selected = [task for task in tasks if task["id"] in selected_ids]
-    cases = {task["id"]: data.bundle.case(task, fields=False) for task in selected}
+    cases = {task["id"]: {
+        **data.bundle.case(task, fields=False),
+        "initial_specification": fingerprint({key: value for key, value in task.get("request_options", {}).items()
+                                              if key.startswith("initial_")}),
+    } for task in selected}
     alphas = sorted({case["alpha"] for case in cases.values()})
     if len(alphas) < 2:
         raise ValueError("scaling needs at least two selected alpha values")
     epsilons = sorted({case["epsilon"] for case in cases.values()})
     colors = ("#0072b2", "#d55e00", "#009e73", "#cc79a7")
-    tolerances = set(tolerance_coordinates(rows))
-    # Cohort horizons describe the requested experiment. The actual common
-    # interval is retained separately as comparison_horizon_tau by analysis,
-    # so early-stopped trajectories remain in this same scientific cohort.
-    comparisons = [row for row in data.rows("scaling", None)
-                   if (row["epsilon"], row["opinion_tolerance"]) in tolerances
-                   if all(field(row, key) == value for key, value in chosen.items()
-                          if value != "" and (key in row or key == "opinion_method"))]
+    horizon = float(comparison_horizon) if comparison_horizon is not None else (
+        max(float(case["tau"][-1]) for case in cases.values()) if window_policy == "pair_max_last_value"
+        else min(float(case["tau"][-1]) for case in cases.values()))
+    if not np.isfinite(horizon) or horizon <= 0:
+        raise ValueError("comparison horizon must be finite and positive")
+    error_points = []
     supplied = parameters or {}
     laws = {(case["recommender"], case["steepness"]) for case in cases.values()}
     representative_law = (supplied.get("recommender", "opinion_random"),
@@ -189,6 +203,10 @@ def draw_scaling(data, *, parameters=None):
         if len(rates) != 1:
             raise ValueError("scaling: select a representative relative rate present in the observations")
         representative_rate = next(iter(rates))
+    if window_policy == "pair_max_last_value":
+        horizon = max(float(case["tau"][-1]) for case in cases.values()
+                      if (case["recommender"], case["steepness"]) == representative_law
+                      and case["ratio"] == representative_rate)
     with plt.rc_context(publication_style()):
         fig, axes = plt.subplots(2, 4, figsize=(7.1, 3.9), layout="constrained")
         for row_index, rule in enumerate(RULES):
@@ -203,32 +221,78 @@ def draw_scaling(data, *, parameters=None):
                         raise ValueError("scaling: several trajectories share an alpha; select their source protocol")
                     if paths:
                         reference, largest = paths[0], paths[-1]
-                        stop = min(case["tau"][-1] for case in paths)
-                        common = reference["tau"][reference["tau"] <= stop]
+                        stop = max(float(case["tau"][-1]) for case in paths) if window_policy == "pair_max_last_value" else min(
+                            horizon, min(case["tau"][-1] for case in paths))
+                        common = np.unique(np.concatenate([
+                            *[case["tau"][case["tau"] < stop] for case in paths], np.array([stop])]))
                         energy = channel + "_energy"
                         values = np.array([np.interp(common, case["tau"], case[energy]) for case in paths])
-                        ax.fill_between(common, values.min(0), values.max(0), color=color, alpha=.22, lw=0)
-                        ax.plot(reference["tau"], reference[energy], color=color)
+                        if window_policy == "pair_max_last_value":
+                            for index, case in enumerate(paths[1:], start=1):
+                                pair_stop = max(float(reference["tau"][-1]), float(case["tau"][-1]))
+                                values[index, common > pair_stop] = np.nan
+                        ax.fill_between(common, np.nanmin(values, axis=0), np.nanmax(values, axis=0), color=color, alpha=.22, lw=0)
+                        reference_stop = min(horizon, float(reference["tau"][-1]))
+                        reference_grid = np.unique(np.r_[reference["tau"][reference["tau"] < reference_stop], reference_stop])
+                        ax.plot(reference_grid, np.interp(reference_grid, reference["tau"], reference[energy]), color=color)
+                        if window_policy == "pair_max_last_value" and reference_stop < stop:
+                            ax.plot([reference_stop, stop], [reference[energy][-1]] * 2,
+                                    color=color, ls=":", lw=.8)
                         if len(largest["tau"]) > 1:
                             start = max(float(largest["tau"][1]), min(.1, float(largest["tau"][-1])))
-                            targets = np.geomspace(start, largest["tau"][-1], 9)
+                            largest_stop = min(horizon, float(largest["tau"][-1]))
+                            targets = np.geomspace(min(start, largest_stop), largest_stop, 9)
                             indices = np.unique([np.argmin(np.abs(largest["tau"] - at)) for at in targets])
+                            indices = indices[largest["tau"][indices] <= horizon]
                             ax.plot(largest["tau"][indices], largest[energy][indices], ls="", marker="o",
                                     mfc="white", color=color, ms=2.8)
-                    rows = [item for item in comparisons if item["epsilon"] == epsilon
-                            and item["dynamics"] == rule and item["energy"] == channel + "_energy"]
-                    updates = sorted({item["alpha"] for item in rows})
-                    if updates:
-                        error.plot(updates, [100 * max(item["relative_max"] for item in rows if item["alpha"] == alpha)
-                                             for alpha in updates], "o-", color=color, ms=2.5)
+                            largest_pair_stop = max(float(reference["tau"][-1]), float(largest["tau"][-1]))
+                            if window_policy == "pair_max_last_value" and largest_stop < largest_pair_stop:
+                                ax.plot([largest_stop, largest_pair_stop], [largest[energy][-1]] * 2,
+                                        color=color, ls=":", lw=.8)
+                        updates, changes = [], []
+                        for case in paths[1:]:
+                            comparison = energy_curve_comparison(reference["tau"], reference[energy],
+                                case["tau"], case[energy], horizon=None if window_policy == "pair_max_last_value"
+                                else horizon, window_policy=window_policy)
+                            value = float(comparison[comparison_metric])
+                            updates.append(case["alpha"])
+                            changes.append(display_scale * value)
+                            error_points.append({"epsilon": epsilon, "dynamics": rule, "channel": channel,
+                                "recommender": representative_law[0], "steepness": representative_law[1],
+                                "ratio": representative_rate, "alpha": case["alpha"],
+                                "reference_alpha": reference["alpha"],
+                                "metric_value": float(value) if np.isfinite(value) else None,
+                                "display_value": float(display_scale * value) if np.isfinite(value) else None,
+                                **{key: (None if isinstance(item, (float, np.floating)) and not np.isfinite(item) else item)
+                                   for key, item in comparison.items() if key != comparison_metric}})
+                        error.plot(updates, changes, "o-", color=color, ms=2.5)
                 ax.set_xscale("symlog", linthresh=1)
-                ax.set_xlim(0, max(case["tau"][-1] for case in cases.values()))
+                ax.set_xlim(0, horizon)
                 ax.set_xlabel(r"Scaled time $\tau$")
                 ax.set_ylabel(r"$\mathcal{U}_\rho/\mathcal{E}_\star$" if channel == "node"
                               else r"$\mathcal{U}_E/\mathcal{E}_\star$")
                 ax.set_title(("HK" if rule == "hk" else "Deffuant") + " / " + channel)
-                error.set(xscale="log", yscale="log", xlabel=r"Opinion-update rate $\alpha$",
-                          ylabel="Maximum gap (%)", title="Maximum error")
+                error.set(xscale="log", xlabel=r"Opinion-update rate $\alpha$",
+                          ylabel="Mean energy gap (%)" if display_scale == 100. else "Integrated energy gap",
+                          title="Energy trajectory difference")
+                error_values = [value for line in error.lines for value in line.get_ydata() if np.isfinite(value)]
+                if error_values and min(error_values) == 0:
+                    positive = [value for value in error_values if value > 0]
+                    error.set_yscale("symlog", linthresh=min(positive) / 10 if positive else 1.)
+                    error.set_ylim(bottom=0)
+                elif error_values:
+                    error.set_yscale("log")
+                else:
+                    error.text(.5, .5, "Insufficient time coverage", transform=error.transAxes,
+                               ha="center", va="center", color=".4", fontsize=7)
+                panel = [point for point in error_points if point["dynamics"] == rule and point["channel"] == channel]
+                if any(point["coverage_status"] != "complete" for point in panel):
+                    counts = [f"epsilon={epsilon:g}: " + str(sum(point["coverage_status"] == "complete"
+                              for point in panel if point["epsilon"] == epsilon)) + "/" +
+                              str(sum(point["epsilon"] == epsilon for point in panel)) for epsilon in epsilons]
+                    error.text(.02, .98, "Coverage\n" + "\n".join(counts), transform=error.transAxes,
+                               va="top", fontsize=6, color=".35")
                 updates = alphas[1:]
                 error.set_xticks(updates, [f"{alpha:g}" for alpha in updates])
                 error.tick_params(axis="x", labelsize=6.5, rotation=35 if len(updates) > 4 else 0)
@@ -238,20 +302,45 @@ def draw_scaling(data, *, parameters=None):
         handles += [Line2D([], [], color=".3", label=rf"$\alpha={min(alphas):g}$"),
                     Line2D([], [], color=".3", ls="", marker="o", mfc="white", label=rf"$\alpha={max(alphas):g}$"),
                     Patch(facecolor=".5", alpha=.22, label=f"Range of {len(alphas)} updates")]
-        fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
+        if window_policy == "pair_max_last_value":
+            handles.append(Line2D([], [], color=".3", ls=":", label="Last-value continuation"))
+        fig.legend(handles=handles, loc="outside lower center", ncol=4 if window_policy == "pair_max_last_value" else 3,
+                   frameon=False)
     caption = (
         f"Decreasing-update comparison; {cohort_label(chosen)}; {tolerance_caption(rows)}. "
         "Rows: HK and Deffuant; columns: raw node energy, "
         "node error, raw edge energy and edge error. "
         f"Paths use {kernel_label(*representative_law)} at r={representative_rate:g}. "
         f"Solid paths use alpha={min(alphas):g}, hollow markers alpha={max(alphas):g}; "
-        f"the envelope spans all {len(alphas)} selected updates on their common observed interval. "
-        "It is a calculated range, not a confidence band. Error panels retain the maximum normalized raw-energy "
-        "gap over available recommendation laws and relative rates, each against its own smallest-alpha reference. "
-        "No time alignment or tail extrapolation is applied. Only physically valid per-update probabilities enter the design."
+        f"the envelope spans the {len(alphas)} selected updates on their defined comparison intervals. "
+        "It is a calculated range, not a confidence band. The energy and difference panels use the same "
+        "recommendation law and relative rate, each against its own smallest-alpha reference. "
+        + ("Differences are the time-averaged absolute raw-energy gap divided by reference initial energy; "
+           "only the plotted fraction is multiplied by100 to display percent. " if display_scale == 100. else
+           "Differences are the raw integral of the absolute energy gap, without percent conversion or normalization. ")
+        + ("Each pair uses T=max(T_reference,T_candidate), with the shorter curve continued at its last recorded "
+           "value; the normalization uses that pair's T. Dotted energy tails and the envelope include this explicitly "
+           "chosen constant continuation, not additional observations. Each candidate enters the envelope only "
+           "through its pair's T; the reference remains available through the longest compared window. "
+           if window_policy == "pair_max_last_value" else
+           f"All comparisons use one explicit interval [0,{horizon:g}]; missing time coverage remains unavailable, "
+           "without extending either stopped trajectory. ")
+        + "The absolute difference of piecewise-linear trajectories is integrated with zero crossings included. "
+        "No individual plateau is subtracted. Zero changes remain visible. No time alignment is applied. "
+        "Only physically valid per-update probabilities enter the design."
     )
     return fig, caption, {"parameters": chosen, "alphas": alphas, "confidence_radii": epsilons,
-                          "comparison_rows": len(comparisons),
+                          "comparison_rows": len(error_points),
+                          "metric": comparison_metric, "metric_units": units, "display_scale": display_scale,
+                          "comparison_horizon_tau": horizon if window_policy == "common_observed" else None,
+                          "window_policy": window_policy, "aggregation": "displayed_configuration",
+                          "comparison_horizons_tau": sorted({point["comparison_horizon_tau"] for point in error_points}),
+                          "comparison_horizon_range_tau": [min(point["comparison_horizon_tau"] for point in error_points),
+                                                            max(point["comparison_horizon_tau"] for point in error_points)]
+                          if error_points else [],
+                          "coverage": {status: sum(point["coverage_status"] == status for point in error_points)
+                                       for status in ("complete", "insufficient_time_coverage")},
+                          "error_points": error_points,
                           **tolerance_metadata(rows),
                           "representative": {"recommender": representative_law[0],
                                              "steepness": representative_law[1], "ratio": representative_rate}}
@@ -378,8 +467,21 @@ def draw_recommendation(tables, *, parameters=None):
                  "caption": caption}
 
 
-def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
-    """Show area changes by law and confidence, split by terminal peak count."""
+def draw_numerical_controls(rows, epsilon=None, *, parameters=None,
+                            comparison_metric="relative_mean_absolute_gap", comparison_horizon=None,
+                            window_policy="pair_max_last_value"):
+    """Show precomputed full-energy gaps on one declared comparison window."""
+    if comparison_metric not in ("relative_mean_absolute_gap", "integrated_absolute_gap"):
+        raise ValueError("numerical controls: unsupported energy comparison metric")
+    if window_policy not in ("pair_max_last_value", "common_observed"):
+        raise ValueError("numerical controls: unsupported comparison window policy")
+    pairwise = window_policy == "pair_max_last_value"
+    if pairwise and comparison_horizon is not None:
+        raise ValueError("numerical controls: pairwise endpoint windows do not accept a fixed comparison horizon")
+    normalized = comparison_metric == "relative_mean_absolute_gap"
+    display_scale = 100. if normalized else 1.
+    units = "percent" if normalized else "energy_times_scaled_time"
+    metric_label = "Mean energy gap (%)" if normalized else "Integrated energy gap"
     requested = dict(parameters or {})
     if epsilon is not None:
         if "epsilon" in requested and requested["epsilon"] != epsilon:
@@ -391,6 +493,16 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
     cohort, chosen = select_plot_cohort(rows, requested,
                                        varying=("bins", "quadrature", "dt", "request_specification"),
                                        context="numerical controls")
+    if any(item.get("window_policy") != window_policy for item in cohort):
+        raise ValueError("numerical controls: comparison row window policy differs from the requested policy")
+    if comparison_horizon is not None:
+        if not np.isfinite(comparison_horizon) or comparison_horizon <= 0:
+            raise ValueError("numerical controls: comparison horizon must be finite and positive")
+        if any("comparison_horizon_tau" not in item for item in cohort):
+            raise ValueError("numerical controls: missing full-energy comparison window; recompute numerical comparisons")
+        cohort = [item for item in cohort if item["comparison_horizon_tau"] == comparison_horizon]
+        if not cohort:
+            raise ValueError("numerical controls: no comparisons use the requested comparison window")
     references = {(row["reference_bins"], row.get("reference_quadrature", ""), row.get("reference_dt", ""))
                   for row in cohort}
     if len(references) != 1:
@@ -405,6 +517,15 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
     selected = [row for row in cohort if control(row) != reference]
     if not selected:
         raise ValueError("numerical controls: no non-reference controls remain")
+    if not pairwise and comparison_horizon is None:
+        if any("comparison_horizon_tau" not in item for item in selected):
+            raise ValueError("numerical controls: missing full-energy comparison window; recompute numerical comparisons")
+        inferred_horizons = {item["comparison_horizon_tau"] for item in selected}
+        if len(inferred_horizons) != 1:
+            raise ValueError("numerical controls: several comparison windows remain; select comparison_horizon explicitly")
+        comparison_horizon = next(iter(inferred_horizons))
+    if not pairwise and (not np.isfinite(comparison_horizon) or comparison_horizon <= 0):
+        raise ValueError("numerical controls: comparison horizon must be finite and positive")
 
     def control_order(values):
         bins, quadrature, dt = values
@@ -435,106 +556,193 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
                if any(row["dynamics"] == rule and row["channel"] == channel for row in selected)]
     cells = {}
     unknown_cells = []
+    coverage_rows = []
+    coverage = {"complete": 0, "insufficient_time_coverage": 0}
+    observed_coverage = {"complete": 0, "last_value_extended": 0, "insufficient_time_coverage": 0}
+    horizons = []
+    undefined_metric_cells = []
     for item in selected:
         key = ((item["recommender"], item["steepness"]), item["epsilon"], control(item),
                item["dynamics"], item["channel"])
         if key in cells:
             raise ValueError("numerical controls: duplicate comparisons at a selected coordinate")
+        required = (comparison_metric, "coverage_status", "comparison_horizon_tau", "observed_coverage_status",
+                    "observed_horizon_tau", "reference_observed_horizon_tau", "held_duration_tau", "reference_held_duration_tau")
+        if any(name not in item for name in required):
+            raise ValueError("numerical controls: missing full-energy comparison fields; recompute numerical comparisons")
+        horizon = float(item["comparison_horizon_tau"])
+        if not np.isfinite(horizon) or horizon <= 0:
+            raise ValueError("numerical controls: comparison row horizon must be finite and positive")
+        if not pairwise and horizon != comparison_horizon:
+            raise ValueError("numerical controls: comparison row horizon differs from the requested window")
+        if pairwise:
+            observed = float(item["observed_horizon_tau"])
+            reference_observed = float(item["reference_observed_horizon_tau"])
+            if (not np.isfinite([observed, reference_observed]).all() or min(observed, reference_observed) <= 0
+                    or horizon != max(observed, reference_observed)):
+                raise ValueError("numerical controls: pairwise comparison window must end at the later recorded endpoint")
+            held, reference_held = horizon - observed, horizon - reference_observed
+            if item["held_duration_tau"] != held or item["reference_held_duration_tau"] != reference_held:
+                raise ValueError("numerical controls: held durations differ from the recorded endpoints")
+            expected_observed = "last_value_extended" if max(held, reference_held) > 0 else "complete"
+            if item["coverage_status"] != "complete" or item["observed_coverage_status"] != expected_observed:
+                raise ValueError("numerical controls: pairwise coverage metadata differs from the last-value extension")
+        elif (item["held_duration_tau"] != 0 or item["reference_held_duration_tau"] != 0
+              or item["observed_coverage_status"] != item["coverage_status"]):
+            raise ValueError("numerical controls: fixed observed windows cannot contain a last-value extension")
+        status = item["coverage_status"]
+        if status not in coverage:
+            raise ValueError("numerical controls: unsupported comparison coverage status")
+        if item["observed_coverage_status"] not in observed_coverage:
+            raise ValueError("numerical controls: unsupported observed coverage status")
+        value = float(item[comparison_metric])
+        if np.isfinite(value) and value < 0:
+            raise ValueError("numerical controls require nonnegative energy gaps")
+        coverage[status] += 1
+        observed_coverage[item["observed_coverage_status"]] += 1
+        horizons.append(horizon)
         cells[key] = item
+        record = {name: item.get(name, "") for name in (
+            "id", "recommender", "steepness", "epsilon", "bins", "quadrature", "dt", "dynamics", "channel",
+            "normalization_status", "observed_horizon_tau", "reference_observed_horizon_tau",
+            "observed_coverage_status", "held_duration_tau", "reference_held_duration_tau")}
+        record.update(peak_agreement=peak_agreement(item), coverage_status=status,
+                      comparison_horizon_tau=horizon, window_policy=window_policy,
+                      metric_value=value if np.isfinite(value) else None,
+                      display_value=display_scale * value if status == "complete" and np.isfinite(value) else None)
+        coverage_rows.append(record)
         if peak_agreement(item) == "unknown":
-            value = float(item["mean_relative_change"])
-            unknown_cells.append({"recommender": item["recommender"], "steepness": item["steepness"],
-                                  "epsilon": item["epsilon"], "bins": item["bins"],
-                                  "quadrature": item["quadrature"], "dt": item["dt"],
-                                  "dynamics": item["dynamics"], "channel": item["channel"],
-                                  "area_change_percent": 100 * value if np.isfinite(value) else None,
-                                  "id": item.get("id", "")})
-    finite = [100 * float(item["mean_relative_change"]) for item in selected
-              if np.isfinite(float(item["mean_relative_change"]))]
-    if any(value < 0 for value in finite):
-        raise ValueError("numerical controls require nonnegative relative-area changes")
+            unknown_cells.append(record)
+        if status == "complete" and not np.isfinite(value):
+            undefined_metric_cells.append(record)
+    finite = [display_scale * float(item[comparison_metric]) for item in selected
+              if item["coverage_status"] == "complete" and peak_agreement(item) == "same_peaks"
+              and np.isfinite(float(item[comparison_metric]))]
     positive = [value for value in finite if value > 0]
     logarithmic = bool(positive and max(positive) / min(positive) >= 100)
     norm = (LogNorm(vmin=min(positive), vmax=max(positive)) if logarithmic
             else Normalize(vmin=0, vmax=max(finite, default=1) or 1))
     panel_labels = []
+    different_color = "#7b3294"
+    unique_horizons = sorted(set(horizons))
+    window_title = "pairwise endpoint windows" if pairwise else rf"$T={comparison_horizon:g}$"
     with plt.rc_context(publication_style()):
-        fig, axes = plt.subplots(2 * len(laws), len(epsilons),
-                                 figsize=(2.36 * len(epsilons), 2.45 * len(laws) + .2),
+        fig, axes = plt.subplots(len(laws), len(epsilons),
+                                 figsize=(2.36 * len(epsilons), 1.41 * len(laws) + .25),
                                  layout="constrained", squeeze=False)
         layout = fig.get_layout_engine()
         if isinstance(layout, ConstrainedLayoutEngine):
             layout.set(h_pad=.02, w_pad=.025, hspace=.035, wspace=.025)
+        fig.suptitle(metric_label + "; " + window_title, fontsize=8)
         image = None
         cmap = plt.get_cmap("YlOrRd")
         for law_index, law in enumerate(laws):
             for epsilon_index, radius in enumerate(epsilons):
                 letter = chr(97 + law_index * len(epsilons) + epsilon_index)
-                panel_labels.append({"law": kernel_label(*law), "epsilon": radius,
-                                     "same_peaks": letter + "1", "different_peaks": letter + "2"})
-                for category_index, category in enumerate(("same_peaks", "different_peaks")):
-                    ax = axes[2 * law_index + category_index, epsilon_index]
-                    matrix = np.full((len(controls), len(columns)), np.nan)
-                    unknown = []
-                    for i, values in enumerate(controls):
-                        for j, (rule, channel) in enumerate(columns):
-                            item = cells.get((law, radius, values, rule, channel))
-                            if item is None:
-                                continue
-                            agreement = peak_agreement(item)
-                            if agreement == "unknown":
-                                unknown.append((i, j))
-                            elif agreement == category:
-                                matrix[i, j] = 100 * item["mean_relative_change"]
-                    image = ax.imshow(np.ma.masked_invalid(matrix), aspect="auto", cmap=cmap, norm=norm)
-                    for (i, j), value in np.ndenumerate(matrix):
-                        if not np.isfinite(value):
+                panel_labels.append({"law": kernel_label(*law), "epsilon": radius, "panel": letter})
+                ax = axes[law_index, epsilon_index]
+                matrix = np.full((len(controls), len(columns)), np.nan)
+                different, unknown, unavailable = [], [], []
+                for i, values in enumerate(controls):
+                    for j, (rule, channel) in enumerate(columns):
+                        item = cells.get((law, radius, values, rule, channel))
+                        if item is None:
                             continue
-                        if value == 0 and logarithmic:
-                            # LogNorm has no zero: show a true recorded zero in
-                            # the lightest color, distinctly from absent cells.
-                            ax.add_patch(Rectangle((j - .5, i - .5), 1, 1, facecolor=cmap(0.), edgecolor="none"))
-                        color = "white" if value > 0 and float(norm(value)) > .65 else "black"
-                        number = f"{value:.0f}" if 100 <= value < 10000 else f"{value:.2g}"
-                        ax.text(j, i, number, ha="center", va="center", fontsize=7, color=color)
-                    for i, j in unknown:
-                        ax.text(j, i, "?", ha="center", va="center", fontsize=7, color=".35")
-                    ax.set_yticks(range(len(controls)), [control_label(values) for values in controls])
-                    ax.set_xticks(range(len(columns)),
-                                  [("HK" if rule == "hk" else "D") + (" n" if channel == "node" else " e")
-                                   for rule, channel in columns],
-                                  rotation=32, ha="right")
-                    ax.tick_params(axis="x", bottom=bool(category_index), labelbottom=bool(category_index), pad=1)
-                    ax.tick_params(axis="y", length=2.5, pad=2)
-                    title = (f"({letter}1) {kernel_label(*law)}, " + rf"$\epsilon={radius:g}$" + ": same"
-                             if category_index == 0 else f"({letter}2) different peaks")
-                    ax.set_title(title, loc="left", pad=3)
-                    ax.set_facecolor(".94")
-                    ax.grid(False)
-        if image is not None:
-            colorbar = fig.colorbar(image, ax=axes.ravel().tolist(), label="Area change (%)",
+                        agreement = peak_agreement(item)
+                        if item["coverage_status"] == "insufficient_time_coverage":
+                            unavailable.append((i, j, "—?" if agreement == "unknown" else "—", True))
+                            continue
+                        value = display_scale * float(item[comparison_metric])
+                        if not np.isfinite(value):
+                            unavailable.append((i, j, "n/a?" if agreement == "unknown" else "n/a", False))
+                            continue
+                        if agreement == "unknown":
+                            unknown.append((i, j))
+                        elif agreement == "different_peaks":
+                            different.append((i, j, value))
+                        else:
+                            matrix[i, j] = value
+                image = ax.imshow(np.ma.masked_invalid(matrix), aspect="auto", cmap=cmap, norm=norm)
+                for (i, j), value in np.ndenumerate(matrix):
+                    if not np.isfinite(value):
+                        continue
+                    if value == 0 and logarithmic:
+                        # A true zero remains distinct from absent observations.
+                        ax.add_patch(Rectangle((j - .5, i - .5), 1, 1, facecolor=cmap(0.), edgecolor="none",
+                                               gid="same-peaks-zero"))
+                    color = "white" if value > 0 and float(norm(value)) > .65 else "black"
+                    number = f"{value:.0f}" if 100 <= value < 10000 else f"{value:.2g}"
+                    ax.text(j, i, number, ha="center", va="center", fontsize=7, color=color)
+                for i, j, value in different:
+                    ax.add_patch(Rectangle((j - .5, i - .5), 1, 1, facecolor=different_color, edgecolor="none",
+                                           gid="different-peaks"))
+                    number = (f"{value:.0f}" if 100 <= value < 10000 else f"{value:.2g}") if np.isfinite(value) else "n/a"
+                    ax.text(j, i, number, ha="center", va="center", fontsize=7, color="white")
+                for i, j in unknown:
+                    ax.text(j, i, "?", ha="center", va="center", fontsize=7, color=".35")
+                for i, j, marker, insufficient in unavailable:
+                    if insufficient:
+                        ax.add_patch(Rectangle((j - .5, i - .5), 1, 1, facecolor=".94", edgecolor=".75",
+                                               hatch="///", linewidth=0, gid="insufficient-time-coverage"))
+                    ax.text(j, i, marker, ha="center", va="center", fontsize=7, color=".25")
+                ax.set_yticks(range(len(controls)), [control_label(values) for values in controls])
+                ax.set_xticks(range(len(columns)),
+                              [("HK" if rule == "hk" else "D") + (" n" if channel == "node" else " e")
+                               for rule, channel in columns], rotation=32, ha="right")
+                ax.tick_params(axis="x", bottom=law_index == len(laws) - 1,
+                               labelbottom=law_index == len(laws) - 1, pad=1)
+                ax.tick_params(axis="y", length=2.5, pad=2)
+                ax.set_title(f"({letter}) {kernel_label(*law)}, " + rf"$\epsilon={radius:g}$", loc="left", pad=3)
+                ax.set_facecolor(".94")
+                ax.grid(False)
+        if image is not None and finite:
+            colorbar = fig.colorbar(image, ax=axes.ravel().tolist(), label=metric_label + ", same peaks",
                                    fraction=.025, pad=.015, aspect=38, shrink=.94)
             colorbar.ax.tick_params(labelsize=7)
+        handles: list[Line2D | Patch] = [Patch(facecolor=different_color, label="Different peak counts")]
+        if unknown_cells:
+            handles.append(Line2D([], [], color=".35", marker="$?$", ls="", label="Peak count unavailable"))
+        if coverage["insufficient_time_coverage"]:
+            handles.append(Patch(facecolor=".94", edgecolor=".75", hatch="///", label="Incomplete comparison window (—)"))
+        fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
     reference_bins, reference_quadrature, reference_dt = reference
     caption = (
-        "Restricted residual-area changes relative to the declared reference "
+        "Full-energy L1 differences from the declared reference "
         f"B={reference_bins:g}, Q={reference_quadrature:g}, dt={reference_dt:g}. "
+        + ("Each pair uses [0,T] with T equal to the later recorded endpoint. The shorter energy curve is held at "
+           "its last recorded value up to T. This last-value extension is a user-specified approximation, not an "
+           "observed continuation. Comparison-window coverage is complete after that extension; observed coverage "
+           "and each held duration remain explicit in the metadata. "
+           if pairwise else f"The comparison window is [0,T] with T={comparison_horizon:g}; no tail is extrapolated. ")
+        + ("Numbers are 100 times integral_0^T |U-U_ref| d(tau) divided by T U_ref(0). "
+           if normalized else "Numbers are integral_0^T |U-U_ref| d(tau), without normalization or a factor of 100. ")
+        + "No terminal plateau is subtracted from either energy curve. "
         f"Each confidence panel uses {tolerance_caption(cohort)}. "
         "The reference does not occupy a control row. Structure4 is above Opinion4 when both are present; "
-        "columns are the selected confidence radii. Each lettered block separates equal terminal peak counts "
-        "(subpanel 1) from different counts (subpanel 2), without maximizing across recommendation laws. "
+        "columns are the selected confidence radii. Each lettered panel combines the peak-count categories "
+        "without maximizing across recommendation laws. Same-peak cells use the energy-gap gradient; "
+        "different-peak cells use one fixed purple category color, independent of energy-gap magnitude. "
         "HK denotes Hegselmann-Krause, D Deffuant, n node (opinion) energy, and e edge energy. "
         "B labels vary bins, Q labels quadrature, and dt labels the physical step, holding the other controls "
-        "at the reference values. Numbers are 100 times the absolute relative change in restricted area. "
-        "Gray cells are outside that category or absent; ? explicitly marks unavailable peak counts, whose "
-        "area changes remain in the accompanying metadata and are not assigned to either category. "
-        + ("One logarithmic color scale covers all positive area changes; true zeros are labeled 0 in the lightest color. "
-           if logarithmic else "One linear color scale, including zero, is shared by every panel. ")
-        + "Trajectories retain their own observed endpoints and reference-window protocol; no tail is extrapolated."
+        "at the reference values. Hatched gray cells with — in the fixed observed-window policy have insufficient "
+        "recorded time coverage; no smaller window or extrapolated tail replaces T. n/a marks an undefined metric "
+        "despite complete comparison-window coverage. "
+        "? explicitly marks unavailable peak counts and is appended to the missing-value marker when both are unavailable. "
+        "Peak categories use each trajectory's recorded endpoint, not its state at T; their identities remain in metadata "
+        "even when the energy comparison has insufficient coverage. Plain gray cells have no plotted value or are absent. "
+        + ("The colorbar uses only positive complete same-peak energy gaps on a logarithmic scale; true same-peak zeros are labeled 0 in the lightest color. "
+           if logarithmic else "The colorbar uses only complete same-peak energy gaps on a linear scale, including zero. "
+           if finite else "No finite complete same-peak energy gaps are available, so no numerical colorbar is shown. ")
     )
     assert norm.vmin is not None and norm.vmax is not None
     return fig, caption, {
-        "parameters": chosen, "metric": "mean_relative_change", "metric_units": "percent",
+        "parameters": chosen, "metric": comparison_metric, "metric_units": units,
+        "display_scale": display_scale, "comparison_horizon_tau": None if pairwise else comparison_horizon,
+        "window_policy": window_policy, "comparison_horizons_tau": unique_horizons,
+        "comparison_horizon_range_tau": [min(unique_horizons), max(unique_horizons)],
+        "coverage": coverage, "observed_coverage": observed_coverage,
+        "coverage_rows": coverage_rows, "undefined_metric_cells": undefined_metric_cells,
+        "peak_count_time_basis": "each_recorded_endpoint_not_comparison_horizon",
         **tolerance_metadata(cohort),
         "reference_bins": reference_bins, "reference_controls": {"quadrature": reference_quadrature, "dt": reference_dt},
         "reference_rows_omitted": len(cohort) - len(selected),
@@ -543,9 +751,14 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None):
         "control_labels": [control_label(values) for values in controls],
         "grids": sorted({values[0] for values in controls}), "confidence_radii": epsilons,
         "law_order": [kernel_label(*law) for law in laws], "panel_labels": panel_labels,
+        "panel_layout": "combined_peak_categories", "different_peak_color": different_color,
+        "different_peak_color_scale": "categorical", "color_scale_scope": "same_peaks",
+        "same_peak_finite_comparisons": len(finite),
+        "different_peak_comparisons": sum(peak_agreement(item) == "different_peaks" for item in selected),
         "comparisons": len(selected), "peak_groups": ["same_peaks", "different_peaks"] + (["unknown"] if unknown_cells else []),
-        "unknown_cells": unknown_cells, "unknown_display": "? in both categories, never classified",
-        "color_scale": "log_positive" if logarithmic else "linear", "color_min": float(norm.vmin),
-        "color_max": float(norm.vmax), "zero_policy": "recorded zeros are labeled 0 in the lightest color",
+        "unknown_cells": unknown_cells, "unknown_display": "? in the combined panel, never classified",
+        "color_scale": "log_positive" if logarithmic else "linear" if finite else "no_same_peak_values",
+        "color_min": float(norm.vmin) if finite else None, "color_max": float(norm.vmax) if finite else None,
+        "zero_policy": "same-peak zeros are labeled 0 in the lightest color; different peaks retain their category color",
         "font_style": publication_style(),
     }

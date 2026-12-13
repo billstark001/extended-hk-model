@@ -16,9 +16,10 @@ from common.io.json import atomic_json, fingerprint, sha
 from common.io.records import content_fingerprint
 from common.statistics import bootstrap_weights, clustered_interval, hierarchical_weights, paired_difference
 from common.storage.documents import DocumentStore
+from theory.energy_statistics import conditional_energy_gap_statistics
 from theory.release import release_clock
 from theory.release.ensemble import clock_statistics, plateau_check
-from theory.scaling import curve_distance
+from theory.scaling import curve_distance, energy_curve_comparison, residual_area_comparison
 from theory.types import MicroFrame, PairFrame, ResolvedMicroRecord
 from theory.validation import compare_fields
 
@@ -258,7 +259,6 @@ def measure_tables(cases, tasks, protocol):
             continue
         for c in members:
             for n in ("node", "edge"):
-                a, b = release_clock(base["tau"], base[n + "_energy"]), release_clock(c["tau"], c[n + "_energy"])
                 distance = curve_distance(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"])
                 comparison_horizon = distance.pop("horizon")
                 numerics.append(
@@ -275,10 +275,15 @@ def measure_tables(cases, tasks, protocol):
                         "reference_dt": base["dt"],
                         "reference_observed_horizon_tau": float(base["tau"][-1]),
                         "observed_horizon_tau": float(c["tau"][-1]),
-                        "comparison_horizon_tau": comparison_horizon,
+                        "distance_horizon_tau": comparison_horizon,
                         "final_fields_at_own_observed_endpoints": True,
                         **peak_comparison(case_terminal_peaks(c), case_terminal_peaks(base)),
-                        "mean_relative_change": abs(b.area / a.area - 1) if a.area > 0 else np.nan,
+                        "area_reference": "own_endpoint",
+                        "area_horizon_policy": "each_observed_endpoint",
+                        "release_clock_diagnostic": True,
+                        **residual_area_comparison(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"]),
+                        **energy_curve_comparison(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"],
+                                                  window_policy="pair_max_last_value"),
                         **distance,
                         **compare_fields(
                             {"rho": base["final_rho"], "edge": base["final_edge"]},
@@ -416,10 +421,11 @@ def micro_tables(records, protocol):
                 "time_units": "tau=alpha*t",
                 "micro_plateau_confirmed": all(check(time, m.mean(0), protocol) for m in matrices.values()),
                 "pair_plateau_confirmed": all(check(time, y, protocol) for y in reference.values()),
+                "release_clock_diagnostic": True,
             }
             for n, c in pair_clocks.items():
                 row["pair_" + n + "_mean"] = c.area
-                row[n + "_relative_error"] = abs(stat[n + "_mean"] / c.area - 1) if c.area > 0 else np.nan
+                row[n + "_release_clock_relative_change"] = abs(stat[n + "_mean"] / c.area - 1) if c.area > 0 else np.nan
             row["pair_edge_to_node"] = (
                 pair_clocks["edge"].area / pair_clocks["node"].area if pair_clocks["node"].area > 0 else np.nan
             )
@@ -498,6 +504,45 @@ def micro_tables(records, protocol):
     return conditional, pooled, contrasts, branches, snapshots
 
 
+def conditional_energy_gap_rows(records, protocol, tables):
+    """All-process conditional-mean discrepancies, independently of peak grouping."""
+    grouped = defaultdict(list)
+    for record in records:
+        task, result = record["task"], record["result"]
+        if "matched" in task["roles"] and "pair" in result:
+            grouped[(key(task["parameters"]), task.get("analysis_cohort", ""), result["initial_hash"])].append(record)
+    for members in grouped.values():
+        members.sort(key=lambda record: record["task"]["process_seed"])
+        first = members[0]
+        task, result = first["task"], first["result"]
+        time = np.asarray([frame["time"] for frame in result["frames"]]) * task["parameters"]["alpha"]
+        pair = result["pair"]["frames"]
+        pair_time = np.asarray([frame["time"] for frame in pair]) * task["parameters"]["alpha"]
+        if len({record["task"]["process_seed"] for record in members}) != len(members):
+            raise ValueError("duplicate processes in conditional energy comparison")
+        if any(not np.array_equal(time, np.asarray([frame["time"] for frame in record["result"]["frames"]])
+                                  * record["task"]["parameters"]["alpha"]) for record in members):
+            raise ValueError("conditional energy process time grids differ")
+        pair_fingerprint = content_fingerprint(pair)
+        if any(content_fingerprint(record["result"]["pair"]["frames"]) != pair_fingerprint
+               for record in members[1:]):
+            raise ValueError("deterministic prediction changed across conditional processes")
+        weights = bootstrap_weights(len(members), protocol)
+        md = {**task_metadata(task), "initial": task["initial"], "initial_hash": result["initial_hash"],
+              "process_seeds": ",".join(str(record["task"]["process_seed"]) for record in members),
+              "source_task_ids": ",".join(record["task"].get("source_task_id", record["task"]["id"])
+                                           for record in members),
+              "comparison_scope": "all_processes_conditional_mean", "time_units": "tau=alpha*t",
+              "uncertainty": "conditional whole-process bootstrap"}
+        for channel in ("node", "edge"):
+            matrix = np.asarray([[frame["exact_" + channel + "_energy"] for frame in record["result"]["frames"]]
+                                 for record in members])
+            prediction = np.asarray([frame[channel + "_energy"] for frame in pair])
+            summary, _ = conditional_energy_gap_statistics(time, matrix, pair_time, prediction, weights,
+                                                            confidence=protocol["confidence_level"])
+            tables.add("conditional_energy_gaps", {**md, "channel": channel, **summary})
+
+
 def recommendation_rows(clocks):
     endpoint = [r for r in clocks if "effects" in r["roles"].split(",") and r["is_observed_endpoint"]]
     groups: dict[tuple, dict[str, Any]] = defaultdict(dict)
@@ -550,6 +595,8 @@ def code_identity(functions):
         clock_statistics,
         release_clock,
         curve_distance,
+        energy_curve_comparison,
+        residual_area_comparison,
         compare_fields,
         hellinger,
         actual_fields,
@@ -560,6 +607,10 @@ def code_identity(functions):
     )
 
     return {
+        **({"energy_gap_calculations": {
+            function.__module__: sha(Path(inspect.getfile(function)))
+            for function in (conditional_energy_gap_statistics, energy_curve_comparison)
+        }} if any(function in (conditional_energy_gap_rows, matched_peak_bands) for function in functions) else {}),
         "functions": {f.__name__: fingerprint(inspect.getsource(f)) for f in (*functions, key, metadata, method_identity, pairing_excess)},
         "readers": {
             f.__qualname__: fingerprint(inspect.getsource(f))
@@ -573,6 +624,7 @@ def code_identity(functions):
                 retain_projection,
             )
         },
+        "reader_sources": {Bundle.__module__: sha(Path(inspect.getfile(Bundle)))},
         "libraries": {f.__module__: sha(Path(inspect.getfile(f))) for f in libraries},
         "storage_codecs": {Path(inspect.getfile(module)).name: sha(Path(inspect.getfile(module)))
                            for module in (document_codec, observation_storage)},
@@ -743,7 +795,7 @@ def compute_analysis(directory, output, *, force):
 
             def get_records(fields=True):
                 if fields not in loaded:
-                    pair_cache: dict[str, Any] = {}
+                    pair_cache: dict[Any, Any] = {}
                     loaded[fields] = [bundle.record(t, pair_cache=pair_cache, fields=fields) for t in members]
                     if fields:
                         loaded[fields] = [compact_record(r) for r in loaded[fields]]
@@ -764,11 +816,14 @@ def compute_analysis(directory, output, *, force):
                     {k: protocol[k] for k in ("main_snapshot_tau", "matched_population")},
                 ),
                 ("population_variation", population_variation, True, {}),
-                ("matched_peak_groups", matched_peak_bands, True,
+                ("matched_peak_groups", matched_peak_bands, frozenset({"rho", "positions", "microscopic_opinions"}),
+                 {k: protocol[k] for k in ("bootstrap_seed", "bootstrap_samples", "confidence_level")}),
+                ("conditional_energy_gaps", conditional_energy_gap_rows, False,
                  {k: protocol[k] for k in ("bootstrap_seed", "bootstrap_samples", "confidence_level")}),
             ):
                 enabled = (
                     name == "micro_summaries"
+                    or (name == "conditional_energy_gaps" and any("matched" in t["roles"] for t in members))
                     or (name == "matched_peak_groups" and any("matched" in t["roles"] for t in members))
                     or (name == "matched_curves" and any("matched" in t["roles"] for t in members))
                     or (name == "population_variation" and any("population" in t["roles"] for t in members))
