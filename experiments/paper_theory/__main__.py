@@ -56,7 +56,7 @@ def parser():
     p.add_argument("--plot-set", action="append", metavar="NAME=JSON",
                    help="select physical/solver parameters for plotting without changing the frozen data")
     p.add_argument("--comparison-metric", choices=("relative_mean_absolute_gap", "integrated_absolute_gap"),
-                   help="plot/run/resume only: normalized or raw absolute energy integral on the selected window")
+                   help="scaling/numerical_controls plots: normalized or raw absolute energy integral on the selected window")
     p.add_argument("--comparison-horizon", type=positive_float, metavar="T",
                    help="common_observed only: require actual energy coverage through scaled time T; omit to use the cohort's common observed endpoint")
     p.add_argument("--comparison-window-policy", dest="window_policy", choices=("common_observed", "pair_max_last_value"),

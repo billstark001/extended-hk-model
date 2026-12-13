@@ -72,18 +72,18 @@ def test_response_errors_do_not_fall_back_to_theta_or_pool_peak_groups(tmp_path)
         selected_figures.response_factors(tables, tmp_path)
 
 
-def test_historical_matched_layout_uses_the_formal_gap_renderer(tmp_path, monkeypatch):
-    tables = {matched_figures.CURVES: [{"raw": True}], matched_figures.GAPS: [{"gap": True}]}
+def test_historical_matched_layout_uses_the_formal_release_area_renderer(tmp_path, monkeypatch):
+    tables = {matched_figures.CURVES: [{"raw": True}], matched_figures.AREAS: [{"area": True}]}
     received = []
-    monkeypatch.setattr(matched_figures, "render", lambda source, output: received.append(source) or {"metric": "relative_mean_absolute_gap"})
+    monkeypatch.setattr(matched_figures, "render", lambda source, output: received.append(source) or {"quantity": "restricted_residual_energy_area"})
     result = selected_figures.render(tables, tmp_path, include={"matched"})
     assert received == [tables]
-    assert result["matched"]["metric"] == "relative_mean_absolute_gap"
+    assert result["matched"]["quantity"] == "restricted_residual_energy_area"
 
 
-def test_historical_theta_area_tables_cannot_regenerate_the_retired_matched_main_panel(tmp_path):
-    with pytest.raises(ValueError, match="raw peak-group curves and normalized energy-gap statistics"):
-        selected_figures.render({"conditional_means": [], "matched_curves": []}, tmp_path, include={"matched"})
+def test_matched_layout_requires_both_curves_and_release_area_statistics(tmp_path):
+    with pytest.raises(ValueError, match="all-process energy curves and release-area statistics"):
+        selected_figures.render({"conditional_means": []}, tmp_path, include={"matched"})
 
 
 def moving_tables():

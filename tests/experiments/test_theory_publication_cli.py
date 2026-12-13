@@ -2,6 +2,10 @@
 
 import json
 
+import matplotlib
+
+matplotlib.use("Agg")
+
 import numpy as np
 
 from common.experiments.plans import freeze_plan

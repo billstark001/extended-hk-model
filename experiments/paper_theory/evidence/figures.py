@@ -379,9 +379,9 @@ def intuition(data, epsilon, output, captions):
 
 def matched(data, epsilon, output, captions):
     """Render normalized conditional-mean energy gaps and original energy curves."""
-    from .matched_figures import CURVES, GAPS, render
+    from .matched_figures import CURVES, AREAS, render
 
-    metadata = render({name: data.rows(name, epsilon) for name in (CURVES, GAPS)}, output,
+    metadata = render({name: data.rows(name, epsilon) for name in (CURVES, AREAS)}, output,
                       parameters={"epsilon": epsilon})
     captions.update({str(Path(output) / stem): metadata["caption"] for stem in metadata["figures"]})
     return metadata
@@ -967,8 +967,7 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
             "mean_release",
             "recommendation",
             "conditional_means",
-            "matched_curves_by_peaks",
-            "matched_energy_gaps_by_peaks",
+            "matched_curves",
             "conditional_energy_gaps",
             "population_structure",
             "population_variation",

@@ -516,9 +516,9 @@ def render(tables, output, *, include=None):
         if include is None or "matched" in include:
             from . import matched_figures
 
-            required = (matched_figures.CURVES, matched_figures.GAPS)
+            required = (matched_figures.CURVES, matched_figures.AREAS)
             if all(name in tables for name in required):
                 figures["matched"] = matched_figures.render(tables, output)
             elif include is not None or all(name in tables for name in ("conditional_means", "matched_curves")):
-                raise ValueError("matched layout requires raw peak-group curves and normalized energy-gap statistics; rerun analyze")
+                raise ValueError("matched layout requires all-process energy curves and release-area statistics; rerun analyze")
     return figures

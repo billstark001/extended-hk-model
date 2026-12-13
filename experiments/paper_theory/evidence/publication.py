@@ -39,7 +39,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     """Render supported layouts and authenticate their selected observations."""
     from .exploration import plot as energy_plot
     from .figures import numerical_controls, scaling
-    from .matched_figures import render as matched
+    from .matched_figures import CURVES, AREAS, render as matched
     from .selected_figures import recommendation, response_factors
 
     data = Analysis(directory)
@@ -50,7 +50,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     available = {
         "scaling": "scaling" in roles and data.has("scaling"),
         "recommendation": "effects" in roles and data.has("mean_release") and data.has("recommendation"),
-        "matched": "matched" in roles and data.has("matched_curves_by_peaks") and data.has("matched_energy_gaps_by_peaks"),
+        "matched": "matched" in roles and data.has(CURVES) and data.has(AREAS),
         "numerical_controls": "numerics" in roles and data.has("numerics"),
         "response_factors": "matched" in roles and data.has("conditional_means") and data.has("conditional_energy_gaps"),
     }
@@ -83,7 +83,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             rendered["recommendation"] = recommendation(tables, output, parameters=parameters)
             files.update(("recommendation.pdf", "recommendation.png"))
         if "matched" in requested:
-            tables = {name: data.rows(name, None) for name in ("matched_curves_by_peaks", "matched_energy_gaps_by_peaks")}
+            tables = {name: data.rows(name, None) for name in (CURVES, AREAS)}
             rendered["matched"] = matched(tables, output, parameters=parameters)
             files.update(rendered["matched"]["files"])
         if "response_factors" in requested:
