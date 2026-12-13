@@ -67,6 +67,11 @@ The nominal-N analytic closure scan had no retained figure or supplementary evid
 
 ## Energy accounting and fixed-ensemble grid audits
 
+The public module commands below are sufficient for reproduction; a local batch
+launcher is optional. The historical B161 audit retains its original source
+parameters. Current moving B241 sources can be selected explicitly without
+changing their recommendation radius or moving representation.
+
 The two audit modules have independent resumable run directories. The energy audit replays 90 source-identified uniform/random-mixing measure trajectories: three confidence radii, both update rules, five recommendation laws and r=.25/2/10. It records every physical opportunity through tau=30, including the pre-transport replacement and endpoint-motion energy budgets. It also reads the original long-window conservation diagnostics as a separate cohort.
 
 The grid audit runs HK Random at r=10, N=500, using four physical initial states and 16 process branches per state at each confidence radius. Three conditional map predictions (B=81/161/241, Q=33) share each initial state and the same microscopic ensemble. Initial hashes are verified across grids. Endpoint W1 is evaluated after conservative projection to the common 81-bin comparison grid; bootstrap intervals condition on each initial state.
@@ -79,6 +84,19 @@ python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALY
 python -m experiments.paper_theory.evidence.grid_audit run --directory "$GRID_AUDIT_RUN" --concurrency 2
 python -m experiments.paper_theory.evidence.grid_audit analyze --directory "$GRID_AUDIT_RUN"
 ```
+
+For a current moving B241 source bundle, plan the 90 short-window traces and export
+existing long-window conservation diagnostics without running a solver, then run
+the budget audit with automatic analysis, TeX tables and PDF/PNG diagnostic plots:
+
+```sh
+python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --bins 241 --opinion-method measure_moving --plan-only
+python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --bins 241 --opinion-method measure_moving --meso-root "$MESO_ROOT" --micro-root "$MICRO_ROOT" --concurrency 2
+```
+
+The moving post-replacement budget includes endpoint transport and common-support
+compression; it does not isolate pure endpoint motion. Existing conservation
+maxima do not supply the unsaved replacement/transport budget decomposition.
 
 Keep bulk records under model `outputs/`. The manuscript publishes the compact audit summaries and provenance in `artifacts/theory_audits_20261119/`.
 
@@ -167,7 +185,7 @@ The final display pass uses 60% data/error/reference strokes, 55% filled-marker 
 
 ## Full-state network snapshot and complete Figure 1
 
-`network_snapshot` is a separate named design, outside the five-topic `main` aggregate, so existing frozen plans and their task counts remain unchanged. Its checkpoint-to-CSV observation route remains separate from the SQLite export used by the current scaling, recommendation, matched and numerical-control layouts. Its single HK Opinion4 task uses N=500, epsilon=.4, alpha=.02, q=.04, degree=15, recommendation count=10, tolerance=.4, steepness=4, initial seed=17000 and process seed=24000. The map starts from that exact empirical initial state (B=161, 33-point quadrature). The observation window is tau<=120, with the node and edge-gap snapshots at tau=24. Checkpoints include identities, directed adjacency, float64 opinions, posts, recommender state and RNG streams. Native SMP array encoding is preserved in checkpoints; the compact transport codec stays separate.
+`network_snapshot` is a separate named design, outside the five-topic `main` aggregate, so existing frozen plans and their task counts remain unchanged. Its single HK Opinion4 task uses N=500, epsilon=.4, alpha=.02, q=.04, degree=15, recommendation count=10, tolerance=.4, steepness=4, initial seed=17000 and process seed=24000. New runs use the moving B241 map with 33-point quadrature, initialized from that exact empirical initial state. Existing frozen B161 plans remain readable and resumable. The observation window is tau<=120, with the node and edge-gap snapshots at tau=24. Checkpoints include identities, directed adjacency, float64 opinions, posts, recommender state and RNG streams. Native SMP array encoding is preserved in checkpoints; the compact transport codec stays separate. Existing matched observations can alternatively supply the complete figure without a new checkpoint run.
 
 ```sh
 # Defaults to <model-root>/outputs/paper_theory/network_snapshot; no external disk.
@@ -179,7 +197,14 @@ python -m experiments.paper_theory run --profile network_snapshot --work-dir /lo
 python -m experiments.paper_theory plot --profile network_snapshot --run-dir /local/snapshot-run --output-dir /local/figures
 # Integrate the complete new Figure 1 into figures from a frozen main CSV bundle.
 python -m experiments.paper_theory plot --run-dir /local/main-csv --network-dir /local/snapshot-csv --output-dir /local/paper-figures
+# Reuse an authenticated SQLite matched micro/pair bundle, analyze and render Figure 1.
+python -m experiments.paper_theory.evidence.network_snapshot from-bundle --source-bundle /path/to/matched-analysis --output-dir /path/to/figure1-export --horizon 120
 ```
+
+The matched-bundle route verifies the common initial state, retains native moving
+observations and source identities, and recomputes each energy reference after
+restricting observations to tau<=120. It needs the recorded tau=24 fields and
+energy coverage through tau=120; it does not produce a full-state graph checkpoint.
 
 A default run writes `checkpoints/`, one native record under `micro/raw/`, a verified build/run manifest, the portable `analysis/` CSV bundle, and `figures/intuition.{pdf,png,txt}`. `analyze` reads the full checkpoint; `plot` authenticates only local CSV and manifests and can run after the raw checkpoint directory is disconnected. Plotting neither launches nor silently regenerates a simulation. Raw records/checkpoints stay in ignored outputs; publication assets and provenance belong in the paper repository. The figure manifest records the independent Figure 1 inputs separately from the frozen main-batch inputs. `--horizon` can shorten the independent task to a positive multiple of .02; its snapshot time is min(24, horizon).
 
