@@ -11,6 +11,35 @@ from types import SimpleNamespace
 from .evidence.fresh_reads import FreshReadPolicy, dependency_roots
 
 
+def _cleanup_stage(stage, control):
+    """Delete only the original absolute temporary directory under local control."""
+    stage, control = Path(stage), Path(control).resolve()
+    if (
+        not stage.is_absolute() or stage.is_symlink() or stage.resolve() != stage
+        or stage.parent != control or not stage.name.startswith("ehk-main-link-")
+    ):
+        raise ValueError(f"temporary cleanup target differs from generated stage: {stage}")
+    if stage.exists():
+        shutil.rmtree(stage)
+
+
+def _finish_cleanup(stage, control, attempt, publish, scientific_state):
+    """Report housekeeping separately without replacing the scientific outcome."""
+    from common.io.json import atomic_json
+
+    cleanup = {"state": "complete", "stage": str(stage), "scientific_state": scientific_state}
+    try:
+        _cleanup_stage(stage, control)
+    except Exception as error:
+        cleanup.update(state="failed", error=f"{type(error).__name__}: {error}")
+        print(f"Temporary cleanup failed after scientific state {scientific_state}: {error}", file=sys.stderr, flush=True)
+    for directory in (attempt, control, publish):
+        try:
+            atomic_json(Path(directory) / "cleanup.json", cleanup)
+        except OSError as error:
+            print(f"Could not save cleanup report in {directory}: {error}", file=sys.stderr, flush=True)
+
+
 def launch(args):
     """Launch a parsed main command with local control and exclusive run ownership."""
     siblings = Path(__file__).resolve().parents[3]
@@ -210,19 +239,22 @@ def run(args, work, publish):
         status.error = str(error)
         raise
     finally:
-        report = policy.report()
-        atomic_json(attempt / "fresh_read_audit.json", report)
-        atomic_json(attempt / "status.json", status)
-        # The local control journal remains usable while the bulk volume is absent.
-        atomic_json(args.control_dir / "fresh_read_audit.json", report)
         try:
-            if "store" in locals():
-                store.check()
-            elif not work.is_dir():
-                raise OSError("bulk run unavailable during cleanup")
-            atomic_json(work / "fresh_read_audit.json", report)
-        except OSError:
-            pass
-        atomic_json(publish / "fresh_read_audit.json", report)
-        shutil.rmtree(stage)
+            report = policy.report()
+            atomic_json(attempt / "fresh_read_audit.json", report)
+            atomic_json(attempt / "status.json", status)
+            # The local control journal remains usable while the bulk volume is absent.
+            atomic_json(args.control_dir / "fresh_read_audit.json", report)
+            try:
+                if "store" in locals():
+                    store.check()
+                elif not work.is_dir():
+                    raise OSError("bulk run unavailable during cleanup")
+                atomic_json(work / "fresh_read_audit.json", report)
+            except OSError:
+                pass
+            atomic_json(publish / "fresh_read_audit.json", report)
+        finally:
+            policy.close()
+            _finish_cleanup(stage, args.control_dir, attempt, publish, status.state)
     return 0

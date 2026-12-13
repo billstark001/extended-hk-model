@@ -245,6 +245,9 @@ def test_launch_stage_is_created_inside_local_control_without_native_work(tmp_pa
         def install(self):
             pass  # Never install an irreversible process audit hook in pytest.
 
+        def close(self):
+            pass
+
         def report(self):
             return {"denied_reads": [], "scope": "mock platform lifecycle only"}
 

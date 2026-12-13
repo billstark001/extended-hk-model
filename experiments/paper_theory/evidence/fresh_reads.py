@@ -29,6 +29,7 @@ class FreshReadPolicy:
         self.counts = Counter()
         self.denied = []
         self.commands = []
+        self.active = True
 
     def classify(self, value, directory=False):
         if isinstance(value, int):
@@ -89,6 +90,8 @@ class FreshReadPolicy:
         return None
 
     def audit(self, event, args):
+        if not self.active:
+            return
         directory = event in ("os.listdir", "os.scandir")
         if event == "open":
             path, mode, flags = args
@@ -110,6 +113,15 @@ class FreshReadPolicy:
 
     def install(self):
         sys.addaudithook(self.audit)
+
+    def close(self):
+        """End this attempt's audit; Python cannot unregister installed hooks.
+
+        POSIX directory cleanup opens names relative to a directory descriptor,
+        which the open audit event does not expose. Cleanup of verified generated
+        directories runs after the scientific read scope has ended.
+        """
+        self.active = False
 
     def report(self):
         return {
