@@ -3,7 +3,7 @@ import pytest
 from scipy.integrate import quad
 
 from theory.release import gompertz_mean, gompertz_survival, mixture_mean, release_clock, stretched_mean
-from theory.scaling import curve_distance
+from theory.scaling import curve_distance, residual_area_comparison
 
 
 @pytest.mark.parametrize("hazard,acceleration", [(1.0, 0.0), (0.08, 0.4), (200.0, 0.001), (1.0, 0.01)])
@@ -47,3 +47,48 @@ def test_scaling_uses_common_horizon_without_clamping():
     distance = curve_distance([0, 1, 2], [1, 0.5, 0], [0, 1], [1, 0.5])
     assert distance["relative_max"] == 0
     assert distance["horizon"] == 1
+
+
+def test_residual_area_change_is_invariant_to_independent_energy_offsets():
+    time = np.linspace(0., 80., 1001)
+    reference, values = np.exp(-time / 4), np.exp(-time / 7)
+    result = residual_area_comparison(time, reference, time, values)
+    shifted = residual_area_comparison(time, reference + .3, time, values + 2.)
+    assert shifted == pytest.approx(result, rel=1e-12, abs=1e-12)
+    assert result["mean_tau"] > result["reference_mean_tau"]
+    assert result["mean_relative_change"] == pytest.approx(.75, rel=.01)
+
+
+def test_residual_area_change_retains_a_late_cluster_merger():
+    time = np.linspace(0., 100., 1001)
+    separate_clusters = .6 + .4 * np.exp(-time / 2)
+    merged_clusters = separate_clusters - .4 * np.clip((time - 40) / 10, 0, 1)
+    assert np.array_equal(separate_clusters[time <= 40], merged_clusters[time <= 40])
+    result = residual_area_comparison(time, separate_clusters, time, merged_clusters)
+    assert result["reference_mean_tau"] == pytest.approx(2., rel=.001)
+    assert result["mean_tau"] > 10 * result["reference_mean_tau"]
+    assert result["mean_relative_change"] > 9
+
+
+def test_residual_area_change_uses_separate_observed_endpoints_without_extrapolation():
+    reference_time, time = [0., 1., 2.], [0., 2., 4.]
+    energy = [1., .5, 0.]
+    result = residual_area_comparison(reference_time, energy, time, energy)
+    assert result == {"reference_mean_tau": 1., "mean_tau": 2., "mean_relative_change": 1.}
+    assert curve_distance(reference_time, energy, time, energy)["horizon"] == 2.
+
+
+@pytest.mark.parametrize("reference", [[1., 1., 1.], [1., -.5, 0.], [1., -1., 0.]])
+def test_residual_area_relative_change_has_no_nonpositive_or_undefined_denominator(reference):
+    result = residual_area_comparison([0., 1., 2.], reference, [0., 1., 2.], [1., .5, 0.])
+    assert not result["reference_mean_tau"] > 0
+    assert result["mean_tau"] == 1.
+    assert np.isnan(result["mean_relative_change"])
+
+
+def test_residual_area_invalid_release_is_nan_but_malformed_input_is_rejected():
+    result = residual_area_comparison([0., 1., 2.], [1., .5, 0.], [0., 1., 2.], [1., 1., 1.])
+    assert result["reference_mean_tau"] == 1.
+    assert np.isnan(result["mean_tau"]) and np.isnan(result["mean_relative_change"])
+    with pytest.raises(ValueError, match="curve must be finite"):
+        residual_area_comparison([0., 1.], [1., 0.], [0., 1.], [1., np.nan])
