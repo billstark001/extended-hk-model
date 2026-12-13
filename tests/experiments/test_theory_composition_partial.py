@@ -6,8 +6,8 @@ import pytest
 
 from common.io.records import read_record, write_record
 from experiments.paper_theory.evidence.analyze import analyze
-from experiments.paper_theory.evidence.bundle import Bundle, csv_rows, export_raw
-from tests.experiments.test_theory_composition import source
+from experiments.paper_theory.evidence.bundle import Bundle, export_raw
+from tests.experiments.test_theory_composition import source, table_rows
 
 
 @pytest.mark.parametrize("first_completed_kind", ["micro", "pair"])
@@ -25,9 +25,9 @@ def test_complementary_partial_batches_complete_the_same_plan_in_either_order(tm
         report = analyze(output=output, sources=inputs)
         assert report["planned"] == report["completed"] == 2
         assert report["micro"] == report["pair"] == report["matched_comparisons"] == 1
-        bundle = Bundle(output)
-        assert set(bundle.manifest["records"]) == {task["id"] for task in tasks}
-        snapshots.append(bundle.plan["plan_fingerprint"])
+        with Bundle(output) as bundle:
+            assert set(bundle.manifest["records"]) == {task["id"] for task in tasks}
+            snapshots.append(bundle.plan["plan_fingerprint"])
     assert snapshots[0] == snapshots[1]
 
 
@@ -44,9 +44,10 @@ def test_raw_and_portable_micro_copies_ignore_old_pair_metadata(tmp_path):
     output = tmp_path / "analysis"
     report = analyze(output=output, sources=[f"micro={original}", f"micro={portable}", f"pair={prediction}"])
     assert report["micro"] == report["pair"] == report["matched_comparisons"] == 1
-    comparisons = [t for t in Bundle(output).analysis_tasks().values() if t.get("comparison")]
-    assert len(comparisons) == 1
-    assert len(Bundle(output).record(comparisons[0], fields=False)["result"]["frames"]) > 1
+    with Bundle(output) as bundle:
+        comparisons = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
+        assert len(comparisons) == 1
+        assert len(bundle.record(comparisons[0], fields=False)["result"]["frames"]) > 1
 
 
 def test_old_coupled_and_new_independent_ids_do_not_duplicate_one_microscopic_process(tmp_path):
@@ -57,10 +58,10 @@ def test_old_coupled_and_new_independent_ids_do_not_duplicate_one_microscopic_pr
     output = tmp_path / "analysis"
     report = analyze(output=output, sources=[f"micro={old}", f"micro={fresh}", f"pair={prediction}"])
     assert report["micro"] == 2 and report["matched_comparisons"] == 1
-    bundle = Bundle(output)
-    views = [task for task in bundle.analysis_tasks().values() if task.get("comparison")]
-    assert len(views) == 1
-    record = bundle.record(views[0], fields=False)
+    with Bundle(output) as bundle:
+        views = [task for task in bundle.analysis_tasks().values() if task.get("comparison")]
+        assert len(views) == 1
+        record = bundle.record(views[0], fields=False)
     assert record["result"]["initial_hash"] == f"n{fresh_tasks[0]['parameters']['population']}_i{fresh_tasks[0]['initial_seed']}"
-    conditional = list(csv_rows(output / "tables" / "conditional_means.csv"))
+    conditional = table_rows(output, "conditional_means")
     assert conditional and {int(row["processes"]) for row in conditional} == {1}

@@ -168,7 +168,7 @@ def draw_scaling(data, *, parameters=None):
     epsilons = sorted({case["epsilon"] for case in cases.values()})
     colors = ("#0072b2", "#d55e00", "#009e73", "#cc79a7")
     tolerances = set(tolerance_coordinates(rows))
-    comparisons = [row for row in data.rows("scaling.csv", None)
+    comparisons = [row for row in data.rows("scaling", None)
                    if (row["epsilon"], row["opinion_tolerance"]) in tolerances
                    if all(field(row, key) == value for key, value in chosen.items()
                           if value != "" and (key in row or key == "opinion_method"))]
@@ -256,10 +256,10 @@ def draw_scaling(data, *, parameters=None):
 def draw_recommendation(tables, *, parameters=None):
     """Draw response areas and their log ratio with terminal-peak markers."""
     epsilon = (parameters or {}).get("epsilon", .4)
-    endpoint = [row for row in tables["mean_release.csv"] if row["epsilon"] == epsilon
+    endpoint = [row for row in tables["mean_release"] if row["epsilon"] == epsilon
                 and "effects" in row["roles"].split(",") and truth(row["is_observed_endpoint"])]
     areas, chosen = select_plot_cohort(endpoint, parameters, varying=("ratio",), context="recommendation")
-    ratios = [row for row in tables["recommendation.csv"] if row["epsilon"] == epsilon
+    ratios = [row for row in tables["recommendation"] if row["epsilon"] == epsilon
               and all(field(row, key) == value for key, value in chosen.items() if value != "")]
     keyed = {}
     for row in areas:

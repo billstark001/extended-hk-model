@@ -4,9 +4,198 @@ import json
 import os
 import shutil
 import tempfile
+import time
+from copy import deepcopy
 from pathlib import Path
 
 from common.io.json import atomic_json, fingerprint, sha
+from common.storage.documents import encode_document
+from common.storage.tables import (
+    ROW_DOCUMENT_CHUNKS,
+    TABLE_CHUNK_ROWS,
+    append_row_documents,
+    empty_row_documents,
+    iter_row_documents,
+    row_documents_fingerprint,
+    write_row_documents,
+)
+
+
+ARTIFACT_DOCUMENTS = "derived-artifacts-v1"
+
+
+class ArtifactStage:
+    """Typed derived tables and a summary in one experiment's document database."""
+
+    def __init__(self, store, *, tables=None, summary=None):
+        self.store = store
+        self.tables = deepcopy(tables or {})
+        self.summary = deepcopy(summary or {})
+        self._pending = {}
+
+    def write(self, name, rows):
+        if not isinstance(name, str) or not name:
+            raise ValueError("derived table names must be nonempty strings")
+        self._pending.pop(name, None)
+        self.tables[name] = write_row_documents(self.store, rows)
+        return self.tables[name]["row_count"]
+
+    def add(self, name, row):
+        if not isinstance(name, str) or not name:
+            raise ValueError("derived table names must be nonempty strings")
+        pending = self._pending.setdefault(name, [])
+        pending.append(dict(row))
+        if len(pending) >= TABLE_CHUNK_ROWS:
+            self._flush_table(name)
+
+    def _flush_table(self, name):
+        pending = self._pending.pop(name, [])
+        if pending:
+            self.tables[name] = append_row_documents(
+                self.store, self.tables.get(name, empty_row_documents()), pending
+            )
+
+    def flush(self):
+        for name in tuple(self._pending):
+            self._flush_table(name)
+
+    def names(self):
+        self.flush()
+        return list(self.tables)
+
+    def rows(self, name):
+        self._flush_table(name)
+        if name not in self.tables:
+            raise FileNotFoundError("missing derived table: " + name)
+        yield from iter_row_documents(self.store, self.tables[name])
+
+    def fingerprint(self, name):
+        self._flush_table(name)
+        if name not in self.tables:
+            raise FileNotFoundError("missing derived table: " + name)
+        return row_documents_fingerprint(self.store, self.tables[name])
+
+    def fingerprints(self):
+        return {name: self.fingerprint(name) for name in self.names()}
+
+    def put_summary(self, value):
+        if not isinstance(value, dict):
+            raise TypeError("artifact summary must be a mapping")
+        self.summary = deepcopy(value)
+
+    def get_summary(self):
+        return deepcopy(self.summary)
+
+    def _index(self):
+        self.flush()
+        content = {"format": "table-set-v1", "tables": self.tables, "summary": self.summary}
+        return {**content, "fingerprint": fingerprint(encode_document(content))}
+
+    def publish(self, *, namespace="analysis-tables", key="tables"):
+        self.store.put(namespace, key, self._index())
+
+    @classmethod
+    def _from_index(cls, store, index):
+        content = {name: value for name, value in index.items() if name != "fingerprint"}
+        if content.get("format") != "table-set-v1" or fingerprint(encode_document(content)) != index.get("fingerprint"):
+            raise ValueError("derived table-set content/hash mismatch")
+        if not isinstance(index["tables"], dict) or not isinstance(index["summary"], dict):
+            raise ValueError("derived tables and summary must be mappings")
+        stage = cls(store, tables=index["tables"], summary=index["summary"])
+        stage.fingerprints()
+        return stage
+
+    @classmethod
+    def load(cls, store, *, namespace="analysis-tables", key="tables"):
+        index = store.get(namespace, key)
+        if index is None:
+            raise FileNotFoundError(f"missing derived table-set: {namespace}/{key}")
+        return cls._from_index(store, index)
+
+
+class DBArtifactCache:
+    """Content-addressed derived artifacts without per-configuration disk files."""
+
+    def __init__(self, store, *, force=False):
+        self.store, self.force = store, force
+        self.hits = self.computed = self.imported = 0
+
+    def materialize(self, name, dependencies, producer):
+        key = fingerprint(dependencies)
+        identifier = name + "/" + key
+        if not self.force:
+            try:
+                saved = self.store.get(ARTIFACT_DOCUMENTS, identifier)
+                if (saved is not None and saved["schema"] == 1 and saved["name"] == name and saved["key"] == key
+                        and fingerprint(saved["dependencies"]) == key):
+                    stage = ArtifactStage._from_index(self.store, saved["stage"])
+                    self.hits += 1
+                    return stage
+            except (ValueError, KeyError, TypeError):
+                pass  # Derived caches are recomputed; original observations stay untouched.
+        stage = ArtifactStage(self.store)
+        producer(stage)
+        index = stage._index()
+        self.store.put(ARTIFACT_DOCUMENTS, identifier, {
+            "schema": 1, "name": name, "key": key,
+            "dependencies": dependencies, "stage": index,
+        })
+        self.computed += 1
+        return stage
+
+    def import_from(self, other_store):
+        """Copy only validated cache indexes and their typed chunks from another experiment.
+
+        Observations, final analysis indexes and unrelated document namespaces are
+        never imported. Raw encoded bodies keep all document types and hashes.
+        """
+        if other_store.path == self.store.path:
+            return 0
+        copied_chunks: set[str] = set()
+        imported = 0
+        source = other_store.connection
+        destination = self.store.connection
+        for key, body in source.execute(
+            "SELECT key,body FROM documents WHERE namespace=? ORDER BY key", (ARTIFACT_DOCUMENTS,)
+        ):
+            try:
+                index = json.loads(body)
+                if (index["schema"] != 1 or key != index["name"] + "/" + index["key"]
+                        or fingerprint(index["dependencies"]) != index["key"]):
+                    continue
+                stage = index["stage"]
+                content = {name: value for name, value in stage.items() if name != "fingerprint"}
+                if content["format"] != "table-set-v1" or fingerprint(content) != stage["fingerprint"]:
+                    continue
+                chunks = {digest for table in stage["tables"].values() for digest in table["chunks"]}
+                # Validate first; an invalid artifact publishes neither its index nor chunks.
+                for digest in chunks:
+                    row = source.execute("SELECT body FROM documents WHERE namespace=? AND key=?",
+                                         (ROW_DOCUMENT_CHUNKS, digest)).fetchone()
+                    if row is None or fingerprint(json.loads(row[0])) != digest:
+                        raise ValueError("missing or changed imported cache chunk")
+                # Structural row/index checks use bounded typed chunk decoding.
+                ArtifactStage._from_index(other_store, other_store.get(ARTIFACT_DOCUMENTS, key)["stage"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            with destination:
+                for digest in chunks - copied_chunks:
+                    chunk_body = source.execute("SELECT body FROM documents WHERE namespace=? AND key=?",
+                                                (ROW_DOCUMENT_CHUNKS, digest)).fetchone()[0]
+                    destination.execute(
+                        "INSERT INTO documents(namespace,key,body,updated_ns) VALUES(?,?,?,?) "
+                        "ON CONFLICT(namespace,key) DO UPDATE SET body=excluded.body,updated_ns=excluded.updated_ns",
+                        (ROW_DOCUMENT_CHUNKS, digest, chunk_body, time.time_ns()),
+                    )
+                destination.execute(
+                    "INSERT INTO documents(namespace,key,body,updated_ns) VALUES(?,?,?,?) "
+                    "ON CONFLICT(namespace,key) DO UPDATE SET body=excluded.body,updated_ns=excluded.updated_ns",
+                    (ARTIFACT_DOCUMENTS, key, body, time.time_ns()),
+                )
+            copied_chunks.update(chunks)
+            imported += 1
+        self.imported += imported
+        return imported
 
 
 class ArtifactCache:

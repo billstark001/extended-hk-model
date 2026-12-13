@@ -44,11 +44,19 @@ def recommendation_tables():
                     areas.append({**p, **state, "roles": "effects", "is_observed_endpoint": "True",
                                   "channel": channel, "mean_tau": value, "plateau_confirmed": str(rate != 2)})
                 ratios.append({**p, **state, "delta": np.log(edge / node), "confirmed": str(rate != 2)})
-    return {"mean_release.csv": areas, "recommendation.csv": ratios}
+    return {"mean_release": areas, "recommendation": ratios}
 
 
-def test_recommendation_shapes_encode_peak_counts_independently_of_confirmation():
+@pytest.mark.parametrize("typed_flags", (False, True))
+def test_recommendation_shapes_encode_peak_counts_independently_of_confirmation(typed_flags):
     tables = recommendation_tables()
+    if typed_flags:
+        # SQLite documents retain booleans; legacy CSV observations use strings.
+        for rows in tables.values():
+            for row in rows:
+                for field in ("is_observed_endpoint", "plateau_confirmed", "confirmed"):
+                    if field in row:
+                        row[field] = row[field] == "True"
     # A second solver and moving representation at the same coordinates must
     # never become duplicate points or alter the default selected cohort.
     for name in tuple(tables):
@@ -73,9 +81,9 @@ def test_recommendation_shapes_encode_peak_counts_independently_of_confirmation(
 
 def test_recommendation_rejects_unselected_physical_cohorts_and_marks_missing_peaks():
     tables = recommendation_tables()
-    duplicate = deepcopy(tables["mean_release.csv"][0])
+    duplicate = deepcopy(tables["mean_release"][0])
     duplicate["degree"] = 16
-    tables["mean_release.csv"].append(duplicate)
+    tables["mean_release"].append(duplicate)
     with pytest.raises(ValueError, match="select degree explicitly"):
         draw_recommendation(tables)
     assert peak_marker({}) == "X"
@@ -203,7 +211,7 @@ def test_s3_keeps_matched_tolerances_across_confidences_and_reports_their_coordi
 
 def test_recommendation_never_pools_tolerances_at_the_same_confidence():
     tables = recommendation_tables()
-    tables["mean_release.csv"].append({**tables["mean_release.csv"][0], "opinion_tolerance": .8})
+    tables["mean_release"].append({**tables["mean_release"][0], "opinion_tolerance": .8})
     with pytest.raises(ValueError, match="select opinion_tolerance explicitly"):
         draw_recommendation(tables)
 
@@ -215,7 +223,7 @@ def test_generic_recommendation_caption_uses_observed_tolerances(monkeypatch, ma
     rows = [
         {**row, "epsilon": epsilon, "opinion_tolerance": epsilon if matched else .4,
          "recommender": rec, "steepness": exponent}
-        for epsilon in (.2, .4, .8) for row in recommendation_tables()["recommendation.csv"]
+        for epsilon in (.2, .4, .8) for row in recommendation_tables()["recommendation"]
         if row["recommender"] == "random" for rec, exponent in figures.KERNELS
     ]
     data = SimpleNamespace(plan={"analysis_protocol": {"confidence_radii": [.2, .4, .8]}},

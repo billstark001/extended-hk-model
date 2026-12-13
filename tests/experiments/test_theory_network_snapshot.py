@@ -6,7 +6,7 @@ import pytest
 
 from common.io.json import sha
 from common.runtime.failures import ProtocolError
-from experiments.paper_theory.evidence.bundle import write_rows
+from common.io.tables import write_rows
 from experiments.paper_theory.evidence.design import design, topics
 from experiments.paper_theory.evidence.network_snapshot import default_directory, read_export
 

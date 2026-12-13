@@ -49,13 +49,13 @@ python -m experiments.paper_theory export --run-dir ORIGINAL_WORK --output-dir S
 python -m experiments.paper_theory analyze --source measure=SELECTED_SOURCE --source measure=OTHER_WORK --output-dir COMBINED
 ```
 
-The derived source contains the selected tasks and the authenticated original plan, with original producer identities and raw hashes. Selected tasks without records remain missing in its coverage; unselected tasks do not enter the combined analysis. Repeating the same export refreshes its records. Changing the selected task set requires a new destination. `export` launches no solver and does not modify the original data. This is explicit reuse at the scientific data IO boundary; it does not copy another run's raw files into a new run's cache.
+The derived source uses its own `experiment.sqlite` for selected observations and retains the selected tasks and authenticated original plan, with original producer identities and raw hashes. Selected tasks without records remain missing in its coverage; unselected tasks do not enter the combined analysis. Repeating the same export refreshes its records. Changing the selected task set requires a new destination. `export` launches no solver and does not modify the original data. This is explicit reuse at the scientific data IO boundary; it does not copy another run's raw files into a new run's cache.
 
 `--request max_request_working_set_bytes=1073741824` explicitly permits a 1 GiB estimated working set per mesoscopic request. The option accepts a positive integer byte count; omission retains the Go solver's default limit. Current B321 moving HK controls exceed the default 512 MiB estimate, so select a larger budget when the machine has sufficient memory for the requested concurrency. This resource option remains in authenticated task/cache specifications but does not distinguish scientific pairing coordinates or change the numerical equations.
 
 ## Compose offline analysis inputs
 
-Repeated `--source [PART=]PATH` arguments select records from raw datasets or portable exports. A bare path selects all parts. No source is preferred because it is newer or belongs to a named campaign:
+Repeated `--source [PART=]PATH` arguments select records from raw datasets, portable SQLite experiment directories or authenticated historical CSV exports. A bare path selects all parts. No source is preferred because it is newer or belongs to a named campaign:
 
 ```powershell
 python -m experiments.paper_theory analyze --source measure=MESO_EXPORT --source micro=OLD_EXPORT --output-dir COMBINED
@@ -66,7 +66,11 @@ Independent continuum scans and microscopic paths remain distinct evidence. To r
 
 `micro=PATH` selects only microscopic observations, including when an old record also embeds a prediction. Use a bare path or `all=PATH` to retain both halves of an old combined record. Select each desired prediction explicitly when combining old microscopic evidence with new solvers.
 
-The output contains portable observations, the original source/producer identities, the selected composition and its analysis tables. Identical copied records are deduplicated; conflicting records fail. The composition can be moved and analyzed without the source directories. Fresh simulation runs continue to reject undeclared historical inputs; reuse occurs in the explicit offline analysis step.
+The output contains one `experiment.sqlite` holding portable observation documents, lossless compressed arrays, derived tables and analysis cache blocks, plus the small frozen-plan, composition, report and manifest files. Logical table names such as `mean_release`, `matched_curves_by_peaks` and `numerics` identify database tables rather than CSV filenames. The original source/producer identities and selected composition remain explicit. Identical copied records are deduplicated; conflicting records fail. The composition can be moved and analyzed without the source directories. Fresh simulation runs continue to reject undeclared historical inputs; reuse occurs in the explicit offline analysis step.
+
+Each independently exported batch or composed analysis directory owns its database; individual trajectories and physical configurations do not each create a database or a directory of derived files. The default pipeline does not create per-record CSV files or per-configuration filesystem caches. Content hashes identify individual documents and table chunks, so adding another batch can reuse unchanged analysis blocks without relying on a whole-database file hash. Finished databases are checkpointed for portable copying. Plotting reads the local database and validated metadata, with no need to reconnect raw source storage.
+
+Authenticated older CSV bundles remain scientific inputs, and small explicit CSV exports from selected figure layouts remain available through shared CSV utilities. The independent `network_snapshot` checkpoint/CSV route and the single-slot energy-fit CSV products retain their own documented contracts.
 
 Combined sources must agree on bootstrap, confidence-interval and plateau definitions. Observation windows and confidence radii remain attached to their own tasks. Numerical-control sources with conflicting reference baselines require separate analyses; no batch is automatically chosen as the reference.
 

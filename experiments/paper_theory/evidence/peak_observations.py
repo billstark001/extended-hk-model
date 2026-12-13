@@ -187,7 +187,7 @@ def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
             for name, values in matrices.items():
                 low, high = np.quantile(weights @ values, [quantile, 1 - quantile], axis=0)
                 for i, at in enumerate(time):
-                    tables.add("matched_curves_by_peaks.csv", {
+                    tables.add("matched_curves_by_peaks", {
                         **md, "channel": name, "tau": float(at), "mean": float(values[:, i].mean()),
                         "lower": float(low[i]) if len(selected) > 1 else "",
                         "upper": float(high[i]) if len(selected) > 1 else "", "pair": float(predictions[name][i]),
@@ -203,4 +203,4 @@ def matched_peak_bands(records, protocol, tables, *, peak_cache=None):
                     row["pair_" + name + "_mean"] = clock.area
                     row[name + "_relative_error"] = abs(clock.area / stat[name + "_mean"] - 1) if stat[name + "_mean"] > 0 else np.nan
                 row["pair_edge_to_node"] = pair_clocks["edge"].area / pair_clocks["node"].area if pair_clocks["node"].area > 0 else np.nan
-                tables.add("conditional_means_by_peaks.csv", row)
+                tables.add("conditional_means_by_peaks", row)

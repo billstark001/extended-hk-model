@@ -1,4 +1,4 @@
-"""One rendering implementation for the revision figures, exclusively from local CSV."""
+"""Render revision figures directly from authenticated local observation stores."""
 
 import inspect
 import json
@@ -13,16 +13,20 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, NullFormatter
 
 from common.io.json import atomic_json, sha
+from common.experiments.artifacts import ArtifactStage
 from common.plotting import setup_paper_params
 from common.plotting.figures import save
 from common.runtime.failures import ProtocolError
+from common.storage.documents import DocumentStore
 
-from .bundle import Bundle, csv_rows
+from common.io.tables import csv_rows
+from .bundle import Bundle
 from .design import is_smoke, topics
 from .figure_style import COLORS, LABELS, RULES, matches
 from .protocol import KERNELS
 from .rate_grid_plots import tolerance_caption
 from .selected_figures import render as render_selected
+from .storage import DATABASE
 
 
 class Analysis:
@@ -40,37 +44,64 @@ class Analysis:
         if report["missing"] or report["completed"] != report["planned"]:
             raise ValueError("publication plots require complete selected-task coverage")
         self._tables: dict[str, str] = {}
+        self._paths: dict[str, str] = {}
+        self.documents: DocumentStore | None = None
+        self.tables: ArtifactStage | None = None
+        sqlite = self.manifest.get("storage") == "sqlite-documents-v1"
+        if sqlite:
+            self.documents = DocumentStore(self.root / DATABASE, readonly=True)
+            self.tables = ArtifactStage.load(self.documents, namespace="theory-analysis", key="tables")
         for name, digest in self.manifest["tables"].items():
+            if sqlite:
+                if not name or any(character not in "abcdefghijklmnopqrstuvwxyz0123456789_" for character in name):
+                    raise ProtocolError("invalid logical analysis table name")
+                self._tables[name] = digest
+                continue
             portable = name.replace("\\", "/")
             parts = portable.split("/")
             if len(parts) < 2 or parts[0] != "tables" or any(part in ("", ".", "..") for part in parts):
                 raise ProtocolError("analysis table escapes CSV bundle")
-            if portable in self._tables:
+            logical = parts[-1].removesuffix(".gz").removesuffix(".csv")
+            if logical in self._tables:
                 raise ProtocolError("duplicate analysis table path aliases")
-            self._tables[portable] = digest
+            self._tables[logical] = digest
+            self._paths[logical] = portable
         self.cache, self.used = {}, {}
 
     def rows(self, name, epsilon):
         key = (name, epsilon)
         if key not in self.cache:
-            relative = "tables/" + name
-            if relative not in self._tables:
+            if name not in self._tables:
                 raise FileNotFoundError(
                     f"missing analysis table {name}; rerun analyze to compute the required artifact"
                 )
+            if self.tables is not None:
+                digest = self.tables.fingerprint(name)
+                if digest != self._tables[name]:
+                    raise ProtocolError(f"analysis table changed: {name}")
+                self.used[f"{DATABASE}#table/{name}"] = digest
+                self.cache[key] = [row for row in self.tables.rows(name)
+                                   if epsilon is None or "epsilon" not in row or float(row["epsilon"]) == epsilon]
+                return self.cache[key]
+            relative = self._paths[name]
             path = self.root / relative
             if not path.resolve().is_relative_to(self.root):
                 raise ProtocolError("analysis table escapes CSV bundle")
             if relative not in self.used:
                 digest = sha(path)
-                if digest != self._tables[relative]:
+                if digest != self._tables[name]:
                     raise ProtocolError(f"analysis table changed: {relative}")
                 self.used[relative] = digest
             self.cache[key] = read_table(path, epsilon)
         return self.cache[key]
 
     def has(self, name):
-        return "tables/" + name in self._tables
+        return name in self._tables
+
+    def close(self):
+        if self.documents is not None:
+            self.documents.close()
+        self.bundle.close()
 
 
 def read_table(path, epsilon=None):
@@ -280,9 +311,9 @@ def draw_edge_gap(ax, curves, epsilon):
 
 
 def intuition(data, epsilon, output, captions):
-    nodes = data.rows("representative_nodes.csv", epsilon)
-    edges = data.rows("representative_edges.csv.gz", epsilon)
-    response = data.rows("representative_response.csv", epsilon)
+    nodes = data.rows("representative_nodes", epsilon)
+    edges = data.rows("representative_edges", epsilon)
+    response = data.rows("representative_response", epsilon)
     if not nodes or not edges or not response:
         raise ValueError("intuition needs representative fields and response; run analyze first")
     info = nodes[0]
@@ -351,7 +382,7 @@ def matched(data, epsilon, output, captions, *, variant="v1"):
     if variant not in ("v1", "v2"):
         raise ValueError(f"unknown matched figure variant: {variant}")
     if ("selection" in data.plan or data.plan["profile"] == "composed") and all(
-        data.has(name) for name in ("matched_curves_by_peaks.csv", "conditional_means_by_peaks.csv")
+        data.has(name) for name in ("matched_curves_by_peaks", "conditional_means_by_peaks")
     ):
         if variant == "v1":
             from .matched_figures import AREAS, CURVES, render
@@ -365,10 +396,10 @@ def matched(data, epsilon, output, captions, *, variant="v1"):
             captions.update({str(Path(output) / stem): metadata["caption"] for stem in metadata["figures"]})
         return
     protocol = data.plan["analysis_protocol"]
-    rows = data.rows("matched_curves.csv", epsilon)
+    rows = data.rows("matched_curves", epsilon)
     areas = [
         r
-        for r in data.rows("conditional_means.csv", epsilon)
+        for r in data.rows("conditional_means", epsilon)
         if matches(
             r,
             population=protocol["matched_population"],
@@ -551,7 +582,7 @@ def recommendation(data, output, captions, *, relative=False):
     styles = ["-", ":", "--", "-.", (0, (5, 1, 1, 1))]
     recommendation_rows = []
     for col, epsilon in enumerate(epsilons):
-        rows = data.rows("recommendation.csv", epsilon)
+        rows = data.rows("recommendation", epsilon)
         recommendation_rows.extend(rows)
         for row, rule in enumerate(RULES):
             ax = axes[row, col]
@@ -640,8 +671,8 @@ def population_series(rows, metric, tau):
 
 def population(data, epsilon, output, captions):
     at = data.plan["analysis_protocol"]["population_horizon_tau"]
-    structure = data.rows("population_structure.csv", epsilon)
-    variation = data.rows("population_variation.csv", epsilon)
+    structure = data.rows("population_structure", epsilon)
+    variation = data.rows("population_variation", epsilon)
     fig, axes = plt.subplots(2, 3, figsize=(7.1, 3.9), sharex=True, layout="constrained")
     for ax, metric, title, ylabel, boundary in zip(
         axes[:, 0],
@@ -728,8 +759,8 @@ def population(data, epsilon, output, captions):
 
 
 def supplementary_population(data, epsilon, output, captions):
-    structure = data.rows("population_structure.csv", epsilon)
-    variation = data.rows("population_variation.csv", epsilon)
+    structure = data.rows("population_structure", epsilon)
+    variation = data.rows("population_variation", epsilon)
     at = data.plan["analysis_protocol"]["population_horizon_tau"]
     panels = [
         (structure, "opinion_variance", "mean", "lower", "upper", "Continuous opinion\nvariance"),
@@ -801,7 +832,7 @@ def absolute_areas(data, output, captions):
     epsilons = data.plan["analysis_protocol"].get("confidence_radii", [0.4])
     fig, axes = plt.subplots(4, len(epsilons), figsize=(7.1, 6.6), squeeze=False, layout="constrained")
     for col, epsilon in enumerate(epsilons):
-        rows = data.rows("mean_release.csv", epsilon)
+        rows = data.rows("mean_release", epsilon)
         rows = [r for r in rows if "effects" in r["roles"].split(",") and r["is_observed_endpoint"] == "True"]
         for row, (rule, channel) in enumerate((r, c) for r in RULES for c in ("node", "edge")):
             ax = axes[row, col]
@@ -838,7 +869,7 @@ def supplementary(data, epsilon, output, captions, selected):
         numerical_controls(data, epsilon, output, captions)
     if "population" not in selected:
         return
-    rows = data.rows("population_variation.csv", epsilon)
+    rows = data.rows("population_variation", epsilon)
     for n in sorted({r["population"] for r in rows}):
         fig, axes = plt.subplots(3, 2, figsize=(7.1, 5.5), layout="constrained")
         for col, metric in enumerate(("node_cdf", "edge_cdf")):
@@ -900,7 +931,7 @@ def terminal_variation(data, output, captions):
     for metric, name in (("node_cdf", "node_cdf_terminal"), ("edge_cdf", "edge_cdf_terminal")):
         fig, axes = plt.subplots(3, len(epsilons), figsize=(7.1, 5.6), layout="constrained", squeeze=False)
         for col, epsilon in enumerate(epsilons):
-            rows = [r for r in data.rows("population_variation.csv", epsilon) if matches(r, metric=metric, tau=at)]
+            rows = [r for r in data.rows("population_variation", epsilon) if matches(r, metric=metric, tau=at)]
             for row, (component, label) in enumerate(components):
                 ax = axes[row, col]
                 for idx in (0, 2):
@@ -947,7 +978,7 @@ def terminal_variation(data, output, captions):
 def numerical_controls(data, epsilon, output, captions, *, parameters=None):
     from .rate_grid_plots import draw_numerical_controls
 
-    fig, caption, metadata = draw_numerical_controls(data.rows("numerics.csv", None), epsilon,
+    fig, caption, metadata = draw_numerical_controls(data.rows("numerics", None), epsilon,
                                                   parameters=parameters)
     finish(fig, output, "numerical_controls", caption, captions)
     return metadata
@@ -961,7 +992,7 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
         from .publication import plot as plot_experiments
 
         return plot_experiments(directory, output, figures=figures, parameters=parameters)
-    if (Path(directory) / "analysis_manifest.json").exists() and "tables/solver_energy.csv" in json.loads(
+    if (Path(directory) / "analysis_manifest.json").exists() and "solver_energy" in json.loads(
         (Path(directory) / "analysis_manifest.json").read_text()
     ).get("tables", {}):
         from .exploration import plot as plot_energy
@@ -1040,14 +1071,14 @@ def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figu
     # These layouts document the frozen manuscript cohort; other profiles retain their own panels.
     if data.plan["plan_fingerprint"] == "7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef":
         selected_names = (
-            "mean_release.csv",
-            "recommendation.csv",
-            "conditional_means.csv",
-            "matched_curves.csv",
-            "population_structure.csv",
-            "population_variation.csv",
-            "population_outcomes.csv",
-            "micro_branches.csv",
+            "mean_release",
+            "recommendation",
+            "conditional_means",
+            "matched_curves",
+            "population_structure",
+            "population_variation",
+            "population_outcomes",
+            "micro_branches",
         )
         selected_tables = {name: data.rows(name, None) for name in selected_names}
         selected_layouts.update(render_selected(selected_tables, output, include={"matched", "recommendation"}))

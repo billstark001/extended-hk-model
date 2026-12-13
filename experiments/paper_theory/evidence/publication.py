@@ -44,10 +44,10 @@ def plot(directory, output=None, *, figures=None, parameters=None):
     parameters = dict(parameters or {})
     roles = {role for task in data.plan["tasks"] for role in task.get("roles", [])}
     available = {
-        "scaling": "scaling" in roles and data.has("scaling.csv"),
-        "recommendation": "effects" in roles and data.has("mean_release.csv") and data.has("recommendation.csv"),
-        "matched": "matched" in roles and data.has("matched_curves_by_peaks.csv") and data.has("conditional_means_by_peaks.csv"),
-        "numerical_controls": "numerics" in roles and data.has("numerics.csv"),
+        "scaling": "scaling" in roles and data.has("scaling"),
+        "recommendation": "effects" in roles and data.has("mean_release") and data.has("recommendation"),
+        "matched": "matched" in roles and data.has("matched_curves_by_peaks") and data.has("conditional_means_by_peaks"),
+        "numerical_controls": "numerics" in roles and data.has("numerics"),
     }
     requested = list(dict.fromkeys(figures)) if figures is not None else [name for name in LAYOUTS if available[name]]
     for name in requested:
@@ -70,11 +70,11 @@ def plot(directory, output=None, *, figures=None, parameters=None):
         if "scaling" in requested:
             rendered["scaling"] = scaling(data, output, captions, parameters=parameters)
         if "recommendation" in requested:
-            tables = {name: data.rows(name, None) for name in ("mean_release.csv", "recommendation.csv")}
+            tables = {name: data.rows(name, None) for name in ("mean_release", "recommendation")}
             rendered["recommendation"] = recommendation(tables, output, parameters=parameters)
             files.update(("recommendation.pdf", "recommendation.png"))
         if "matched" in requested:
-            tables = {name: data.rows(name, None) for name in ("matched_curves_by_peaks.csv", "conditional_means_by_peaks.csv")}
+            tables = {name: data.rows(name, None) for name in ("matched_curves_by_peaks", "conditional_means_by_peaks")}
             rendered["matched"] = matched(tables, output, parameters=parameters)
             files.update(rendered["matched"]["files"])
         if "numerical_controls" in requested:
@@ -99,4 +99,5 @@ def plot(directory, output=None, *, figures=None, parameters=None):
     }
     atomic_json(output / "manifest.json", manifest)
     atomic_json(data.root / "figure_manifest.json", manifest)
+    data.close()
     return output

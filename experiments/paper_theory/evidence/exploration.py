@@ -121,4 +121,5 @@ def plot(directory, output=None):
         manifest["composition_sha256"] = sha(bundle.root / "composition.json")
     atomic_json(output / "manifest.json", manifest)
     atomic_json(bundle.root / "figure_manifest.json", manifest)
+    analysis.close()
     return output

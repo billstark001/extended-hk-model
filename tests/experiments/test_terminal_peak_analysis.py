@@ -92,7 +92,7 @@ def test_conditional_peak_groups_are_formed_before_bootstrap_and_can_reuse_cross
     tables = CollectedTables()
     protocol = {"bootstrap_seed": 123, "bootstrap_samples": 50, "confidence_level": .95}
     matched_peak_bands(records, protocol, tables)
-    areas = [row for row in tables.rows["conditional_means_by_peaks.csv"] if row["plateau_reference"] == "own_endpoint"]
+    areas = [row for row in tables.rows["conditional_means_by_peaks"] if row["plateau_reference"] == "own_endpoint"]
     assert {row["peak_agreement"] for row in areas} == {"same_peaks", "different_peaks"}
     same = next(row for row in areas if row["peak_agreement"] == "same_peaks")
     different = next(row for row in areas if row["peak_agreement"] == "different_peaks")
@@ -106,7 +106,7 @@ def test_conditional_peak_groups_are_formed_before_bootstrap_and_can_reuse_cross
                                          for r in records[1:]], axis=0)).area
     assert different["node_mean"] == pytest.approx(expected)
     assert different["node_relative_error"] == pytest.approx(abs(different["pair_node_mean"] / expected - 1))
-    curves = [row for row in tables.rows["matched_curves_by_peaks.csv"]
+    curves = [row for row in tables.rows["matched_curves_by_peaks"]
               if row["peak_agreement"] == "same_peaks" and row["channel"] == "node"]
     assert all(row["lower"] == row["upper"] == "" for row in curves)
 
@@ -120,7 +120,7 @@ def test_legacy_projection_group_retains_its_original_grid_and_missing_distribut
     records[0]["result"]["frames"][-1]["rho"] = masses
     tables = CollectedTables()
     matched_peak_bands(records, {"bootstrap_seed": 1, "bootstrap_samples": 20, "confidence_level": .95}, tables)
-    areas = tables.rows["conditional_means_by_peaks.csv"]
+    areas = tables.rows["conditional_means_by_peaks"]
     recorded = next(row for row in areas if row["peak_agreement"] == "same_peaks")
     assert recorded["micro_terminal_peak_grid_bins"] == 161
     assert recorded["micro_terminal_peak_basis"] == "recorded_cell_distribution"

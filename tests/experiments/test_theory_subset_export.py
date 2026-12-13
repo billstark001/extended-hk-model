@@ -61,6 +61,7 @@ def test_subset_preserves_original_tasks_bindings_and_missing_coverage(tmp_path)
     assert {path.relative_to(source): path.read_bytes() for path in source.rglob("*") if path.is_file()} == originals
 
     # A portable view needs neither the original source path nor its raw records.
+    bundle.close()
     source.rename(tmp_path / "offline")
     output.rename(tmp_path / "relocated")
     relocated = Bundle(tmp_path / "relocated")
@@ -85,7 +86,8 @@ def test_an_existing_view_cannot_silently_change_its_selected_tasks(tmp_path):
     assert Bundle(output).manifest["reused_records"] == 1
     with pytest.raises(ProtocolError, match="experiment plan changed"):
         export_raw(source, output, task_ids=[plan["tasks"][1]["id"]])
-    assert list(Bundle(output).tasks) == [identifier]
+    with Bundle(output) as bundle:
+        assert list(bundle.tasks) == [identifier]
 
 
 def test_embedded_source_and_subset_membership_are_authenticated(tmp_path):

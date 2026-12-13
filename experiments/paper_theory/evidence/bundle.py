@@ -1,19 +1,7 @@
-"""Portable CSV observations: raw readers are confined to export_raw().
+"""Authenticated SQLite observations and read-only historical CSV bundles."""
 
-Float cells use Python's round-trip representation. Matrix rows consisting only
-of zeros are omitted and restored from explicit shapes; no threshold is applied.
-Seeds remain decimal/hex strings in tasks.csv and integers in the frozen plan.
-"""
-
-import csv
-import gzip
-import io
 import json
-import os
-import shutil
-import tempfile
 from collections import defaultdict
-from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -21,11 +9,11 @@ import numpy as np
 
 from common.experiments.plans import freeze_plan, read_plan, unique_tasks
 from common.io.json import atomic_json, fingerprint, sha
-from common.io.tables import csv_dict_reader
+from common.io.tables import csv_rows, parse_csv_scalar
 from common.runtime.failures import ProtocolError
 
-SCHEMA = 2
-READABLE_SCHEMAS = (1, 2)
+SCHEMA = 3
+READABLE_SCHEMAS = (1, 2, 3)
 
 
 def json_value(value):
@@ -60,128 +48,6 @@ def _csv_name(value, *, historical_stage=False):
     if len(parts) < 2 or parts[0] != "data" or any(part in ("", ".", "..") for part in parts):
         raise ProtocolError("CSV file escapes analysis bundle")
     return PurePosixPath(*parts).as_posix()
-
-
-def _portable_entry(entry):
-    """Copy path fields for a new export without changing scientific metadata."""
-    series = entry["series"]
-    return {
-        **entry,
-        "series": (
-            [_csv_name(name, historical_stage=True) for name in series]
-            if isinstance(series, list)
-            else _csv_name(series, historical_stage=True)
-        ),
-        "arrays": {
-            name: {**item, "file": _csv_name(item["file"], historical_stage=True)}
-            for name, item in entry["arrays"].items()
-        },
-        **({"structured": {
-            name: {**item, "file": _csv_name(item["file"], historical_stage=True)}
-            for name, item in entry["structured"].items()
-        }} if "structured" in entry else {}),
-    }
-
-
-@contextmanager
-def csv_stream(path, mode):
-    if str(path).endswith(".gz"):
-        with gzip.GzipFile(filename=str(path), mode=mode[0] + "b", compresslevel=3, mtime=0) as binary:
-            with io.TextIOWrapper(binary, encoding="utf-8", newline="") as handle:
-                yield handle
-    else:
-        with open(path, mode, encoding="utf-8", newline="") as handle:
-            yield handle
-
-
-def csv_rows(path):
-    with csv_stream(path, "rt") as handle:
-        yield from csv_dict_reader(handle)
-
-
-def write_rows(path, keys, rows):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with csv_stream(path, "wt") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(keys)
-        writer.writerows(rows)
-
-
-def number(value):
-    if value == "":
-        return None
-    if value in ("True", "False"):
-        return value == "True"
-    try:
-        return int(value)
-    except ValueError:
-        try:
-            return float(value)
-        except ValueError:
-            return value
-
-
-def write_matrices(directory, arrays, bins):
-    """One ordinary CSV column per grid coordinate, explicit row and native shape."""
-    info = {}
-    for name, value in arrays.items():
-        value = np.asarray(value, dtype=float)
-        path = directory / (name + ".csv.gz")
-        flat = value.ravel()
-
-        def rows():
-            for start in range(0, len(flat), bins):
-                row = flat[start : start + bins]
-                if np.any(row != 0):
-                    yield [start // bins, *row.tolist(), *([""] * (bins - len(row)))]
-
-        write_rows(path, ["row", *[f"v{i}" for i in range(bins)]], rows())
-        info[name] = {"file": str(path), "shape": list(value.shape), "width": bins}
-    return info
-
-
-def write_structured(directory, arrays):
-    """Keep snapshot ledgers as indexed JSON cells in ordinary portable CSV."""
-    info = {}
-    for name, value in arrays.items():
-        value = np.asarray(value)
-        if value.ndim != 1 or value.dtype.kind not in ("U", "S"):
-            raise ProtocolError("structured snapshot must be a one-dimensional JSON string vector")
-        path = directory / (name + ".csv.gz")
-        write_rows(path, ["index", "json"], ([i, str(item)] for i, item in enumerate(value)))
-        info[name] = {"file": str(path), "shape": list(value.shape), "encoding": "json"}
-    return info
-
-
-def write_frames(directory, frames, alpha, bins):
-    keys = sorted({k for f in frames for k, v in f.items() if np.asarray(v).ndim == 0})
-    path = directory / "series.csv.gz"
-    write_rows(
-        path,
-        ["frame", "tau", *keys],
-        ([i, f["time"] * alpha, *[f.get(k, "") for k in keys]] for i, f in enumerate(frames)),
-    )
-    arrays: dict[str, dict[int, Any]] = defaultdict(dict)
-    for i, frame in enumerate(frames):
-        for name, value in frame.items():
-            value = np.asarray(value)
-            if value.ndim and value.size:
-                arrays[name][i] = value
-    fields = {}
-    for name, values in arrays.items():
-        path = directory / (name + ".csv.gz")
-
-        def rows():
-            for frame, value in values.items():
-                flat = value.ravel()
-                for start in range(0, len(flat), bins):
-                    row = flat[start : start + bins]
-                    if np.any(row != 0):
-                        yield [frame, start // bins, *row.tolist(), *([""] * (bins - len(row)))]
-
-        write_rows(path, ["frame", "row", *[f"v{i}" for i in range(bins)]], rows())
-        fields[name] = {"file": str(path), "width": bins, "shapes": {str(i): list(v.shape) for i, v in values.items()}}
-    return {"series": str(directory / "series.csv.gz"), "arrays": fields}
 
 
 def _subset_plan(plan, task_ids):
@@ -226,13 +92,11 @@ def _validate_subset_plan(plan):
 
 
 def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=True, task_ids=None):
-    """Export authenticated observations, optionally as a frozen task subset.
-
-    Selected tasks without a raw result remain in the exported plan as missing.
-    Source tasks, producer bindings and raw identities are never rewritten.
-    """
-    from common.io.records import content_fingerprint, record_path
+    """Export authenticated observations to one lossless SQLite experiment store."""
+    from common.io.records import content_fingerprint, read_record, record_path
     from theory.runtime.records import read_micro
+
+    from .storage import DATABASE, ObservationStore, write_frames, write_matrices, write_series, write_structured
 
     source, destination = Path(source).resolve(), Path(destination).resolve()
     plan = read_plan(source / "plan.json")
@@ -243,27 +107,22 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
     destination.mkdir(parents=True, exist_ok=True)
     plan = freeze_plan(destination / "plan.json", plan)
     subset = _validate_subset_plan(plan)
-    stage = Path(tempfile.mkdtemp(prefix=".csv-export-", dir=destination))
-    entries, pairs, provenance = {}, {}, []
     previous = None
-    if not force and (destination / "data_manifest.json").is_file():
-        previous = json.loads((destination / "data_manifest.json").read_text())
-        if previous.get("schema") != SCHEMA or previous.get("plan_fingerprint") != plan["plan_fingerprint"]:
-            previous = None
+    manifest_path = destination / "data_manifest.json"
+    if manifest_path.is_file():
+        saved = json.loads(manifest_path.read_text())
+        if saved.get("schema") != SCHEMA:
+            raise ProtocolError("export storage format differs; use a new output directory")
+        if saved.get("plan_fingerprint") != plan["plan_fingerprint"]:
+            raise ProtocolError("export plan differs; use a new output directory")
+        if not force:
+            previous = saved
     old_hashes = {r["id"]: r["sha256"] for r in previous["provenance"]} if previous else {}
-    reused = 0
-
-    def reuse_tree(kind, identifier):
-        assert previous is not None
-        prefix = f"data/{kind}/{identifier}/"
-        for name, expected in previous["files"].items():
-            if _csv_name(name).startswith(prefix) and sha(destination / _csv_name(name)) != expected:
-                raise ProtocolError(f"cached CSV content changed: {name}")
-        shutil.copytree(destination / "data" / kind / identifier, stage / kind / identifier, copy_function=os.link)
-
+    entries, pairs, provenance = {}, {}, []
     initial_hashes = defaultdict(set)
+    reused = 0
     result: Any
-    try:
+    with ObservationStore(destination / DATABASE) as store:
         for index, task in enumerate(plan["tasks"]):
             identifier, kind, p = task["id"], task["kind"], task["parameters"]
             if kinds is not None and kind not in kinds:
@@ -274,8 +133,9 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                 continue
             digest = sha(path)
             if previous and identifier in previous["records"] and old_hashes.get(identifier) == digest:
-                entry = _portable_entry(previous["records"][identifier])
-                reuse_tree(kind, identifier)
+                entry = dict(previous["records"][identifier])
+                for reference in store.references(entry):
+                    store.body(reference)
                 if kind == "pair":
                     pairs[identifier] = entry
                 if kind == "micro":
@@ -285,22 +145,19 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                         entry.pop("pair_id", None)
                         entry.pop("pair_diagnostics", None)
                     if pair_id is not None and pair_id not in pairs:
+                        pair_entry = previous["pairs"][pair_id]
+                        for reference in store.references(pair_entry):
+                            store.body(reference)
                         native_pair = source / "micro" / "pairs" / (pair_id + ".msgpack.lz4")
                         if pair_id in old_hashes:
                             if sha(native_pair) != old_hashes[pair_id]:
                                 raise ProtocolError("shared pair content changed")
-                            provenance.append(
-                                {"id": pair_id, "kind": "pair", "path": str(native_pair), "sha256": old_hashes[pair_id]}
-                            )
-                        reuse_tree("pair", pair_id)
-                        pairs[pair_id] = _portable_entry(previous["pairs"][pair_id])
+                            provenance.append({"id": pair_id, "kind": "pair", "path": str(native_pair), "sha256": old_hashes[pair_id]})
+                        pairs[pair_id] = pair_entry
                 entries[identifier] = entry
                 provenance.append({"id": identifier, "kind": kind, "path": str(path), "sha256": digest})
                 reused += 1
-                if (index + 1) % 100 == 0:
-                    print(f"CSV export {index + 1}/{len(plan['tasks'])}; reused {reused}", flush=True)
                 continue
-            directory = stage / kind / identifier
             if kind == "measure":
                 with np.load(path, allow_pickle=False) as archive:
                     if json.loads(str(archive["metadata"])) != task:
@@ -316,36 +173,18 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                         matrices[name] = value
                     else:
                         series[len(value)][name] = value
-                files = []
-                for size, columns in series.items():
-                    file = directory / f"series_{size}.csv.gz"
-                    write_rows(file, list(columns), zip(*columns.values()))
-                    files.append(str(file))
-                entry = {
-                    "kind": kind,
-                    "series": files,
-                    "arrays": write_matrices(directory, matrices, p["bins"]),
-                    "structured": write_structured(directory, structured),
-                    "diagnostics": diagnostic,
-                }
+                entry = {"kind": kind, "series": [write_series(store, columns) for columns in series.values()],
+                         "arrays": write_matrices(store, matrices, p["bins"]),
+                         "structured": write_structured(store, structured), "diagnostics": diagnostic}
             elif kind == "pair":
-                from common.io.records import read_record
-
                 record = read_record(path)
                 if record["task"] != task or task.get("execution") != "pair_only":
                     raise ProtocolError("raw pair task/plan mismatch")
                 result, pair = record["result"], record["result"]["pair"]
-                entry = {
-                    **write_frames(directory, pair["frames"], p["alpha"], p["bins"]),
-                    "kind": kind,
-                    "initial_hash": result["initial_hash"],
-                    "diagnostics": pair["diagnostics"],
-                    "frames_fingerprint": content_fingerprint(pair["frames"]),
-                    "trace_metadata": {
-                        name: json_value(value)
-                        for name, value in pair.items() if name not in ("frames", "diagnostics")
-                    },
-                }
+                entry = {**write_frames(store, pair["frames"], p["alpha"], p["bins"]),
+                         "kind": kind, "initial_hash": result["initial_hash"], "diagnostics": pair["diagnostics"],
+                         "frames_fingerprint": content_fingerprint(pair["frames"]),
+                         "trace_metadata": {name: json_value(value) for name, value in pair.items() if name not in ("frames", "diagnostics")}}
                 pairs[identifier] = entry
             else:
                 micro_record = read_micro(path, resolve_pair=resolve_pairs)
@@ -353,157 +192,63 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                     raise ProtocolError("raw micro task/plan mismatch")
                 result = micro_record["result"]
                 initial_hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
-                entry = {
-                    **write_frames(directory, result["frames"], p["alpha"], p["bins"]),
-                    "kind": kind,
-                    "initial_hash": result["initial_hash"],
-                }
-                if not resolve_pairs or "pair" not in result:
-                    if resolve_pairs and task.get("execution") != "micro_only":
-                        raise ProtocolError("microscopic record lacks its declared paired prediction")
-                    entries[identifier] = entry
-                    provenance.append({"id": identifier, "kind": kind, "path": str(path), "sha256": digest})
-                    continue
-                pair = result["pair"]
-                pair_id = result.get("pair_ref", {}).get("key") or fingerprint(
-                    {
-                        "parameters": p,
-                        "initial_seed": task["initial_seed"],
-                        "request_options": task.get("request_options", {}),
-                        "initial_hash": result["initial_hash"],
-                    }
-                )
-                pair_hash = content_fingerprint(pair["frames"])
-                trace_metadata = {
-                    name: json_value(value)
-                    for name, value in pair.items()
-                    if name not in ("frames", "diagnostics")
-                }
-                if pair_id not in pairs:
-                    pairs[pair_id] = {
-                        **write_frames(stage / "pair" / pair_id, pair["frames"], p["alpha"], p["bins"]),
-                        "diagnostics": pair["diagnostics"],
-                        "frames_fingerprint": pair_hash,
-                        "trace_metadata": trace_metadata,
-                    }
-                    reference = result.get("pair_ref")
-                    if reference:
-                        pair_path = path.parent.parent / "pairs" / (pair_id + ".msgpack.lz4")
-                        provenance.append(
-                            {"id": pair_id, "kind": "pair", "path": str(pair_path), "sha256": reference["sha256"]}
-                        )
-                elif pairs[pair_id]["frames_fingerprint"] != pair_hash:
-                    raise ProtocolError("deterministic shared pair changed between branches")
-                elif pairs[pair_id].get("trace_metadata", {}) != trace_metadata:
-                    raise ProtocolError("deterministic shared pair support metadata changed between branches")
-                entry = {
-                    **entry,
-                    "pair_id": pair_id,
-                    "initial_hash": result["initial_hash"],
-                    "pair_diagnostics": pair["diagnostics"],
-                }
+                entry = {**write_frames(store, result["frames"], p["alpha"], p["bins"]),
+                         "kind": kind, "initial_hash": result["initial_hash"]}
+                if resolve_pairs and "pair" in result:
+                    pair = result["pair"]
+                    pair_id = result.get("pair_ref", {}).get("key") or fingerprint({
+                        "parameters": p, "initial_seed": task["initial_seed"],
+                        "request_options": task.get("request_options", {}), "initial_hash": result["initial_hash"]})
+                    pair_hash = content_fingerprint(pair["frames"])
+                    trace_metadata = {name: json_value(value) for name, value in pair.items() if name not in ("frames", "diagnostics")}
+                    if pair_id not in pairs:
+                        pairs[pair_id] = {**write_frames(store, pair["frames"], p["alpha"], p["bins"]),
+                                          "diagnostics": pair["diagnostics"], "frames_fingerprint": pair_hash,
+                                          "trace_metadata": trace_metadata}
+                        if result.get("pair_ref"):
+                            pair_path = path.parent.parent / "pairs" / (pair_id + ".msgpack.lz4")
+                            provenance.append({"id": pair_id, "kind": "pair", "path": str(pair_path),
+                                               "sha256": result["pair_ref"]["sha256"]})
+                    elif pairs[pair_id]["frames_fingerprint"] != pair_hash:
+                        raise ProtocolError("deterministic shared pair changed between branches")
+                    elif pairs[pair_id].get("trace_metadata", {}) != trace_metadata:
+                        raise ProtocolError("deterministic shared pair support metadata changed between branches")
+                    entry.update(pair_id=pair_id, pair_diagnostics=pair["diagnostics"])
+                elif resolve_pairs and task.get("execution") != "micro_only":
+                    raise ProtocolError("microscopic record lacks its declared paired prediction")
             entries[identifier] = entry
             provenance.append({"id": identifier, "kind": kind, "path": str(path), "sha256": digest})
             if (index + 1) % 50 == 0:
-                print(f"CSV export {index + 1}/{len(plan['tasks'])}", flush=True)
+                print(f"SQLite export {index + 1}/{len(plan['tasks'])}", flush=True)
         if not entries:
             raise FileNotFoundError("analysis needs at least one declared raw result")
         if any(len(values) != 1 for values in initial_hashes.values()):
             raise ProtocolError("initial state changed under recommendation or process control")
-
-        def relative(value):
-            if isinstance(value, dict):
-                return {k: relative(v) for k, v in value.items()}
-            if isinstance(value, list):
-                return [relative(v) for v in value]
-            if isinstance(value, str):
-                try:
-                    descendant = Path(value).relative_to(stage)
-                except ValueError:
-                    pass
-                else:
-                    return "data/" + descendant.as_posix()
-            return value
-
-        task_rows = [
-            {
-                **t["parameters"],
-                "id": t["id"],
-                "kind": t["kind"],
-                "roles": ";".join(t["roles"]),
-                "initial": t.get("initial", ""),
-                "branch": t.get("branch", ""),
-                "initial_seed": str(t.get("initial_seed", "")),
-                "process_seed": str(t.get("process_seed", "")),
-                "pair_id": entries.get(t["id"], {}).get("pair_id", ""),
-            }
-            for t in plan["tasks"]
-        ]
-        task_columns = list(dict.fromkeys(k for row in task_rows for k in row))
-        write_rows(stage / "tasks.csv", task_columns, ([r.get(k, "") for k in task_columns] for r in task_rows))
-        write_rows(
-            stage / "grids.csv",
-            ["bins", "bin", "left", "right", "center"],
-            (
-                [bins, i, -1 + 2 * i / bins, -1 + 2 * (i + 1) / bins, -1 + 2 * (i + 0.5) / bins]
-                for bins in sorted({t["parameters"]["bins"] for t in plan["tasks"]})
-                for i in range(bins)
-            ),
-        )
-        write_rows(
-            stage / "provenance.csv",
-            ["id", "kind", "path", "sha256"],
-            ([r[k] for k in ("id", "kind", "path", "sha256")] for r in provenance),
-        )
-        file_hashes = {"data/" + f.relative_to(stage).as_posix(): sha(f) for f in sorted(stage.rglob("*.csv*"))}
-        old = destination / ".previous-data"
-        if old.exists():
-            shutil.rmtree(old)
-        if (destination / "data").exists():
-            os.replace(destination / "data", old)
-        os.replace(stage, destination / "data")
-        atomic_json(
-            destination / "data_manifest.json",
-            {
-                "schema": SCHEMA,
-                "plan_fingerprint": plan["plan_fingerprint"],
-                **({"task_subset": subset} if subset is not None else {}),
-                "records": json_value(relative(entries)),
-                "pairs": json_value(relative(pairs)),
-                "files": file_hashes,
-                "provenance": provenance,
-                "bindings": {
-                    kind: json.loads((source / kind / "binding.json").read_text())
-                    for kind in ("measure", "micro", "pair")
-                    if (source / kind / "binding.json").is_file()
-                },
-                "reused_records": reused,
-                "float_encoding": "round-trip float64; zero matrix rows restored from native shape",
-                "structured_encoding": "indexed snapshot JSON cells in CSV; per-step moving ledgers are not cumulative",
-                "units": {
-                    "time": "physical t",
-                    "tau": "alpha*t",
-                    "rho": "node mass per cell, or per actual support when frame positions are present",
-                    "edge": "directed-edge measure mass; source is row, target is column",
-                    "positions": "actual moving support; paired with frame rho/edge",
-                    "projected_rho": "read-only node mass on declared physical comparison grid",
-                    "projected_edge": "read-only edge mass on declared physical comparison grid",
-                    "snapshot_native_positions": "actual moving support at each snapshot; never a fixed axis",
-                    "snapshot_moving_ledgers": "last opportunity-step ledger at each snapshot; step 0 empty, never interval cumulative",
-                },
-                "grid_file": "data/grids.csv",
-            },
-        )
-        if old.exists():
-            shutil.rmtree(old)
-    finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        documents = {reference["document"]: reference["sha256"]
+                     for entry in [*entries.values(), *pairs.values()] for reference in store.references(entry)}
+        manifest = {"schema": SCHEMA, "database": DATABASE, "plan_fingerprint": plan["plan_fingerprint"],
+                    **({"task_subset": subset} if subset is not None else {}),
+                    "records": json_value(entries), "pairs": json_value(pairs),
+                    "documents": documents, "provenance": provenance,
+                    "bindings": {kind: json.loads((source / kind / "binding.json").read_text())
+                                 for kind in ("measure", "micro", "pair") if (source / kind / "binding.json").is_file()},
+                    "reused_records": reused,
+                    "float_encoding": "typed NumPy arrays; lossless npy+zlib document codec",
+                    "structured_encoding": "typed JSON snapshot vectors; per-step moving ledgers are not cumulative",
+                    "units": {"time": "physical t", "tau": "alpha*t",
+                              "rho": "node mass per cell, or per actual support when frame positions are present",
+                              "edge": "directed-edge measure mass; source is row, target is column",
+                              "positions": "actual moving support; paired with frame rho/edge",
+                              "projected_rho": "read-only node mass on declared physical comparison grid",
+                              "projected_edge": "read-only edge mass on declared physical comparison grid",
+                              "snapshot_native_positions": "actual moving support at each snapshot; never a fixed axis",
+                              "snapshot_moving_ledgers": "last opportunity-step ledger at each snapshot; step 0 empty, never interval cumulative"}}
+    atomic_json(manifest_path, manifest)
     return destination
 
 
 class Bundle:
-    """Read and lazily authenticate local CSV files, without consulting raw paths."""
+    """Read local observations lazily, without consulting provenance raw paths."""
 
     def __init__(self, root):
         self.root = Path(root).resolve()
@@ -517,15 +262,64 @@ class Bundle:
         if "composition_sha256" in self.manifest and sha(self.root / "composition.json") != self.manifest["composition_sha256"]:
             raise ProtocolError("composition source manifest content changed")
         self.tasks = {t["id"]: t for t in self.plan["tasks"]}
+        self.store = self.documents = None
         self._files: dict[str, str] = {}
+        self.used = {}
+        if self.manifest["schema"] == SCHEMA:
+            from .storage import DATABASE, ObservationStore, document_references
+
+            if self.manifest.get("database") != DATABASE:
+                raise ProtocolError("unsupported observation database location")
+            declared = self.manifest.get("documents", {})
+            references = {ref["document"]: ref["sha256"] for entry in
+                          [*self.manifest["records"].values(), *self.manifest["pairs"].values()]
+                          for ref in document_references(entry)}
+            if declared != references:
+                raise ProtocolError("observation document index differs from declared records")
+            if set(self.manifest["records"]) - self.tasks.keys():
+                raise ProtocolError("observation record IDs are outside the frozen plan")
+            self.store = ObservationStore(self.root / DATABASE, readonly=True)
+            self.documents = self.store.documents
+            return
         for name, expected in self.manifest["files"].items():
             portable = _csv_name(name)
             if portable in self._files:
                 raise ProtocolError("duplicate CSV path aliases in analysis bundle")
             self._files[portable] = expected
-        self.used = {}
+
+    def close(self):
+        if self.store is not None:
+            self.store.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        if self.store is not None:
+            return self.store.__exit__(kind, value, traceback)
+
+    def read_document(self, reference):
+        from .storage import DATABASE, OBS_NAMESPACE, reference_key
+
+        if self.store is None:
+            raise ProtocolError("historical CSV bundle has no observation documents")
+        key = reference_key(reference)
+        if self.manifest["documents"].get(key) != reference["sha256"]:
+            raise ProtocolError("observation document is not declared in the bundle")
+        value = self.store.get(reference)
+        self.used[f"{DATABASE}#{OBS_NAMESPACE}/{key}"] = reference["sha256"]
+        return value
+
+    def document_refs(self, entry, *, fields=True):
+        from .storage import document_references
+
+        selected = entry if fields else {key: value for key, value in entry.items()
+                                       if key not in ("arrays", "structured")}
+        return document_references(selected)
 
     def path(self, relative):
+        if self.store is not None:
+            raise ProtocolError("SQLite observation resources are document references, not file paths")
         portable = _csv_name(relative, historical_stage=True)
         if portable not in self._files:
             raise ProtocolError(f"CSV file is not declared in analysis bundle: {relative}")
@@ -544,6 +338,12 @@ class Bundle:
         for name, item in info.items():
             if names is not None and name not in names:
                 continue
+            if self.store is not None:
+                value = self.read_document(item)
+                if not isinstance(value, np.ndarray) or list(value.shape) != item["shape"]:
+                    raise ProtocolError("stored observation array shape differs from its declaration")
+                result[name] = value
+                continue
             value = np.zeros(item["shape"], dtype=float)
             flat, width = value.ravel(), item["width"]
             for row in csv_rows(self.path(item["file"])):
@@ -554,9 +354,34 @@ class Bundle:
         return result
 
     def frames(self, info, fields=True):
+        if self.store is not None:
+            document = self.read_document(info["series"])
+            if document.get("format") != "frames-v1" or not isinstance(document.get("length"), int):
+                raise ProtocolError("unsupported scalar frame document")
+            frames: list[dict[str, Any]] = [{} for _ in range(document["length"])]
+            for name, column in document["columns"].items():
+                values = column["values"]
+                indices = column.get("indices", range(len(frames)))
+                if len(values) != len(indices) or len(set(map(int, indices))) != len(indices):
+                    raise ProtocolError("stored scalar frame indices differ from values")
+                for index, value in zip(indices, values):
+                    if not 0 <= int(index) < len(frames):
+                        raise ProtocolError("stored scalar frame index is outside the declared range")
+                    frames[int(index)][name] = value.item() if isinstance(value, np.generic) else value
+            if fields:
+                for name, item in info["arrays"].items():
+                    arrays = self.read_document(item)
+                    if set(arrays) != set(item["shapes"]):
+                        raise ProtocolError("stored frame array indices differ from declared snapshots")
+                    for index, shape in item["shapes"].items():
+                        value = arrays[index]
+                        if not 0 <= int(index) < len(frames) or not isinstance(value, np.ndarray) or list(value.shape) != shape:
+                            raise ProtocolError("stored frame array shape or index differs")
+                        frames[int(index)][name] = value
+            return frames
         frames = []
         for row in csv_rows(self.path(info["series"])):
-            frames.append({k: number(v) for k, v in row.items() if k not in ("frame", "tau") and v != ""})
+            frames.append({k: parse_csv_scalar(v) for k, v in row.items() if k not in ("frame", "tau") and v != ""})
         if fields:
             for name, item in info["arrays"].items():
                 for index, shape in item["shapes"].items():
@@ -577,6 +402,14 @@ class Bundle:
                 continue
             if item.get("encoding") != "json" or len(item["shape"]) != 1:
                 raise ProtocolError("unsupported structured snapshot encoding")
+            if self.store is not None:
+                array = self.read_document(item)
+                if not isinstance(array, np.ndarray) or list(array.shape) != item["shape"]:
+                    raise ProtocolError("stored structured snapshot shape differs")
+                ordered = [value.decode("utf-8") if isinstance(value, bytes) else str(value) for value in array]
+                result[name] = array
+                result[decoded_name] = [json.loads(value) for value in ordered]
+                continue
             values: dict[int, str] = {}
             size = item["shape"][0]
             for row in csv_rows(self.path(item["file"])):
@@ -592,7 +425,7 @@ class Bundle:
         return result
 
     def dependencies(self, tasks, *, fields=True):
-        files = set()
+        files: set[str] = set()
         metadata = {}
         for task in tasks:
             source_id = task.get("source_task_id", task["id"])
@@ -602,12 +435,22 @@ class Bundle:
             if task["kind"] == "micro" and pair_id is not None:
                 items[pair_id] = self.manifest["pairs"][pair_id]
             for identifier, item in items.items():
+                if self.store is not None:
+                    files.update(ref["document"] for ref in self.document_refs(item, fields=fields))
+                    metadata[identifier] = fingerprint({k: v for k, v in item.items()
+                                                        if fields or k not in ("arrays", "structured")})
+                    continue
                 series = item["series"]
                 files.update(series if isinstance(series, list) else [series])
                 if fields:
                     files.update(value["file"] for value in item["arrays"].values())
                     files.update(value["file"] for value in item.get("structured", {}).values())
                 metadata[identifier] = fingerprint({k: v for k, v in item.items() if fields or k not in ("arrays", "structured")})
+        if self.store is not None:
+            references = {key: self.manifest["documents"][key] for key in sorted(files)}
+            for key, digest in references.items():
+                self.store.body({"document": key, "sha256": digest})
+            return {"documents": references, "metadata": metadata}
         return {
             "files": {
                 name: self._files[_csv_name(name, historical_stage=True)] for name in sorted(files) if self.path(name)
@@ -765,8 +608,14 @@ class Bundle:
             "converged": entry["diagnostics"]["converged"],
         }
         for file in entry["series"]:
+            if self.store is not None:
+                columns = self.read_document(file)
+                if not isinstance(columns, dict) or any(not isinstance(value, np.ndarray) for value in columns.values()):
+                    raise ProtocolError("stored measure series must contain typed array columns")
+                result.update(columns)
+                continue
             rows = list(csv_rows(self.path(file)))
-            result.update({k: np.array([number(r[k]) for r in rows]) for k in rows[0]})
+            result.update({k: np.array([parse_csv_scalar(r[k]) for r in rows]) for k in rows[0]})
         names = None if fields is True else (set() if fields is False else fields)
         result.update(self.matrices(entry["arrays"], names))
         result.update(self.structured(entry.get("structured", {}), names))

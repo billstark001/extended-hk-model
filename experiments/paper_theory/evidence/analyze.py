@@ -1,34 +1,32 @@
 """Offline assembly from this design's frozen records, without historical inputs."""
 
-import csv
 import inspect
 import json
-import os
 import shutil
-import tempfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, cast
 
 import numpy as np
 
-from common.experiments.artifacts import ArtifactCache
+from common.experiments.artifacts import ArtifactStage, DBArtifactCache
 from common.experiments.lifecycle import session_lock
 from common.experiments.plans import coverage as task_coverage
 from common.io.json import atomic_json, fingerprint, sha
 from common.io.records import content_fingerprint
 from common.statistics import bootstrap_weights, clustered_interval, hierarchical_weights, paired_difference
+from common.storage.documents import DocumentStore
 from theory.release import release_clock
 from theory.release.ensemble import clock_statistics, plateau_check
 from theory.scaling import curve_distance
 from theory.types import MicroFrame, PairFrame, ResolvedMicroRecord
 from theory.validation import compare_fields
 
-from ..data import write_csv
 from ..scaling.analyze import scaling_rows
 from ..types import EvidenceReport
 from . import solver_observations
-from .bundle import Bundle, csv_rows, csv_stream, export_raw
+from .bundle import Bundle, export_raw
+from .storage import DATABASE
 from .observations import (
     Tables,
     actual_fields,
@@ -524,30 +522,21 @@ def recommendation_rows(clocks):
 
 
 def merge_tables(parts, destination):
-    files = defaultdict(list)
+    tables = defaultdict(list)
     for part in parts:
-        for path in part.glob("*.csv*"):
-            files[path.name].append(path)
-    for name, paths in files.items():
-        columns: list[str] = []
-        for path in paths:
-            first = next(csv_rows(path), None)
-            if first:
-                columns.extend(k for k in first if k not in columns)
-        if not columns:
-            continue
-        with csv_stream(destination / name, "wt") as handle:
-            writer = csv.DictWriter(handle, columns)
-            writer.writeheader()
-            for path in paths:
-                writer.writerows(csv_rows(path))
+        for name in part.names():
+            tables[name].append(part)
+    for name, sources in tables.items():
+        destination.write(name, (row for source in sources for row in source.rows(name)))
 
 
 def code_identity(functions):
     from common.numerics.distributions import hellinger
     from theory import variation
 
-    from .bundle import number
+    from common.io.tables import parse_csv_scalar
+    from common.storage import documents as document_codec
+    from . import storage as observation_storage
 
     libraries = (
         bootstrap_weights,
@@ -573,12 +562,14 @@ def code_identity(functions):
                 Bundle.record,
                 Bundle.frames,
                 Bundle.matrices,
-                number,
+                parse_csv_scalar,
                 compact_record,
                 retain_projection,
             )
         },
         "libraries": {f.__module__: sha(Path(inspect.getfile(f))) for f in libraries},
+        "storage_codecs": {Path(inspect.getfile(module)).name: sha(Path(inspect.getfile(module)))
+                           for module in (document_codec, observation_storage)},
         "parameter_columns": (*KEYS, *METHOD_KEYS),
         "numpy_version": np.__version__,
     }
@@ -597,7 +588,7 @@ def scaling_display(rows):
 
 
 def analyze(directory=None, output=None, *, force=False, sources=()):
-    """Incremental analysis from raw records or portable CSV; force recomputes all blocks."""
+    """Incremental analysis from raw records or portable SQLite observations."""
     if sources:
         from .composition import compose_sources
 
@@ -616,22 +607,29 @@ def analyze(directory=None, output=None, *, force=False, sources=()):
 def compute_analysis(directory, output, *, force):
     if any((directory / kind / "raw").is_dir() for kind in ("measure", "micro", "pair")):
         export_raw(directory, output, force=force)
-    elif (directory / "data_manifest.json").is_file():
+    elif (directory / DATABASE).is_file():
         if output != directory:
+            output.mkdir(parents=True, exist_ok=True)
             for name in ("plan.json", "data_manifest.json"):
                 shutil.copy2(directory / name, output / name)
             if (directory / "composition.json").is_file():
                 shutil.copy2(directory / "composition.json", output / "composition.json")
-            shutil.copytree(directory / "data", output / "data", dirs_exist_ok=True)
-            if (directory / "analysis_cache").is_dir():
-                shutil.copytree(directory / "analysis_cache", output / "analysis_cache", dirs_exist_ok=True)
+            with DocumentStore(directory / DATABASE, readonly=True) as original:
+                original.backup(output / DATABASE)
+    elif (directory / "data_manifest.json").is_file():
+        if output == directory:
+            raise ValueError("legacy CSV observations require a separate output directory for SQLite conversion")
+        from .composition import compose_sources
+
+        compose_sources([str(directory)], output, force=force)
     else:
-        raise FileNotFoundError("analyze needs native records or a portable CSV observations bundle")
+        raise FileNotFoundError("analyze needs native records or a portable observations database")
     bundle = Bundle(output)
     plan, tasks = bundle.plan, bundle.analysis_tasks()
     protocol = plan["analysis_protocol"]
-    cache = ArtifactCache(output / "analysis_cache", force=force)
-    stage = Path(tempfile.mkdtemp(prefix=".tables-", dir=output))
+    documents = DocumentStore(output / DATABASE)
+    cache = DBArtifactCache(documents, force=force)
+    stage = ArtifactStage(documents)
     parts = []
     horizons = []
     early = 0
@@ -682,16 +680,15 @@ def compute_analysis(directory, output, *, force):
                     ("mean_release", "scaling", "scaling_states", "numerics", "nominal_population_closure"), rows
                 ):
                     if values:
-                        write_csv(path / (name + ".csv"), values)
+                        path.write(name, values)
                 native = solver_observations.tables(cases, protocol)
                 for name, values in zip(("solver_summary", "solver_energy"), native[:2]):
                     if values:
-                        write_csv(path / (name + ".csv"), values)
+                        path.write(name, values)
                 compression = solver_observations.compression_rows(cases)
                 if compression:
-                    write_csv(path / "solver_compression.csv", compression)
-                atomic_json(
-                    path / "summary.json",
+                    path.write("solver_compression", compression)
+                path.put_summary(
                     {
                         "horizons": [float(c["tau"][-1]) for c in cases],
                         "early": sum(bool(c["diagnostics"].get("converged", False)) for c in cases),
@@ -711,7 +708,7 @@ def compute_analysis(directory, output, *, force):
                 produce,
             )
             parts.append(part)
-            info = json.loads((part / "summary.json").read_text())
+            info = part.get_summary()
             horizons.extend(info["horizons"])
             early += info["early"]
         native_groups = defaultdict(list)
@@ -729,7 +726,7 @@ def compute_analysis(directory, output, *, force):
                 cases = [loaded_measure[t["id"]] if t["id"] in loaded_measure else load_case(t, native_fields) for t in members]
                 rows = solver_observations.comparison_rows(cases)
                 if rows:
-                    write_csv(path / "solver_method_comparisons.csv", rows)
+                    path.write("solver_method_comparisons", rows)
 
             parts.append(cache.materialize("solver_method_comparisons", {
                 "tasks": members, "files": bundle.dependencies(members), "protocol": protocol,
@@ -819,7 +816,7 @@ def compute_analysis(directory, output, *, force):
                             micro_tables(records, protocol),
                         ):
                             if values:
-                                write_csv(path / (table + ".csv"), values)
+                                path.write(table, values)
                     else:
                         with Tables(path) as tables:
                             if name == "population_variation":
@@ -844,7 +841,7 @@ def compute_analysis(directory, output, *, force):
                 )
                 parts.append(part)
             print(
-                f"CSV analysis {index + 1}/{len(micro_groups)} configurations; cache {cache.hits} reused, {cache.computed} computed",
+                f"SQLite analysis {index + 1}/{len(micro_groups)} configurations; cache {cache.hits} reused, {cache.computed} computed",
                 flush=True,
             )
         independent = [
@@ -871,22 +868,16 @@ def compute_analysis(directory, output, *, force):
                 "code": code_identity((independent_observations,)),
             }, produce))
         merge_tables(parts, stage)
-        from common.io.tables import numeric_rows
-
-        clocks = numeric_rows(stage / "mean_release.csv") if (stage / "mean_release.csv").is_file() else []
-        # CSV booleans retain their explicit strings; restore them before derivation.
-        for r in clocks:
-            for k in ("is_observed_endpoint", "plateau_confirmed"):
-                r[k] = r[k] == "True"
+        clocks = list(stage.rows("mean_release")) if "mean_release" in stage.names() else []
         for name, values in (
             ("recommendation", recommendation_rows(clocks)),
             (
                 "scaling_display",
-                scaling_display(numeric_rows(stage / "scaling.csv")) if (stage / "scaling.csv").exists() else [],
+                scaling_display(list(stage.rows("scaling"))) if "scaling" in stage.names() else [],
             ),
         ):
             if values:
-                write_csv(stage / (name + ".csv"), values)
+                stage.write(name, values)
         provenance = [r for r in bundle.manifest["provenance"] if r["kind"] != "pair"]
         pairs = [r for r in bundle.manifest["provenance"] if r["kind"] == "pair"]
         coverage = [
@@ -900,7 +891,7 @@ def compute_analysis(directory, output, *, force):
         ]
         for name, rows in (("coverage", coverage), ("provenance", provenance), ("pair_provenance", pairs)):
             if rows:
-                write_csv(stage / (name + ".csv"), rows)
+                stage.write(name, rows)
         comparison_sources = []
         for task in tasks.values():
             if task["kind"] != "micro" or not bundle.has_pair(task):
@@ -917,12 +908,8 @@ def compute_analysis(directory, output, *, force):
                 "process_seed": task["process_seed"],
             })
         if comparison_sources:
-            write_csv(stage / "comparisons.csv", comparison_sources)
-        conditional_count = (
-            sum(1 for _ in csv_rows(stage / "conditional_means.csv"))
-            if (stage / "conditional_means.csv").is_file()
-            else 0
-        )
+            stage.write("comparisons", comparison_sources)
+        conditional_count = sum(1 for _ in stage.rows("conditional_means")) if "conditional_means" in stage.names() else 0
         summary: EvidenceReport = {
             "schema": 1,
             "profile": plan["profile"],
@@ -941,20 +928,13 @@ def compute_analysis(directory, output, *, force):
             "initial_and_process_controls": "passed",
             "claim_scope": "finite-window response, conditional validation, finite-N structure and variability",
         }
-        old = output / ".previous-tables"
-        if old.exists():
-            shutil.rmtree(old)
-        if (output / "tables").exists():
-            os.replace(output / "tables", old)
-        os.replace(stage, output / "tables")
-        if old.exists():
-            shutil.rmtree(old)
+        stage.publish(namespace="theory-analysis", key="tables")
         atomic_json(output / "report.json", summary)
         (output / "report.md").write_text(
             f"# Theory analysis\n\nProfile: {plan['profile']}; completed {summary['completed']}/{summary['planned']}.\n\n"
-            "data/ preserves all recorded scalar trajectories, actual time grids and native rho/edge fields as CSV. "
-            "tasks.csv retains initial/process identities and shared-pair references; provenance paths are never read by plot.\n\n"
-            "tables/ contains conditional bootstrap curves, finite-window own-reference areas, numerical comparisons, "
+            "experiment.sqlite preserves recorded scalar trajectories, actual time grids, native fields and scientific identities. "
+            "Provenance paths are never read by plot.\n\n"
+            "Typed document tables contain conditional bootstrap curves, finite-window own-reference areas, numerical comparisons, "
             "population structure and weighted CDF variation components. W/I/B² intervals are LOIO ranges, not 95% CIs. "
             "Negative corrections and near-consensus branches are retained. Structure intervals resample whole initial groups.\n\n"
             f"Incremental cache: {cache.hits} reused, {cache.computed} computed blocks. "
@@ -974,9 +954,9 @@ def compute_analysis(directory, output, *, force):
                 "plan_fingerprint": plan["plan_fingerprint"],
                 "data_manifest_sha256": sha(output / "data_manifest.json"),
                 "report_sha256": sha(output / "report.json"),
-                "tables": {
-                    f.relative_to(output).as_posix(): sha(f) for f in sorted((output / "tables").glob("*.csv*"))
-                },
+                "storage": "sqlite-documents-v1",
+                "database": DATABASE,
+                "tables": stage.fingerprints(),
                 "sources": {str(p): sha(p) for p in sources},
                 "cache": {"reused": cache.hits, "computed": cache.computed, "forced": force},
                 "variation_protocol": {
@@ -993,5 +973,5 @@ def compute_analysis(directory, output, *, force):
         print({k: summary[k] for k in ("planned", "completed", "measure", "micro")}, flush=True)
         return summary
     finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        bundle.close()
+        documents.close()

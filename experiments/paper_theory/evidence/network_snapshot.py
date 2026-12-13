@@ -19,7 +19,7 @@ from theory.runtime.population import binary_result, population_request
 from theory.types import MicroTask, PopulationRequest
 
 from ..types import MainPlan
-from .bundle import csv_rows, write_rows
+from common.io.tables import csv_rows, write_rows
 
 
 def default_directory(model_root):

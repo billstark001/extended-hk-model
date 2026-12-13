@@ -22,21 +22,23 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 
 | Compiled asset | Model producer | Inputs |
 |---|---|---|
-| `intuition.pdf` | `experiments.paper_theory plot` | Authenticated main CSV bundle and separate `network_snapshot` bundle |
-| `matched.pdf` | Same command; frozen selected layout | Main CSV bundle, including matched curves and conditional areas |
-| `scaling.pdf` | Same command | Main CSV bundle |
-| `recommendation.pdf` | Same command; `evidence.selected_figures` combines areas and original log ratios for the frozen manuscript plan; also used by technical notes | Main CSV bundle |
-| `population.pdf` | Same command | Main CSV bundle |
+| `intuition.pdf` | `experiments.paper_theory plot` | Authenticated main analysis bundle and separate `network_snapshot` bundle |
+| `matched.pdf` | Same command; frozen selected layout | Main analysis bundle, including matched curves and conditional areas |
+| `scaling.pdf` | Same command | Main analysis bundle |
+| `recommendation.pdf` | Same command; `evidence.selected_figures` combines areas and original log ratios for the frozen manuscript plan; also used by technical notes | Main analysis bundle |
+| `population.pdf` | Same command | Main analysis bundle |
 | `response_factors.pdf`, `structure.pdf`, `variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
-| `numerical_controls.pdf` | Same command, under `supplementary/` | Main CSV bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
+| `numerical_controls.pdf` | Same command, under `supplementary/` | Main analysis bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
 | `finite_exposure.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
 | `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
 
 The selected paper asset `theory/figs/recommendation.pdf` has HK and Deffuant rows and columns for node areas, edge areas and their original log ratio. Zero in the ratio column denotes equal node and edge areas; Random is an ordinary comparison curve. For the frozen manuscript plan, `experiments.paper_theory plot` writes this combined layout through `evidence.selected_figures`. It also retains the generic `recommendation_absolute.pdf` and `recommendation_relative.pdf`, each with confidence-radius columns.
 
-The frozen manuscript main bundle identifies dataset `20261012_040418_paper_8arWRU`, plan fingerprint `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. The renderer authenticates `plan.json`, `data_manifest.json`, `analysis_manifest.json`, `report.json` and the tables. The separate snapshot bundle also retains its `network_manifest.json`. Input identities are checked by the readers; a matching directory name alone does not authenticate a bundle. The selected supplementary layouts are bound to this historical plan, not the revised 1794-task plan.
+The frozen manuscript main bundle identifies dataset `20261012_040418_paper_8arWRU`, plan fingerprint `7601b36253f6510e794abd24bfdabee9f19af00b2ae08829f31e30efecaf2cef`. The renderer authenticates `plan.json`, `data_manifest.json`, `analysis_manifest.json`, `report.json` and the tables. The separate snapshot bundle also retains its `network_manifest.json`. Input identities are checked by the readers; a matching directory name alone does not authenticate a bundle. The selected historical supplementary layouts remain bound to this plan; current selected profiles retain their own frozen scientific plans.
 
-Portable CSV exports use UTF-8 and POSIX relative names on every platform. The readers also accept authenticated schema-1 Windows separator/staging-path references by resolving only declared local payloads and verifying their hashes; they do not rewrite the original manifest or reopen its historical source paths. Reports and figure captions are written as UTF-8.
+New theory exports and composed analyses store observations, losslessly compressed native arrays, derived tables and incremental analysis artifacts in one `experiment.sqlite` per experiment directory. The small plan, provenance, report and manifest files identify the selected scientific data and logical table hashes. Current scaling, recommendation, matched and numerical-control layouts read that database directly; no per-record CSV tree or filesystem artifact cache is required.
+
+Authenticated historical CSV bundles remain readable. Their CSV payloads use UTF-8 and portable relative names; declared schema-1 Windows separator/staging-path references are resolved only to authenticated local payloads. Readers neither rewrite the original manifest nor reopen historical source paths. The independent `network_snapshot` task retains its documented checkpoint-to-CSV route, and explicit figure-data CSV exports use shared utilities. Reports and figure captions are written as UTF-8.
 
 ```powershell
 $Python = './.venv/Scripts/python.exe'
@@ -48,7 +50,7 @@ $FigureOutput = 'E:/ResearchData/theory/redrawn-figures'
 & $Python -B -m experiments.paper_theory illustrate --output-dir $FigureOutput
 ```
 
-These are caller-selected example locations, not evidence that the historical theory batch is mounted there. The original full theory bundle was not available on this machine during this migration. The named-topic regression tests exercise portable analyze/plot with synthetic records and disconnect their source volume. The analytical illustrations were rendered and visually checked here. No new scientific simulation was launched.
+These are caller-selected example locations. Named-topic regression tests create synthetic observations, verify portable analysis and plotting, and disconnect the raw source volume to check the read boundary. Analytical illustrations use their fixed source designs independently of observed data.
 
 If the tables must be recreated, use authenticated frozen raw observations:
 

@@ -15,6 +15,75 @@ from common.storage.documents import encode_document
 from common.storage.sqlite_lifecycle import backup_database, seal_connection
 
 TABLE_CHUNK_ROWS = 4096
+ROW_DOCUMENT_FORMAT = "typed-row-chunks-v1"
+ROW_DOCUMENT_CHUNKS = "derived-row-chunks-v1"
+
+
+def empty_row_documents():
+    """A typed, bounded row stream whose chunks live in the same document store."""
+    return {"format": ROW_DOCUMENT_FORMAT, "columns": [], "row_count": 0, "chunks": []}
+
+
+def append_row_documents(store, document, rows, *, chunk_rows=TABLE_CHUNK_ROWS):
+    """Append bounded chunks, preserving scalar types and optional column unions.
+
+    A caller publishes the returned index only after its complete computation.
+    The content-addressed chunks alone never mark an artifact as complete.
+    """
+    if document.get("format") != ROW_DOCUMENT_FORMAT or chunk_rows < 1:
+        raise ValueError("typed row document format and positive chunk size required")
+    result = {**document, "columns": list(document["columns"]), "chunks": list(document["chunks"])}
+    iterator = iter(rows)
+    while batch := list(islice(iterator, chunk_rows)):
+        if any(not isinstance(row, Mapping) or any(not isinstance(key, str) for key in row) for row in batch):
+            raise TypeError("table rows must be mappings with string column names")
+        columns = list(dict.fromkeys(key for row in batch for key in row))
+        for column in columns:
+            if column not in result["columns"]:
+                result["columns"].append(column)
+        chunk = {"columns": columns, "rows": [[row.get(column) for column in columns] for row in batch]}
+        digest = fingerprint(encode_document(chunk))
+        store.put(ROW_DOCUMENT_CHUNKS, digest, chunk)
+        result["chunks"].append(digest)
+        result["row_count"] += len(batch)
+    return result
+
+
+def write_row_documents(store, rows, *, chunk_rows=TABLE_CHUNK_ROWS):
+    """Consume an iterable once without materializing the complete table."""
+    return append_row_documents(store, empty_row_documents(), rows, chunk_rows=chunk_rows)
+
+
+def iter_row_documents(store, document):
+    """Authenticate each typed chunk and stream rows in their recorded order."""
+    if document.get("format") != ROW_DOCUMENT_FORMAT:
+        raise ValueError("unsupported typed row document format")
+    columns = document["columns"]
+    if len(set(columns)) != len(columns) or any(not isinstance(column, str) for column in columns):
+        raise ValueError("invalid typed table columns")
+    count = 0
+    for digest in document["chunks"]:
+        chunk = store.get(ROW_DOCUMENT_CHUNKS, digest)
+        if chunk is None or fingerprint(encode_document(chunk)) != digest:
+            raise ValueError("missing or changed typed table chunk: " + digest)
+        chunk_columns = chunk["columns"]
+        if len(set(chunk_columns)) != len(chunk_columns) or not set(chunk_columns).issubset(columns):
+            raise ValueError("typed table chunk columns differ from index")
+        for cells in chunk["rows"]:
+            if len(cells) != len(chunk_columns):
+                raise ValueError("typed table row width differs from index")
+            row = dict(zip(chunk_columns, cells))
+            count += 1
+            yield {column: row.get(column) for column in columns}
+    if count != document["row_count"]:
+        raise ValueError("typed table row count differs from index")
+
+
+def row_documents_fingerprint(store, document):
+    """Hash a validated logical table independently of database file packaging."""
+    for _ in iter_row_documents(store, document):
+        pass
+    return fingerprint(document)
 
 
 def write_document_table(writer, name, frame):
@@ -58,6 +127,8 @@ def read_document_table(store, name):
     document = store.get('tables', name)
     if document is None:
         raise ValueError(f'missing analysis table: {name}')
+    if document.get('format') == ROW_DOCUMENT_FORMAT:
+        return pd.DataFrame.from_records(iter_row_documents(store, document), columns=document['columns'])
     if 'format' not in document:
         return pd.DataFrame(document['rows'], columns=document['columns'])
     rows = (row for chunk in _table_chunks(store, name, document) for row in chunk)
@@ -69,6 +140,8 @@ def document_table_fingerprint(store, name):
     document = store.get('tables', name)
     if document is None:
         raise ValueError(f'missing analysis table: {name}')
+    if document.get('format') == ROW_DOCUMENT_FORMAT:
+        return row_documents_fingerprint(store, document)
     if 'format' in document:
         for _ in _table_chunks(store, name, document):
             pass
@@ -90,7 +163,7 @@ class RowTables:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True) if readonly else sqlite3.connect(self.path)
         self._closed = False
-        self._close_error = None
+        self._close_error: BaseException | None = None
         self._initialized = False
         try:
             self.connection.row_factory = sqlite3.Row

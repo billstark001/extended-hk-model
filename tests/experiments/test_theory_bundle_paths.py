@@ -1,4 +1,4 @@
-"""CSV exports survive publication, relocation and historical Windows paths."""
+"""SQLite exports and historical CSV scientific IO survive relocation."""
 
 import gzip
 import json
@@ -8,9 +8,11 @@ import pytest
 
 from common.experiments.plans import freeze_plan
 from common.io.json import atomic_json, sha
+from common.io.records import content_fingerprint
+from common.io.tables import csv_rows, write_rows
 from common.runtime.failures import ProtocolError
 from experiments.paper_theory.evidence import figures
-from experiments.paper_theory.evidence.bundle import Bundle, csv_rows, export_raw, write_rows
+from experiments.paper_theory.evidence.bundle import Bundle, export_raw
 from tests.experiments.test_theory_named_tasks import synthetic_records
 
 
@@ -33,6 +35,72 @@ def exported(tmp_path):
     plan = freeze_plan(source / "plan.json", dict(profile="synthetic", tasks=tasks))
     synthetic_records(source, plan)
     export_raw(source, output)
+    return source, output, plan
+
+
+@pytest.fixture
+def legacy_exported(exported, tmp_path):
+    """A small schema-2 archive tests retained scientific CSV reading."""
+    source, database, plan = exported
+    output = tmp_path / "historical-csv"
+    freeze_plan(output / "plan.json", plan)
+    records, pairs = {}, {}
+
+    def matrices(directory, arrays):
+        result = {}
+        for name, value in arrays.items():
+            value = np.asarray(value, dtype=float)
+            path = output / directory / (name + ".csv.gz")
+            flat = value.ravel()
+            write_rows(path, ["row", "v0", "v1", "v2"],
+                       ([i // 3, *flat[i:i + 3], *([""] * max(0, 3-len(flat[i:i + 3])))]
+                        for i in range(0, len(flat), 3)))
+            result[name] = {"file": path.relative_to(output).as_posix(), "shape": list(value.shape), "width": 3}
+        return result
+
+    def frames(directory, values):
+        keys = sorted({name for frame in values for name, value in frame.items() if np.asarray(value).ndim == 0})
+        series = output / directory / "series.csv.gz"
+        write_rows(series, ["frame", *keys], ([i, *[f.get(name, "") for name in keys]] for i, f in enumerate(values)))
+        arrays = {}
+        for name in sorted({name for f in values for name, value in f.items() if np.asarray(value).ndim}):
+            selected = {i: np.asarray(f[name]) for i, f in enumerate(values) if name in f}
+            path = output / directory / (name + ".csv.gz")
+            write_rows(path, ["frame", "row", "v0", "v1", "v2"],
+                       ([i, start // 3, *value.ravel()[start:start + 3],
+                         *([""] * max(0, 3-len(value.ravel()[start:start + 3])))]
+                        for i, value in selected.items() for start in range(0, value.size, 3)))
+            arrays[name] = {"file": path.relative_to(output).as_posix(), "width": 3,
+                            "shapes": {str(i): list(value.shape) for i, value in selected.items()}}
+        return {"series": series.relative_to(output).as_posix(), "arrays": arrays}
+
+    with Bundle(database) as bundle:
+        measure, micro = plan["tasks"]
+        with np.load(source / "measure/raw" / (measure["id"] + ".npz"), allow_pickle=False) as archive:
+            ordinary, fields = {}, {}
+            for name in archive.files:
+                if name in ("metadata", "diagnostics"):
+                    continue
+                value = archive[name]
+                if name.startswith(("snapshot_", "final_")) or value.ndim != 1:
+                    fields[name] = value
+                else:
+                    ordinary[name] = value
+            series = output / "data/measure/series.csv.gz"
+            write_rows(series, list(ordinary), zip(*ordinary.values()))
+            records[measure["id"]] = {"kind": "measure", "series": [series.relative_to(output).as_posix()],
+                "arrays": matrices("data/measure", fields), "diagnostics": json.loads(str(archive["diagnostics"]))}
+        record = bundle.record(micro)["result"]
+        pair_id = bundle.manifest["records"][micro["id"]]["pair_id"]
+        records[micro["id"]] = {**frames("data/micro", record["frames"]), "kind": "micro",
+            "initial_hash": record["initial_hash"], "pair_id": pair_id}
+        pairs[pair_id] = {**frames("data/pair", record["pair"]["frames"]),
+                          "diagnostics": record["pair"]["diagnostics"],
+                          "frames_fingerprint": content_fingerprint(record["pair"]["frames"])}
+        manifest = {"schema": 2, "plan_fingerprint": plan["plan_fingerprint"], "records": records,
+                    "pairs": pairs, "bindings": bundle.manifest["bindings"], "provenance": [],
+                    "files": {p.relative_to(output).as_posix(): sha(p) for p in (output / "data").rglob("*.csv*")}}
+    atomic_json(output / "data_manifest.json", manifest)
     return source, output, plan
 
 
@@ -71,22 +139,25 @@ def assert_observations(bundle, plan):
     record = bundle.record(micro)
     assert len(record["result"]["frames"]) == 3
     assert len(record["result"]["pair"]["frames"]) == 3
-    assert bundle.dependencies(plan["tasks"])["files"]
+    dependencies = bundle.dependencies(plan["tasks"])
+    assert dependencies.get("documents") or dependencies.get("files")
 
 
 def test_published_export_contains_only_portable_declared_paths(exported, tmp_path):
     source, output, plan = exported
     manifest = json.loads((output / "data_manifest.json").read_text())
-    for name in [*manifest["files"], *payload_paths(manifest)]:
-        assert name.startswith("data/") and "\\" not in name and ".csv-export-" not in name
+    assert manifest["database"] == "experiment.sqlite"
+    assert "files" not in manifest
+    assert all(len(name) == 64 and "/" not in name and "\\" not in name for name in manifest["documents"])
     relocated = tmp_path / "relocated"
     output.rename(relocated)
     source.rename(tmp_path / "disconnected")
-    assert_observations(Bundle(relocated), plan)
+    with Bundle(relocated) as bundle:
+        assert_observations(bundle, plan)
 
 
-def test_historical_windows_manifest_reads_local_authenticated_files_unchanged(exported):
-    _, output, plan = exported
+def test_historical_windows_manifest_reads_local_authenticated_files_unchanged(legacy_exported):
+    _, output, plan = legacy_exported
     windows_manifest(output)
     path = output / "data_manifest.json"
     original = path.read_bytes()
@@ -99,17 +170,17 @@ def test_historical_windows_manifest_reads_local_authenticated_files_unchanged(e
         Bundle(output).dependencies(plan["tasks"])
 
 
-def test_reexport_reuses_legacy_csvs_and_publishes_portable_names(exported):
-    source, output, plan = exported
+def test_legacy_archive_is_read_only_and_new_export_uses_a_database(legacy_exported, tmp_path):
+    source, output, plan = legacy_exported
     old = windows_manifest(output)
-    export_raw(source, output)
-    manifest = json.loads((output / "data_manifest.json").read_text())
-    assert manifest["reused_records"] == 2
-    assert set(manifest["files"].values()) == set(old["files"].values())
-    assert all(
-        name.startswith("data/") and "\\" not in name and ".csv-export-" not in name for name in payload_paths(manifest)
-    )
-    assert_observations(Bundle(output), plan)
+    with pytest.raises(ProtocolError, match="storage format differs"):
+        export_raw(source, output)
+    assert json.loads((output / "data_manifest.json").read_text()) == old
+    migrated = tmp_path / "new-database"
+    export_raw(source, migrated)
+    with Bundle(migrated) as bundle:
+        assert bundle.manifest["schema"] == 3
+        assert_observations(bundle, plan)
 
 
 @pytest.mark.parametrize(
@@ -122,8 +193,8 @@ def test_reexport_reuses_legacy_csvs_and_publishes_portable_names(exported):
         "C:/old/.csv-export-old/measure/undeclared.csv",
     ],
 )
-def test_path_compatibility_does_not_allow_escape_or_undeclared_files(exported, name):
-    _, output, _ = exported
+def test_path_compatibility_does_not_allow_escape_or_undeclared_files(legacy_exported, name):
+    _, output, _ = legacy_exported
     with pytest.raises(ProtocolError):
         Bundle(output).path(name)
 
@@ -149,8 +220,8 @@ def test_unicode_caption_uses_utf8(tmp_path, monkeypatch):
     assert (tmp_path / "figure.txt").read_bytes().decode("utf-8").splitlines() == [text]
 
 
-def test_legacy_table_keys_are_read_without_rewriting_or_skipping_hashes(exported):
-    _, output, plan = exported
+def test_legacy_table_keys_are_read_without_rewriting_or_skipping_hashes(legacy_exported):
+    _, output, plan = legacy_exported
     table = output / "tables" / "probe.csv"
     write_rows(table, ["epsilon", "value"], [[0.4, 1.0]])
     atomic_json(output / "report.json", dict(missing=[], completed=2, planned=2))
@@ -166,9 +237,9 @@ def test_legacy_table_keys_are_read_without_rewriting_or_skipping_hashes(exporte
     manifest_path = output / "analysis_manifest.json"
     before = manifest_path.read_bytes()
     analysis = figures.Analysis(output)
-    assert analysis.has("probe.csv")
-    assert analysis.rows("probe.csv", 0.4) == [dict(epsilon=0.4, value=1.0)]
+    assert analysis.has("probe")
+    assert analysis.rows("probe", 0.4) == [dict(epsilon=0.4, value=1.0)]
     assert manifest_path.read_bytes() == before
     table.write_bytes(b"changed table")
     with pytest.raises(ProtocolError, match="analysis table changed"):
-        figures.Analysis(output).rows("probe.csv", 0.4)
+        figures.Analysis(output).rows("probe", 0.4)

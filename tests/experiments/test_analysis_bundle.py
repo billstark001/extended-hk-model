@@ -1,4 +1,4 @@
-"""CSV identity, incremental invalidation and genuine raw-free rendering boundaries."""
+"""Database identity, incremental invalidation and raw-free rendering boundaries."""
 
 import json
 
@@ -8,9 +8,12 @@ import pytest
 from common.experiments.artifacts import ArtifactCache
 from common.experiments.plans import freeze_plan
 from common.io.records import read_record, write_record
+from common.runtime.failures import ProtocolError
+from common.storage.documents import DocumentStore
 from experiments.paper_theory.evidence.analyze import analyze
 from experiments.paper_theory.evidence.bundle import Bundle, export_raw
 from experiments.paper_theory.evidence.design import design
+from experiments.paper_theory.evidence.storage import DATABASE, OBS_NAMESPACE
 from tests.experiments.test_theory_named_tasks import synthetic_records
 from theory.variation import components, with_loio
 
@@ -37,7 +40,7 @@ def test_variance_components_keep_negative_corrections_and_exact_identities():
         assert changed[key] == pytest.approx(9 * value, abs=1e-12)
 
 
-def test_csv_export_roundtrips_all_native_arrays_and_authenticates_changes(tmp_path):
+def test_database_export_roundtrips_all_native_arrays_and_authenticates_changes(tmp_path):
     plan = design("smoke_scaling")
     # Two numerical grids ensure native shape and dtype values are preserved.
     plan = {**plan, "tasks": plan["tasks"][:2]}
@@ -53,15 +56,21 @@ def test_csv_export_roundtrips_all_native_arrays_and_authenticates_changes(tmp_p
             for name in original.files:
                 if name not in ("metadata", "diagnostics"):
                     np.testing.assert_array_equal(case[name], original[name])
-    before = {k: v for k, v in bundle.manifest["files"].items()}
+    before = dict(bundle.manifest["documents"])
+    bundle.close()
     export_raw(raw, out)
     after = Bundle(out)
     assert after.manifest["reused_records"] == 2
-    assert after.manifest["files"] == before
-    file = after.manifest["records"][plan["tasks"][0]["id"]]["series"][0]
-    (out / file).write_bytes(b"broken CSV")
-    with pytest.raises(ValueError, match="CSV content changed"):
-        Bundle(out).case(plan["tasks"][0])
+    assert after.manifest["documents"] == before
+    reference = after.manifest["records"][plan["tasks"][0]["id"]]["series"][0]
+    after.close()
+    with DocumentStore(out / DATABASE) as store:
+        with store.connection:
+            store.connection.execute("UPDATE documents SET body=? WHERE namespace=? AND key=?",
+                                     ('"broken document"', OBS_NAMESPACE, reference["document"]))
+    with Bundle(out) as changed:
+        with pytest.raises(ProtocolError, match="observation document content changed"):
+            changed.case(plan["tasks"][0])
 
 
 def test_incremental_statistics_invalidate_only_changed_configuration_and_force_all(tmp_path):
@@ -77,7 +86,7 @@ def test_incremental_statistics_invalidate_only_changed_configuration_and_force_
     analyze(raw, out)
     second = json.loads((out / "analysis_manifest.json").read_text())
     assert second["cache"] == {"computed": 0, "reused": count, "forced": False}
-    # One scientific record changes; unrelated configurations and pair CSVs survive.
+    # One scientific record changes; unrelated configurations and prediction documents survive.
     task = plan["tasks"][0]
     path = raw / "micro" / "raw" / (task["id"] + ".msgpack.lz4")
     record = read_record(path)
@@ -97,7 +106,7 @@ def test_incremental_statistics_invalidate_only_changed_configuration_and_force_
     assert forced["tables"] == hashes
 
 
-def test_record_metadata_changes_invalidate_statistics_without_csv_changes(tmp_path):
+def test_record_metadata_changes_invalidate_statistics_without_array_changes(tmp_path):
     plan = design("smoke_scaling")
     plan = {**plan, "tasks": plan["tasks"][:2]}
     raw, out = tmp_path / "raw", tmp_path / "local"
@@ -110,7 +119,7 @@ def test_record_metadata_changes_invalidate_statistics_without_csv_changes(tmp_p
     assert analyze(out)["early_stopped_measure"] == 1
     updated = json.loads((out / "analysis_manifest.json").read_text())
     assert updated["cache"]["computed"] == 1
-    assert json.loads((out / "data_manifest.json").read_text())["files"] == manifest["files"]
+    assert json.loads((out / "data_manifest.json").read_text())["documents"] == manifest["documents"]
 
 
 def test_artifact_cache_never_commits_failed_or_corrupt_computations(tmp_path):

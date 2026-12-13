@@ -61,9 +61,9 @@ def _tables(near_groups):
             )
         )
     return {
-        "population_outcomes.csv": outcomes,
-        "micro_branches.csv": predictions,
-        "population_structure.csv": structure,
+        "population_outcomes": outcomes,
+        "micro_branches": predictions,
+        "population_structure": structure,
     }
 
 
@@ -83,11 +83,11 @@ def test_selection_retains_every_branch_without_requiring_six_historical_outcome
 def test_fresh_selection_still_rejects_incomplete_or_inconsistent_scientific_inputs(mutation):
     tables = deepcopy(_tables(1))
     if mutation == "missing":
-        tables["population_outcomes.csv"].pop()
+        tables["population_outcomes"].pop()
     elif mutation == "duplicate":
-        tables["population_outcomes.csv"][-1] = tables["population_outcomes.csv"][0]
+        tables["population_outcomes"][-1] = tables["population_outcomes"][0]
     else:
-        tables["micro_branches.csv"][0]["micro_variance"] = 0.5
+        tables["micro_branches"][0]["micro_variance"] = 0.5
     with pytest.raises(ValueError):
         figures.selected_outcomes(tables)
 

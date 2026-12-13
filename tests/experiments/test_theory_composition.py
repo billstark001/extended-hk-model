@@ -8,17 +8,30 @@ import numpy as np
 import pytest
 
 from common.experiments.plans import freeze_plan
+from common.experiments.artifacts import ArtifactStage
 from common.io.json import atomic_json, fingerprint
 from common.io.records import read_record, write_record
+from common.storage.documents import DocumentStore
 from experiments.paper_theory.evidence.analyze import analyze
 from experiments.paper_theory.evidence.bundle import Bundle, export_raw
 from experiments.paper_theory.evidence.composition import compose_sources
 from experiments.paper_theory.evidence.design import design
+from experiments.paper_theory.evidence.storage import DATABASE
 from tests.experiments.test_pair_overlay import create as create_overlay
 from tests.experiments.test_pair_overlay import evidence as _overlay_evidence
 from tests.experiments.test_theory_named_tasks import synthetic_records
 
 evidence = _overlay_evidence
+
+
+def table_names(directory):
+    with DocumentStore(directory / DATABASE, readonly=True) as store:
+        return set(ArtifactStage.load(store, namespace="theory-analysis", key="tables").names())
+
+
+def table_rows(directory, name):
+    with DocumentStore(directory / DATABASE, readonly=True) as store:
+        return list(ArtifactStage.load(store, namespace="theory-analysis", key="tables").rows(name))
 
 
 def source(tmp_path, name, kinds, *, legacy=False, changes=None):
@@ -45,15 +58,15 @@ def test_source_parts_join_by_full_initial_state_and_preserve_original_tasks(tmp
     })
     output = tmp_path / "analysis"
     report = analyze(output=output, sources=[f"micro={old}", f"pair={new}"])
-    bundle = Bundle(output)
     assert report["micro"] == report["pair"] == report["matched_comparisons"] == 1
-    assert bundle.tasks[micro[0]["id"]] == micro[0]
-    comparisons = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
-    assert len(comparisons) == 1
-    record = bundle.record(comparisons[0], fields=False)
+    with Bundle(output) as bundle:
+        assert bundle.tasks[micro[0]["id"]] == micro[0]
+        comparisons = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
+        assert len(comparisons) == 1
+        record = bundle.record(comparisons[0], fields=False)
     assert record["micro_task"] == micro[0]
     assert record["task"]["parameters"] == pair[0]["parameters"]
-    assert (output / "tables" / "conditional_means.csv").is_file()
+    assert "conditional_means" in table_names(output)
     old.rename(tmp_path / "old_offline")
     new.rename(tmp_path / "new_offline")
     relocated = tmp_path / "relocated"
@@ -84,12 +97,12 @@ def test_explicit_pair_source_never_fills_missing_matches_from_embedded_pair(tmp
     output = tmp_path / "unmatched"
     report = analyze(output=output, sources=[f"micro={old}", f"pair={new}"])
     assert report["matched_comparisons"] == 0
-    task = Bundle(output).analysis_tasks()[micro[0]["id"]]
-    assert task["unpaired"]
-    assert "pair" not in Bundle(output).record(task, fields=False)["result"]
-    assert (output / "tables" / "micro_energy.csv").is_file()
-    assert (output / "tables" / "pair_energy.csv").is_file()
-    assert not (output / "tables" / "conditional_means.csv").exists()
+    with Bundle(output) as bundle:
+        task = bundle.analysis_tasks()[micro[0]["id"]]
+        assert task["unpaired"]
+        assert "pair" not in bundle.record(task, fields=False)["result"]
+    assert {"micro_energy", "pair_energy"}.issubset(table_names(output))
+    assert "conditional_means" not in table_names(output)
 
 
 @pytest.mark.parametrize("change", [{"epsilon": 0.3}, {"horizon": 0.1}])
@@ -98,8 +111,8 @@ def test_physical_or_window_mismatch_cannot_create_matched_evidence(tmp_path, ch
     pair, _ = source(tmp_path, "pair", ["pair"], changes=change)
     output = tmp_path / "output"
     compose_sources([f"micro={micro}", f"pair={pair}"], output)
-    bundle = Bundle(output)
-    assert not any(t.get("comparison") for t in bundle.analysis_tasks().values())
+    with Bundle(output) as bundle:
+        assert not any(t.get("comparison") for t in bundle.analysis_tasks().values())
 
 
 def test_different_recording_grids_allow_energy_comparisons_without_inventing_cdf_fields(tmp_path):
@@ -107,15 +120,15 @@ def test_different_recording_grids_allow_energy_comparisons_without_inventing_cd
     prediction, _ = source(tmp_path, "new_pair", ["pair"], changes={"bins": 7})
     output = tmp_path / "analysis"
     report = analyze(output=output, sources=[f"micro={micro}", f"pair={prediction}"])
-    bundle = Bundle(output)
-    views = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
-    assert report["matched_comparisons"] == len(views) == 1
-    assert not views[0]["comparison_grid_compatible"]
-    record = bundle.record(views[0])
+    with Bundle(output) as bundle:
+        views = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
+        assert report["matched_comparisons"] == len(views) == 1
+        assert not views[0]["comparison_grid_compatible"]
+        record = bundle.record(views[0])
     assert record["micro_task"]["parameters"]["bins"] != record["task"]["parameters"]["bins"]
-    assert (output / "tables" / "matched_curves_by_peaks.csv").is_file()
-    assert not (output / "tables" / "population_variation.csv").exists()
-    assert not (output / "tables" / "representative_fields.csv").exists()
+    names = table_names(output)
+    assert "matched_curves_by_peaks" in names
+    assert not {"population_variation", "representative_fields"} & names
 
 
 def test_conflicting_task_producer_is_rejected_instead_of_pooled(tmp_path):
@@ -131,7 +144,7 @@ def test_single_micro_part_is_useful_without_a_prediction(tmp_path):
     root, _ = source(tmp_path, "micro", ["micro"])
     report = analyze(root, tmp_path / "output")
     assert report["micro"] == 1 and report["pair"] == report["matched_comparisons"] == 0
-    assert (tmp_path / "output" / "tables" / "micro_summary.csv").is_file()
+    assert "micro_summary" in table_names(tmp_path / "output")
 
 
 def test_pair_export_preserves_nested_scientific_diagnostics_and_trace_arrays(tmp_path):
@@ -146,9 +159,10 @@ def test_pair_export_preserves_nested_scientific_diagnostics_and_trace_arrays(tm
         "source_expected_second": np.array([0.125, 0.625]),
     }}
     write_record(path, task, record["result"])
-    output = tmp_path / "csv"
+    output = tmp_path / "portable"
     export_raw(root, output)
-    restored = Bundle(output).prediction(task, fields=False)["result"]["pair"]
+    with Bundle(output) as bundle:
+        restored = bundle.prediction(task, fields=False)["result"]["pair"]
     assert restored["axis"] == [-0.5, 0.5]
     assert restored["diagnostics"]["moving"]["last_step_ledger"]["source_expected_first"] == [0.25, 0.75]
 
@@ -160,10 +174,10 @@ def test_portable_overlay_is_an_explicit_dual_producer_analysis_source(evidence,
     report = analyze(output=output, sources=[str(root)])
     assert report["micro"] == report["matched_comparisons"] == 2
     assert report["pair"] == 1
-    bundle = Bundle(output)
-    comparisons = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
-    assert len(comparisons) == 2
-    assert all(t["micro_producer"] != t["pair_producer"] for t in comparisons)
+    with Bundle(output) as bundle:
+        comparisons = [t for t in bundle.analysis_tasks().values() if t.get("comparison")]
+        assert len(comparisons) == 2
+        assert all(t["micro_producer"] != t["pair_producer"] for t in comparisons)
     root.rename(tmp_path / "overlay_offline")
     assert analyze(output, force=True)["matched_comparisons"] == 2
 
@@ -186,6 +200,6 @@ def test_micro_selector_does_not_import_its_legacy_paired_prediction(tmp_path):
     output = tmp_path / "micro_only"
     report = analyze(output=output, sources=[f"micro={old}"])
     assert report["micro"] == 1 and report["matched_comparisons"] == 0
-    bundle = Bundle(output)
-    assert not bundle.manifest["pairs"]
-    assert "pair" not in bundle.record(bundle.tasks[tasks[0]["id"]], fields=False)["result"]
+    with Bundle(output) as bundle:
+        assert not bundle.manifest["pairs"]
+        assert "pair" not in bundle.record(bundle.tasks[tasks[0]["id"]], fields=False)["result"]

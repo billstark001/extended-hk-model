@@ -1,6 +1,5 @@
 """Method-aware matched comparisons, stratified by recorded terminal peak count."""
 
-import csv
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -10,13 +9,14 @@ import numpy as np
 from matplotlib.lines import Line2D
 
 from common.plotting.figures import save
+from common.io.tables import write_dict_rows
 
 from .figure_style import COLORS, LABELS, RULES, publication_style
 from .protocol import KERNELS
 from .solver_observations import method_identity
 
-CURVES = "matched_curves_by_peaks.csv"
-AREAS = "conditional_means_by_peaks.csv"
+CURVES = "matched_curves_by_peaks"
+AREAS = "conditional_means_by_peaks"
 CATEGORIES = ("same_peaks", "different_peaks", "unknown")
 TITLES = {"same_peaks": "Same terminal peak count", "different_peaks": "Different terminal peak counts",
           "unknown": "Terminal peak count unavailable"}
@@ -285,10 +285,7 @@ def render(tables, output, *, parameters=None, representation="moving_moment_v1"
         "node_lower", "node_upper", "edge_lower", "edge_upper", "edge_to_node_lower", "edge_to_node_upper")}
                   for row in areas]
     columns = list(dict.fromkeys(key for row in group_rows for key in row))
-    with (output / "matched_peak_groups.csv").open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(group_rows)
+    write_dict_rows(output / "matched_peak_groups.csv", group_rows, fields=columns)
     methods = sorted({_method(row) for row in (*curves, *areas)})
     result = {
         "parameters": selection, "moving_representation_version": representation,

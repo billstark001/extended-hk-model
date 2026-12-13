@@ -5,7 +5,7 @@ These renderers contain no observed data and never execute a model.
 
 from __future__ import annotations
 
-import csv
+from common.io.tables import write_dict_rows
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -59,12 +59,6 @@ def save(fig, output, name):
     plt.close(fig)
 
 
-def write_rows(output, name, rows, *, fields=None):
-    with (output / name).open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]) if rows else list(fields or ()))
-        writer.writeheader()
-        writer.writerows(rows)
-
 
 def conditions():
     return [
@@ -85,7 +79,7 @@ def recommendation(tables, output, *, parameters=None):
 
 def response_factors(tables, output):
     rows = select(
-        tables["conditional_means.csv"],
+        tables["conditional_means"],
         population=500,
         bins=161,
         quadrature=33,
@@ -166,8 +160,8 @@ def response_factors(tables, output):
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=5, frameon=False)
     save(fig, output, "response_factors")
-    write_rows(output, "response_factors.csv", derived)
-    write_rows(output, "area_prediction_errors.csv", errors)
+    write_dict_rows(output / "response_factors.csv", derived)
+    write_dict_rows(output / "area_prediction_errors.csv", errors)
     ratio_ranges = {
         f"{epsilon:g}": {
             channel: {
@@ -202,7 +196,7 @@ def response_factors(tables, output):
 
 
 def selected_outcomes(tables):
-    terminal = select(tables["population_outcomes.csv"], epsilon=0.4, tau=120)
+    terminal = select(tables["population_outcomes"], epsilon=0.4, tau=120)
     if len(terminal) != 256:
         raise ValueError("terminal outcome selection must contain all 256 central-confidence processes")
     keys = ("dynamics", "recommender", "steepness", "population", "initial")
@@ -225,7 +219,7 @@ def selected_outcomes(tables):
             raise ValueError("each selected initial state must retain all four processes")
         for item in processes:
             prediction = one(
-                tables["micro_branches.csv"],
+                tables["micro_branches"],
                 **common,
                 branch=item["branch"],
                 epsilon=0.4,
@@ -249,7 +243,7 @@ def selected_outcomes(tables):
 
 
 def structure(tables, output):
-    rows = select(tables["population_structure.csv"], epsilon=0.2, tau=120)
+    rows = select(tables["population_structure"], epsilon=0.2, tau=120)
     groups, outcomes = selected_outcomes(tables)
     fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55), width_ratios=(1, 1, 1.12), layout="constrained")
     for ax, metric, title, ylabel, boundary in zip(
@@ -351,14 +345,13 @@ def structure(tables, output):
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
     save(fig, output, "structure")
-    write_rows(
-        output,
-        "selected_process_outcomes.csv",
+    write_dict_rows(
+        output / "selected_process_outcomes.csv",
         outcomes,
         fields=(*keys, "branch", "micro_variance", "map_variance", "near_consensus"),
     )
     group_rows = [dict(group=index + 1, **dict(zip(keys, values))) for index, values in enumerate(groups)]
-    write_rows(output, "selected_initial_groups.csv", group_rows, fields=("group", *keys))
+    write_dict_rows(output / "selected_initial_groups.csv", group_rows, fields=("group", *keys))
     return {
         "structure_selection": "epsilon=0.2; r=2; tau=120; all four population sizes",
         "outcome_selection": "all epsilon=.4 initial-state groups containing any near-consensus process at tau=120; all four processes per selected state; no required number of near-consensus outcomes",
@@ -371,7 +364,7 @@ def structure(tables, output):
 
 
 def variability(tables, output):
-    rows = select(tables["population_variation.csv"], population=2000, tau=120)
+    rows = select(tables["population_variation"], population=2000, tau=120)
     components = ("process_variance", "initial_variance_corrected", "conditional_bias_squared_corrected")
     labels = (r"Process variance $W$", r"Initial-state variation $I$", r"Residual $\widehat{\mathrm{Err}}_{\rm mean}$")
     fig, axes = plt.subplots(2, 3, figsize=(7.1, 3.45), sharex=True, layout="constrained")
@@ -420,10 +413,10 @@ def variability(tables, output):
 
 def matched_compact(tables, output):
     rows = select(
-        tables["matched_curves.csv"], epsilon=0.4, population=500, bins=161, quadrature=33, horizon=480, processes=8
+        tables["matched_curves"], epsilon=0.4, population=500, bins=161, quadrature=33, horizon=480, processes=8
     )
     areas = select(
-        tables["conditional_means.csv"],
+        tables["conditional_means"],
         epsilon=0.4,
         population=500,
         bins=161,
@@ -553,19 +546,19 @@ def render(tables, output, *, include=None):
     output.mkdir(parents=True, exist_ok=True)
     figures = {}
     with plt.rc_context(settings):
-        if all(name in tables for name in ("mean_release.csv", "recommendation.csv")) and (
+        if all(name in tables for name in ("mean_release", "recommendation")) and (
             include is None or "recommendation" in include
         ):
             figures["recommendation"] = recommendation(tables, output)
-        if "conditional_means.csv" in tables and (include is None or "response_factors" in include):
+        if "conditional_means" in tables and (include is None or "response_factors" in include):
             figures["response_factors"] = response_factors(tables, output)
         if all(
-            name in tables for name in ("population_structure.csv", "population_outcomes.csv", "micro_branches.csv")
+            name in tables for name in ("population_structure", "population_outcomes", "micro_branches")
         ) and (include is None or "structure" in include):
             figures["structure"] = structure(tables, output)
-        if "population_variation.csv" in tables and (include is None or "variability" in include):
+        if "population_variation" in tables and (include is None or "variability" in include):
             figures["variability"] = variability(tables, output)
-        if all(name in tables for name in ("conditional_means.csv", "matched_curves.csv")) and (
+        if all(name in tables for name in ("conditional_means", "matched_curves")) and (
             include is None or "matched" in include
         ):
             figures["matched"] = matched_compact(tables, output)

@@ -151,7 +151,8 @@ def test_actual_support_comparison_does_not_invent_a_uniform_native_axis():
 def test_mixed_method_native_bundle_relocates_and_plots_without_raw_solver_inputs(tmp_path):
     from common.experiments.plans import freeze_plan
     from experiments.paper_theory.evidence.analyze import analyze
-    from experiments.paper_theory.evidence.bundle import csv_rows, export_raw
+    from experiments.paper_theory.evidence.bundle import Bundle, export_raw
+    from experiments.paper_theory.evidence.figures import Analysis
     from experiments.paper_theory.evidence.figures import plot
 
     plan = mixed_method_plan()
@@ -173,15 +174,18 @@ def test_mixed_method_native_bundle_relocates_and_plots_without_raw_solver_input
         np.savez(raw / (t["id"] + ".npz"), **data)
     bundle = tmp_path / "bundle"
     export_raw(source, bundle)
-    tasks = list(csv_rows(bundle / "data" / "tasks.csv"))
-    assert {r["opinion_method"] for r in tasks} == {"", "measure_moving"}
+    with Bundle(bundle) as exported:
+        tasks = list(exported.tasks.values())
+        assert {r["parameters"].get("opinion_method", "measure") for r in tasks} == {"measure", "measure_moving"}
     relocated = tmp_path / "relocated"
     shutil.copytree(bundle, relocated)
     report = analyze(relocated)
     assert report["planned"] == report["completed"] == 2
     assert not report["missing"]
-    assert len(list(csv_rows(relocated / "tables" / "solver_method_comparisons.csv"))) == 1
-    summaries = list(csv_rows(relocated / "tables" / "solver_summary.csv"))
+    analysis = Analysis(relocated)
+    assert len(analysis.rows("solver_method_comparisons", None)) == 1
+    summaries = analysis.rows("solver_summary", None)
+    analysis.close()
     assert {int(r["native_slots"]) for r in summaries} == {9, 18}
     destination = plot(relocated)
     assert (destination / "energy_001.png").is_file()

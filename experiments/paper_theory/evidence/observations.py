@@ -10,7 +10,7 @@ import numpy as np
 from common.statistics import bootstrap_weights
 from theory.variation import with_loio
 
-from .bundle import csv_stream
+from common.io.tables import csv_stream
 
 
 def method_metadata(parameters):
@@ -79,12 +79,12 @@ def independent_observations(bundle, tasks, tables):
             "micro_producer": task.get("micro_producer", ""), "pair_producer": task.get("pair_producer", ""),
         }
         for frame in frames:
-            tables.add(kind + "_energy.csv", {
+            tables.add(kind + "_energy", {
                 **md, "step": frame["step"], "tau": frame["time"] * p["alpha"],
                 **{name + "_energy": frame[prefix + name + "_energy"] for name in ("node", "edge")},
             })
         final = frames[-1]
-        tables.add(kind + "_summary.csv", {
+        tables.add(kind + "_summary", {
             **md, "observed_horizon_tau": final["time"] * p["alpha"],
             **{name: final.get(prefix + name, "") for name in ("variance", "discordant", "node_energy", "edge_energy")},
         })
@@ -92,14 +92,21 @@ def independent_observations(bundle, tasks, tables):
 
 class Tables:
     def __init__(self, root):
+        from common.experiments.artifacts import ArtifactStage
+
+        self.stage = root if isinstance(root, ArtifactStage) else None
         self.root, self.stack, self.writers = root, ExitStack(), {}
 
     def __enter__(self):
         return self
 
     def add(self, name, row):
+        if self.stage is not None:
+            self.stage.add(name, row)
+            return
         if name not in self.writers:
-            path = self.root / name
+            suffix = ".csv.gz" if name in {"representative_edges", "representative_native_edges"} else ".csv"
+            path = self.root / (name + suffix)
             path.parent.mkdir(parents=True, exist_ok=True)
             handle = self.stack.enter_context(csv_stream(path, "wt"))
             writer = csv.DictWriter(handle, list(row))
@@ -108,6 +115,10 @@ class Tables:
         self.writers[name].writerow(row)
 
     def __exit__(self, *args):
+        if self.stage is not None:
+            if args[0] is None:
+                self.stage.flush()
+            return
         self.stack.close()
 
 
@@ -134,7 +145,7 @@ def matched_bands(records, protocol, tables):
             pair = np.interp(tau, pt, [f[channel + "_energy"] for f in first["pair"]["frames"]])
             for i, at in enumerate(tau):
                 tables.add(
-                    "matched_curves.csv",
+                    "matched_curves",
                     {
                         **p,
                         "initial": t["initial"],
@@ -191,7 +202,7 @@ def representative_fields(records, protocol, tables):
                     raise ValueError("representative release requires positive amplitude")
                 for time, raw in zip(times, energy):
                     tables.add(
-                        "representative_response.csv",
+                        "representative_response",
                         {
                             "epsilon": p["epsilon"],
                             "opinion_method": p.get("opinion_method", "measure"),
@@ -236,12 +247,12 @@ def representative_fields(records, protocol, tables):
             }
             for i, x in enumerate(axis):
                 tables.add(
-                    "representative_nodes.csv",
+                    "representative_nodes",
                     {**md, "bin": i, "x": float(x), "mass": float(rho[i]), "density": float(rho[i] / dx)},
                 )
                 for j, y in enumerate(axis):
                     tables.add(
-                        "representative_edges.csv.gz",
+                        "representative_edges",
                         {
                             **md,
                             "i": i,
@@ -261,10 +272,10 @@ def representative_fields(records, protocol, tables):
                 "representation": "actual_atoms",
             }
             for i, x in enumerate(positions):
-                tables.add("representative_native_nodes.csv", {**md, "support": i, "x": float(x), "mass": float(rho[i])})
+                tables.add("representative_native_nodes", {**md, "support": i, "x": float(x), "mass": float(rho[i])})
                 for j, y in enumerate(positions):
                     tables.add(
-                        "representative_native_edges.csv.gz",
+                        "representative_native_edges",
                         {**md, "i": i, "j": j, "x": float(x), "y": float(y), "mass": float(edge[i, j])},
                     )
 
@@ -337,7 +348,7 @@ def population_variation(records, tables):
                     yf.append((np.cumsum(rho), np.cumsum(np.cumsum(edge, axis=0), axis=1).ravel()))
                     ys.append((f["exact_variance"], excess(f)))
                     tables.add(
-                        "population_outcomes.csv",
+                        "population_outcomes",
                         {
                             **p,
                             "tau": at,
@@ -363,7 +374,7 @@ def population_variation(records, tables):
                 ):
                     raise ValueError("MSE != W+B²")
                 tables.add(
-                    "population_variation.csv",
+                    "population_variation",
                     {
                         **p,
                         "tau": at,
@@ -381,7 +392,7 @@ def population_variation(records, tables):
                 estimates = means[draws].mean(1)
                 low, high = np.quantile(estimates, [0.025, 0.975])
                 tables.add(
-                    "population_structure.csv",
+                    "population_structure",
                     {
                         **p,
                         "tau": at,

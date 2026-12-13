@@ -1,8 +1,12 @@
 """Write heterogeneous rows without dropping fields."""
 
 import csv
+import gzip
+import io
 import json
 import math
+from contextlib import contextmanager
+from pathlib import Path
 
 from common.io.atomic import atomic_path
 
@@ -18,6 +22,62 @@ def csv_dict_reader(stream):
     """
     csv.field_size_limit(max(csv.field_size_limit(), CSV_FIELD_LIMIT))
     return csv.DictReader(stream)
+
+
+@contextmanager
+def csv_stream(path, mode):
+    """Read historical CSV or explicitly export deterministic gzip CSV."""
+    if str(path).endswith('.gz'):
+        with gzip.GzipFile(filename=str(path), mode=mode[0] + 'b', compresslevel=3, mtime=0) as binary:
+            with io.TextIOWrapper(binary, encoding='utf-8', newline='') as handle:
+                yield handle
+    else:
+        with open(path, mode, encoding='utf-8', newline='') as handle:
+            yield handle
+
+
+def csv_rows(path):
+    """Stream historical or explicitly exported scientific CSV rows."""
+    with csv_stream(path, 'rt') as handle:
+        yield from csv_dict_reader(handle)
+
+
+def parse_csv_scalar(value):
+    """Decode established scientific CSV cells without rounding integer IDs."""
+    if value == '':
+        return None
+    if value in ('True', 'False'):
+        return value == 'True'
+    try:
+        return int(value)
+    except ValueError:
+        try:
+            return float(value)
+        except ValueError:
+            return value
+
+
+def write_rows(path, keys, rows):
+    """Explicit CSV export preserving the established scalar cell contract.
+
+    Unlike write_csv's structured derived-table protocol, this writes ordinary
+    row sequences, retaining float round trips and blank missing cells.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_stream(path, 'wt') as handle:
+        writer = csv.writer(handle)
+        writer.writerow(keys)
+        writer.writerows(rows)
+
+
+def write_dict_rows(path, rows, *, fields=None):
+    """Export scientific row mappings through the shared round-trip CSV writer."""
+    if fields is None:
+        rows = list(rows)
+        fields = list(dict.fromkeys(key for row in rows for key in row))
+    fields = list(fields)
+    write_rows(path, fields, ([row.get(key, "") for key in fields] for row in rows))
 
 
 def _csv_value(value):

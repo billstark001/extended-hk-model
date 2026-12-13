@@ -11,7 +11,7 @@ from common.experiments.plans import freeze_plan
 from common.io.json import fingerprint
 from common.io.records import write_record
 from common.runtime.failures import ProtocolError
-from experiments.paper_theory.evidence.bundle import Bundle, csv_rows, export_raw
+from experiments.paper_theory.evidence.bundle import Bundle, export_raw
 from experiments.paper_theory.evidence.observations import actual_fields, comparison_fields
 from theory.parameters import Parameters
 from theory.runtime.archives import save_result
@@ -119,9 +119,10 @@ def test_npz_and_relocated_bundle_retain_native_shapes_and_actual_first_energy(t
     for task in tasks:
         save_result(source / "measure" / "raw" / (task["id"] + ".npz"), task, _measure_result(task["id"] == "measure_moving"))
     export_raw(source, output)
-    task_rows = list(csv_rows(output / "data" / "tasks.csv"))
-    assert task_rows[0]["opinion_method"] == ""
-    assert task_rows[1]["opinion_method"] == "measure_moving"
+    with Bundle(output) as exported:
+        task_rows = list(exported.tasks.values())
+        assert task_rows[0]["parameters"].get("opinion_method", "measure") == "measure"
+        assert task_rows[1]["parameters"]["opinion_method"] == "measure_moving"
     relocated = tmp_path / "relocated"
     output.rename(relocated)
     source.rename(tmp_path / "unavailable")
@@ -136,13 +137,10 @@ def test_npz_and_relocated_bundle_retain_native_shapes_and_actual_first_energy(t
     assert case["snapshot_moving_ledgers"][1]["compressed"]["mass"] == 1.0
     assert json.loads(case["snapshot_moving_ledgers_json"][1])["source_expected_first"] == [-0.29, 0.29]
     np.testing.assert_array_equal(case["snapshot_moving_ledger_steps"], [0, 1])
-    assert any("moving_ledgers_json" in name for name in bundle.dependencies(tasks)["files"])
-    # Schema 1 remains readable through the compatibility reader.
-    manifest = relocated / "data_manifest.json"
-    payload = json.loads(manifest.read_text())
-    payload["schema"] = 1
-    manifest.write_text(json.dumps(payload))
-    np.testing.assert_array_equal(Bundle(relocated).case(tasks[1])["snapshot_native_masses"], [[0.2, 0.8], [0.2, 0.8]])
+    ledger_ref = bundle.manifest["records"][tasks[1]["id"]]["structured"]["snapshot_moving_ledgers_json"]
+    assert ledger_ref["document"] in bundle.dependencies(tasks)["documents"]
+    np.testing.assert_array_equal(case["snapshot_native_masses"], [[0.2, 0.8], [0.2, 0.8]])
+    bundle.close()
 
 
 def test_trace_bundle_retains_positions_projection_and_trace_identity(tmp_path):
@@ -191,7 +189,7 @@ def _large_ledger(bins=321):
     }
 
 
-def test_b321_snapshot_ledger_exceeding_default_csv_cap_roundtrips(tmp_path):
+def test_b321_snapshot_ledger_roundtrips_in_typed_document(tmp_path):
     csv.field_size_limit(131072)
     bins = 321
     p = Parameters(opinion_method="measure_moving", bins=bins, alpha=.1, horizon=.2, degree=1)
