@@ -12,6 +12,7 @@ from common.io.json import atomic_json, fingerprint, sha
 from common.storage.documents import encode_document
 from common.storage.tables import (
     ROW_DOCUMENT_CHUNKS,
+    ROW_DOCUMENT_FORMAT,
     TABLE_CHUNK_ROWS,
     append_row_documents,
     empty_row_documents,
@@ -39,6 +40,39 @@ class ArtifactStage:
         self._pending.pop(name, None)
         self.tables[name] = write_row_documents(self.store, rows)
         return self.tables[name]["row_count"]
+
+    def concatenate(self, name, sources):
+        """Replace a table with ordered references to same-database source chunks.
+
+        The source indexes must already belong to this experiment. No rows are
+        decoded or rewritten here; readers and fingerprints authenticate the
+        referenced chunks through the ordinary typed-table reader.
+        """
+        if not isinstance(name, str) or not name:
+            raise ValueError("derived table names must be nonempty strings")
+        sources = list(sources)
+        if any(source.store.path != self.store.path for source in sources):
+            raise ValueError("concatenated tables must share the same experiment database")
+        result = empty_row_documents()
+        for source in sources:
+            source._flush_table(name)
+            if name not in source.tables:
+                raise FileNotFoundError("missing derived table: " + name)
+            document = source.tables[name]
+            columns, chunks, count = (document.get(key) for key in ("columns", "chunks", "row_count"))
+            if (document.get("format") != ROW_DOCUMENT_FORMAT
+                    or not isinstance(columns, list) or any(not isinstance(column, str) for column in columns)
+                    or len(columns) != len(set(columns)) or not isinstance(chunks, list)
+                    or any(not isinstance(chunk, str) or len(chunk) != 64
+                           or any(character not in "0123456789abcdef" for character in chunk) for chunk in chunks)
+                    or not isinstance(count, int) or isinstance(count, bool) or count < 0):
+                raise ValueError("invalid concatenated typed table index")
+            result["columns"].extend(column for column in columns if column not in result["columns"])
+            result["chunks"].extend(chunks)
+            result["row_count"] += count
+        self._pending.pop(name, None)
+        self.tables[name] = result
+        return result["row_count"]
 
     def add(self, name, row):
         if not isinstance(name, str) or not name:

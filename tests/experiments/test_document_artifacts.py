@@ -134,3 +134,64 @@ def test_table_set_or_chunk_tampering_is_rejected(tmp_path):
         store.put(ROW_DOCUMENT_CHUNKS, chunk, {"columns": ["x"], "rows": [[2.0]]})
         with pytest.raises(ValueError, match="changed typed table chunk"):
             ArtifactStage.load(store)
+
+
+def test_concatenate_reuses_chunks_and_preserves_typed_rows_and_optional_columns(tmp_path, monkeypatch):
+    with DocumentStore(tmp_path / "experiment.sqlite") as store:
+        first, second, combined = (ArtifactStage(store) for _ in range(3))
+        first.write("result", ({"index": index, "flag": True, "seed": np.uint64(2**64 - 1)}
+                               for index in range(TABLE_CHUNK_ROWS + 1)))
+        second.write("result", [{"index": -1, "flag": False, "extra": float("nan"), "zero": -0.0}])
+        chunks = first.tables["result"]["chunks"] + second.tables["result"]["chunks"]
+        source_indexes = deepcopy([first.tables, second.tables])
+        documents_before = store.connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        # The merge must not encode or insert rows, even with different schemas.
+        with monkeypatch.context() as context:
+            context.setattr(store, "put", lambda *args: pytest.fail("concatenation rewrote a document"))
+            assert combined.concatenate("result", [first, second]) == TABLE_CHUNK_ROWS + 2
+        assert combined.tables["result"]["chunks"] == chunks
+        assert [first.tables, second.tables] == source_indexes
+        assert store.connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == documents_before
+        rows = list(combined.rows("result"))
+        assert [row["index"] for row in rows] == [*range(TABLE_CHUNK_ROWS + 1), -1]
+        assert rows[0]["flag"] is True and rows[-1]["flag"] is False
+        assert rows[0]["seed"] == 2**64 - 1 and rows[-1]["seed"] is None
+        assert rows[0]["extra"] is None and np.isnan(rows[-1]["extra"])
+        assert np.signbit(rows[-1]["zero"])
+        combined.publish()
+        assert ArtifactStage.load(store).fingerprints() == combined.fingerprints()
+
+
+def test_concatenate_flushes_pending_sources_and_replaces_target_without_aliasing(tmp_path):
+    with DocumentStore(tmp_path / "experiment.sqlite") as store:
+        first, second, combined = (ArtifactStage(store) for _ in range(3))
+        first.add("result", {"x": 1})
+        second.add("result", {"x": 2, "late": True})
+        combined.add("result", {"discarded": True})
+        combined.concatenate("result", [first, second, first])
+        assert list(combined.rows("result")) == [
+            {"x": 1, "late": None}, {"x": 2, "late": True}, {"x": 1, "late": None}]
+        first.add("result", {"x": 3})
+        first.flush()
+        assert combined.tables["result"]["row_count"] == 3
+        assert list(combined.rows("result"))[-1] == {"x": 1, "late": None}
+        combined.concatenate("result", [])
+        assert list(combined.rows("result")) == []
+
+
+def test_concatenate_rejects_cross_database_indexes_and_still_authenticates_chunks(tmp_path):
+    with DocumentStore(tmp_path / "experiment.sqlite") as store, DocumentStore(tmp_path / "other.sqlite") as other:
+        first, foreign, combined = ArtifactStage(store), ArtifactStage(other), ArtifactStage(store)
+        first.write("result", [{"x": 1}])
+        foreign.write("result", [{"x": 2}])
+        combined.write("result", [{"original": True}])
+        with pytest.raises(ValueError, match="same experiment database"):
+            combined.concatenate("result", [first, foreign])
+        assert list(combined.rows("result")) == [{"original": True}]
+        combined.concatenate("result", [first])
+        chunk = first.tables["result"]["chunks"][0]
+        store.put(ROW_DOCUMENT_CHUNKS, chunk, {"columns": ["x"], "rows": [[9]]})
+        with pytest.raises(ValueError, match="changed typed table chunk"):
+            list(combined.rows("result"))
+        with pytest.raises(ValueError, match="changed typed table chunk"):
+            combined.fingerprints()

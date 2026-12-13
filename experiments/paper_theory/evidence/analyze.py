@@ -527,7 +527,7 @@ def merge_tables(parts, destination):
         for name in part.names():
             tables[name].append(part)
     for name, sources in tables.items():
-        destination.write(name, (row for source in sources for row in source.rows(name)))
+        destination.concatenate(name, sources)
 
 
 def code_identity(functions):
