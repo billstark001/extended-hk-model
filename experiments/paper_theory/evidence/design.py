@@ -17,6 +17,7 @@ REGISTRY = TaskRegistry(
         **{t: (t, False) for t in main_design.TOPICS},
         **{f"smoke_{t}": (t, True) for t in main_design.TOPICS},
         "network_snapshot": ("network_snapshot", False),
+        "population_micro": ("population", False),
     },
     {
         "main": main_design.TOPICS,
@@ -80,6 +81,10 @@ def design(
 
         plan = snapshot_design(horizon)
         return apply_selection(plan, selection) if selection is not None else plan
+    if profile == "population_micro":
+        from .population_micro import design as microscopic_design
+
+        return microscopic_design(horizon, selection=selection)
     selected = REGISTRY.select(profile)
     module = main_smoke_design if all(smoke for _, smoke in selected) else main_design
     # The two modules are independently typed; avoid losing their callable type.

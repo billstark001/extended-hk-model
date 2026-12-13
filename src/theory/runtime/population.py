@@ -27,7 +27,7 @@ def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
     if parameters.opinion_method == "measure_moving" and any(name.startswith("initial_") for name in options):
         raise ValueError("moving population pairs derive their actual initial state from the shared microscopic generator")
     raw = measure_request(task["id"], parameters, **options)
-    return {
+    payload: PopulationRequest = {
         "id": task["id"],
         "kind": "micro",
         "request": prepare_kinetic_request(raw),
@@ -50,6 +50,14 @@ def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
         "compact_records": True,
         **POPULATION_POLICIES,
     }
+    if task["kind"] == "micro" and "micro_stopping" in task:
+        stopping = task["micro_stopping"]
+        if stopping != {"mode": "ehk_natural"} or task.get("execution") != "micro_only":
+            raise ValueError("EHK natural stopping requires an explicit micro_only task")
+        if raw["steps"] > 20_000:
+            raise ValueError("EHK microscopic experiments are capped at 20000 completed updates")
+        payload["micro_stopping"] = stopping
+    return payload
 
 
 def pair_identity(task: MicroTask, binding: RuntimeBinding) -> PairIdentity:

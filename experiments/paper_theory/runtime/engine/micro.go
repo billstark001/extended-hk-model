@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gonum.org/v1/gonum/graph/simple"
 	"math"
+	"os"
 	"path/filepath"
 	"smp-meso/kinetic"
 	"smp-meso/protocol"
@@ -74,6 +75,9 @@ func makeMicro(t Task, ops []float64, graph *simple.DirectedGraph, seed uint64) 
 }
 
 func saveFullCheckpoint(scenario *simulation.Scenario, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
 	nativeSnapshotVectors = true
 	defer func() { nativeSnapshotVectors = false }()
 	return scenario.SaveCheckpointTo(path)
@@ -213,10 +217,33 @@ type MicroResult struct {
 	Pair         kinetic.TraceResult `json:"pair"`
 	Audits       []MicroAudit        `json:"audits"`
 	Outcome      *MicroOutcome       `json:"outcome,omitempty"`
+	Stopping     *microStopResult    `json:"stopping,omitempty"`
+	Checkpoint   *microCheckpointRef `json:"checkpoint,omitempty"`
+}
+
+type microStopResult struct {
+	Mode          string `json:"mode"`
+	ExecutedSteps int    `json:"executed_steps"`
+	MaxSteps      int    `json:"max_steps"`
+	StopReason    string `json:"stop_reason"`
+	StableSteps   int    `json:"stable_steps"`
+}
+
+type microCheckpointRef struct {
+	Path          string `json:"path"`
+	SHA256        string `json:"sha256"`
+	CompletedStep int    `json:"completed_step"`
+	StableSteps   int    `json:"stable_steps"`
+	InitialHash   string `json:"initial_hash"`
+	ProcessSeed   uint64 `json:"process_seed"`
 }
 
 func runMicro(t Task) (MicroResult, error) {
 	var out MicroResult
+	naturalStop := t.MicroStopping != nil
+	if naturalStop && (t.MicroStopping.Mode != "ehk_natural" || t.Kind != "micro_only" || t.Request.Steps > 20000) {
+		return out, fmt.Errorf("EHK natural stopping requires micro_only and at most 20000 completed updates")
+	}
 	if t.InitialRNG != "shared" && t.InitialRNG != "split" {
 		return out, fmt.Errorf("initial_rng must be shared or split")
 	}
@@ -329,12 +356,16 @@ func runMicro(t Task) (MicroResult, error) {
 	}
 	rewires := 0
 	for step := 0; step <= t.Request.Steps; step++ {
+		// Step updates SMP's original stability counter. Use its public halt
+		// predicate, including the strict >60 count, rather than reimplement it.
+		halted := naturalStop && m.NaturalStopReached()
+		terminal := step == t.Request.Steps || halted
 		if out.Outcome != nil {
 			if err := out.Outcome.observe(step, t.Request.Dynamics.Influence, t.Request.Dynamics.Tolerance, m.Model.GetOpinions()); err != nil {
 				return out, err
 			}
 		}
-		if t.CheckpointDir != "" && wanted[step] {
+		if t.CheckpointDir != "" && !naturalStop && wanted[step] {
 			path := filepath.Join(t.CheckpointDir, fmt.Sprintf("checkpoint-%09d.msgpack.lz4", step))
 			if err := saveFullCheckpoint(m, path); err != nil {
 				return out, fmt.Errorf("save full-state checkpoint: %w", err)
@@ -347,8 +378,8 @@ func runMicro(t Task) (MicroResult, error) {
 			}
 			out.Audits = append(out.Audits, a)
 		}
-		if wanted[step] || step == 0 || step%t.Request.RecordEvery == 0 || step == t.Request.Steps {
-			projected := !t.CompactRecords || wanted[step] || step == 0 || step == t.Request.Steps
+		if wanted[step] || step == 0 || step%t.Request.RecordEvery == 0 || terminal {
+			projected := !t.CompactRecords || wanted[step] || step == 0 || terminal
 			var edge []float64
 			f := kinetic.InspectionFrame{Time: float64(step), Step: step}
 			if projected {
@@ -356,7 +387,7 @@ func runMicro(t Task) (MicroResult, error) {
 				rho, edge = project(m.Model.GetOpinions(), m.Model.GetGraph(), t.Request.OpinionBins)
 				f = kinetic.DescribeState(axis, rho, edge, t.Request.Dynamics.Tolerance, t.Request.OutDegree)
 				f.Time, f.Step = float64(step), step
-				if wanted[step] || step == t.Request.Steps || t.RecordPolicy == "population" {
+				if wanted[step] || terminal || t.RecordPolicy == "population" {
 					f.Rho, f.Edge = rho, edge
 				}
 			}
@@ -390,7 +421,7 @@ func runMicro(t Task) (MicroResult, error) {
 						}
 					}
 				}
-				if !wanted[step] && step != t.Request.Steps {
+				if !wanted[step] && !terminal {
 					f.Edge = nil
 				}
 			}
@@ -402,10 +433,36 @@ func runMicro(t Task) (MicroResult, error) {
 				}
 			}
 			frame := MicroFrame{InspectionFrame: f, ExactNodeEnergy: u, ExactEdgeEnergy: e, Rewires: rewires, MeanDegree: sum, ExactVariance: variance, ExactDiscordant: discordant, Projected: projected}
-			if step == t.Request.Steps {
+			if terminal {
 				frame.MicroscopicOpinions = append([]float64(nil), m.Model.GetOpinions()...)
 			}
 			out.Frames = append(out.Frames, frame)
+		}
+		if terminal {
+			if naturalStop {
+				reason := "horizon"
+				if halted {
+					reason = "halt"
+				}
+				out.Stopping = &microStopResult{Mode: "ehk_natural", ExecutedSteps: step,
+					MaxSteps: t.Request.Steps, StopReason: reason, StableSteps: m.StableSteps}
+				if t.CheckpointDir != "" {
+					path, err := filepath.Abs(filepath.Join(t.CheckpointDir, fmt.Sprintf("checkpoint-%09d.msgpack.lz4", step)))
+					if err != nil {
+						return out, err
+					}
+					if err := saveFullCheckpoint(m, path); err != nil {
+						return out, fmt.Errorf("save terminal checkpoint: %w", err)
+					}
+					body, err := os.ReadFile(path)
+					if err != nil {
+						return out, err
+					}
+					out.Checkpoint = &microCheckpointRef{Path: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(body)),
+						CompletedStep: step, StableSteps: m.StableSteps, InitialHash: out.InitialHash, ProcessSeed: t.ProcessSeed}
+				}
+			}
+			break
 		}
 		if step < t.Request.Steps {
 			rw, _ := m.Step()

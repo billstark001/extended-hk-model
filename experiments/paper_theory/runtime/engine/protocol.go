@@ -27,6 +27,7 @@ type Task struct {
 	SnapshotSteps       []int              `json:"snapshot_steps"`
 	// CheckpointDir opts into SMP full-state checkpoints; ordinary batches stay in memory.
 	CheckpointDir      string                       `json:"checkpoint_dir,omitempty"`
+	MicroStopping      *microStoppingOptions        `json:"micro_stopping,omitempty"`
 	Budgets            bool                         `json:"budgets"`
 	InitialState       *protocol.NodeEdgeProjection `json:"initial_state"`
 	Initial            string                       `json:"initial"`
@@ -44,4 +45,10 @@ type Task struct {
 	Branches    int    `json:"branches"`
 	AuditSteps  []int  `json:"audit_steps"`
 	Selection   string `json:"selection"`
+}
+
+// Microscopic EHK stopping is separate from the measure solver's stopping law.
+// The SMP public Scenario owns its thresholds and stability counter.
+type microStoppingOptions struct {
+	Mode string `json:"mode"`
 }

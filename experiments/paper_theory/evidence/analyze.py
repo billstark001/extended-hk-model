@@ -33,6 +33,8 @@ from .observations import (
     actual_fields,
     comparison_fields,
     independent_observations,
+    micro_population_observations,
+    micro_variation_components,
     matched_bands,
     population_variation,
     representative_fields,
@@ -928,6 +930,26 @@ def compute_analysis(directory, output, *, force):
                 "tasks": independent, "files": bundle.dependencies(independent, fields=False),
                 "code": code_identity((independent_observations,)),
             }, produce))
+        micro_population_groups = defaultdict(list)
+        for task in independent:
+            if task["kind"] == "micro" and "population" in task["roles"]:
+                micro_population_groups[(key(task["parameters"]), task.get("analysis_cohort", ""),
+                                         str(task.get("micro_stopping", {})))].append(task)
+        for members in micro_population_groups.values():
+            expected = [task for task in bundle.tasks.values() if task["kind"] == "micro"
+                        and "population" in task["roles"] and task["parameters"] == members[0]["parameters"]]
+
+            def produce(path):
+                records = [bundle.record(task, fields=True) for task in members]
+                with Tables(path) as tables:
+                    micro_population_observations(records, tables, expected_tasks=expected)
+
+            parts.append(cache.materialize("micro_population", {
+                "tasks": members, "expected_tasks": expected,
+                "files": bundle.dependencies(members, fields=True),
+                "code": code_identity((micro_population_observations, micro_variation_components,
+                                       comparison_fields, actual_fields)),
+            }, produce))
         merge_tables(parts, stage)
         clocks = list(stage.rows("mean_release")) if "mean_release" in stage.names() else []
         for name, values in (
@@ -998,6 +1020,9 @@ def compute_analysis(directory, output, *, force):
             "Typed document tables contain conditional bootstrap curves, finite-window own-reference areas, numerical comparisons, "
             "population structure and weighted CDF variation components. W/I/B² intervals are LOIO ranges, not 95% CIs. "
             "Negative corrections and near-consensus branches are retained. Structure intervals resample whole initial groups.\n\n"
+            "Pure microscopic population tables use each process's actual terminal step; fixed-step summaries require "
+            "every selected process to have a recorded observation. Missing later snapshots after early halts are reported "
+            "in micro_population_coverage, without carrying terminal states forward.\n\n"
             f"Incremental cache: {cache.hits} reused, {cache.computed} computed blocks. "
             "Input hashes, scientific code and analysis protocols determine reuse. --force recomputes all blocks.\n",
             encoding="utf-8",
@@ -1026,6 +1051,13 @@ def compute_analysis(directory, output, *, force):
                     "uncertainty": "LOIO range; not a confidence interval",
                     "negative_corrections": "retained",
                     "structure_intervals": "95% whole-initial-group bootstrap; exploratory",
+                },
+                "micro_population_protocol": {
+                    "terminal_observation": "each process at its actual recorded terminal step; times may differ",
+                    "fixed_step_observation": "only complete balanced recorded cohorts; no terminal-state extrapolation",
+                    "components": "within-initial-state W; between-initial-state I corrected by W/R; no prediction",
+                    "uncertainty": "structure: whole-initial-group bootstrap; W/I: LOIO sensitivity ranges",
+                    "incomplete_observations": "explicit micro_population_coverage; no ensemble estimate",
                 },
                 "terminal_peak_protocol": TERMINAL_PEAK_PROTOCOL,
                 "portable": True,

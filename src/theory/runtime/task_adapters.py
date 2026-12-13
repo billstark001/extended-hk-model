@@ -182,6 +182,12 @@ class PopulationAdapter(_PopulationRecordAdapter):
         payload = population_request(task)
         execution = task.get("execution")
         if execution == "micro_only":
+            if task.get("micro_stopping"):
+                # Keep a native SMP terminal state (including graph, RNG and
+                # stability count), independently of the compact observations.
+                checkpoints = self.directory.parent / "checkpoints" / task["id"]
+                self.read(lambda: checkpoints.mkdir(parents=True, exist_ok=True))
+                payload["checkpoint_dir"] = str(checkpoints.resolve())
             result = binary_result(self.binary, {**payload, "kind": "micro_only"}, self.store, self.directory)
             for name in ("pair", "pair_ref", "pair_diagnostics", "pair_frames_fingerprint"):
                 cast(dict[str, Any], result).pop(name, None)

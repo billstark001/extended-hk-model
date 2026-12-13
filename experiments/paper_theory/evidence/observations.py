@@ -406,3 +406,142 @@ def population_variation(records, tables):
                         **with_loio(scalar_values[:, :, i : i + 1], ps[:, i : i + 1]),
                     },
                 )
+
+
+def micro_variation_components(values, weight=1.0):
+    """Within-state W and corrected between-state I, without a prediction."""
+    values = np.asarray(values, dtype=float)
+    if values.ndim != 3 or min(values.shape[:2]) < 2 or not np.all(np.isfinite(values)):
+        raise ValueError("micro population variation needs balanced finite initial/process observations")
+    if not np.isfinite(weight) or weight <= 0:
+        raise ValueError("micro population norm weight must be positive")
+
+    def components(y):
+        count, repeats = y.shape[:2]
+        means = y.mean(1)
+        within = weight * np.sum((y - means[:, None]) ** 2) / (count * (repeats - 1))
+        initial = weight * np.sum((means - means.mean(0)) ** 2) / (count - 1) - within / repeats
+        return {"process_variance": float(within), "initial_variance_corrected": float(initial)}
+
+    result = components(values)
+    alternatives = [components(np.delete(values, g, axis=0)) for g in range(len(values))] if len(values) >= 3 else []
+    for key in tuple(result):
+        result[key + "_loio_min"] = min(row[key] for row in alternatives) if alternatives else np.nan
+        result[key + "_loio_max"] = max(row[key] for row in alternatives) if alternatives else np.nan
+    return result
+
+
+def micro_population_observations(records, tables, *, expected_tasks=()):
+    """Describe recorded snapshots and own-terminal states without paired data.
+
+    Terminal ensembles compare each process at its actual recorded endpoint.
+    A fixed-step ensemble is calculated only when every planned process has an
+    observation at that exact step; an early halt never supplies later fields.
+    """
+    groups = defaultdict(list)
+    for record in records:
+        task = record["task"]
+        if "population" in task["roles"]:
+            groups[(tuple(record_metadata(task).items()), str(task.get("micro_stopping", {})))].append(record)
+    for members in groups.values():
+        task = members[0]["task"]
+        p = record_metadata(task)
+        bins, alpha = p["bins"], p["alpha"]
+        matching = [t for t in expected_tasks if t["kind"] == "micro" and "population" in t["roles"]
+                    and t["parameters"] == task["parameters"]]
+        expected = {(t["initial_seed"], t["process_seed"]) for t in matching or [r["task"] for r in members]}
+        identities = [(r["task"]["initial_seed"], r["task"]["process_seed"]) for r in members]
+        if len(set(identities)) != len(identities):
+            raise ValueError("a micro population cohort repeats the same initial/process identity")
+        if not set(identities).issubset(expected):
+            raise ValueError("observed micro population processes disagree with their selected design")
+        initial_hashes = defaultdict(set)
+        for record in members:
+            initial_hashes[record["task"]["initial_seed"]].add(record["result"]["initial_hash"])
+        if any(len(values) != 1 for values in initial_hashes.values()):
+            raise ValueError("micro population processes disagree on their complete initial state")
+        frames = []
+        for record in members:
+            values = record["result"]["frames"]
+            if not values or any(b["step"] <= a["step"] for a, b in zip(values, values[1:])):
+                raise ValueError("micro population observation steps must increase")
+            frames.append({int(f["step"]): f for f in values if np.asarray(f.get("edge", [])).size})
+        maximum_step = int(np.ceil(p["horizon"] / (alpha * p["dt"]) - 1e-12))
+        planned_steps = {0, 1, maximum_step}
+        planned_steps.update(min(maximum_step, int(round(at / (alpha * p["dt"])))) for r in members
+                             for at in r["task"].get("request_options", {}).get("snapshot_taus", ()))
+        endpoints = [int(r["result"]["frames"][-1]["step"]) for r in members]
+        selections: list[tuple[str, int | None, list]] = [
+            ("terminal", None, [f.get(step) for f, step in zip(frames, endpoints)])
+        ]
+        selections.extend(("snapshot", step, [f.get(step) for f in frames]) for step in sorted(planned_steps))
+        for observation, step, selected in selections:
+            available = [(r, f) for r, f in zip(members, selected) if f is not None]
+            covered = {r["task"]["initial_seed"] for r, _ in available}
+            repeats = [{r["task"]["process_seed"] for r, _ in available if r["task"]["initial_seed"] == g}
+                       for g in sorted(covered)]
+            full = len(available) == len(expected)
+            balanced = len(repeats) >= 2 and len({len(r) for r in repeats}) == 1 and min(map(len, repeats), default=0) >= 2
+            common = {
+                **p, "observation": observation, "step": step if step is not None else "",
+                "tau": step * alpha if step is not None else "", "expected_paths": len(expected),
+                "observed_paths": len(available), "initials": len(covered),
+                "processes_per_initial": len(repeats[0]) if repeats and len({len(r) for r in repeats}) == 1 else "",
+                "minimum_step": min((f["step"] for _, f in available), default=""),
+                "maximum_step": max((f["step"] for _, f in available), default=""),
+                "complete": full, "status": "complete" if full and balanced else "unbalanced" if full else "missing_observations",
+            }
+            tables.add("micro_population_coverage", common)
+            yfields, yscalars = defaultdict(list), defaultdict(list)
+            for initial in sorted(covered):
+                yf, ys = [], []
+                cohort = sorted([(r, f) for r, f in available if r["task"]["initial_seed"] == initial],
+                                key=lambda value: value[0]["task"]["process_seed"])
+                for record, frame in cohort:
+                    rho, edge = comparison_fields(frame, bins)
+                    rho, edge = rho / rho.sum(), edge / edge.sum()
+                    x, _, actual_edge = actual_fields(frame, bins)
+                    actual_edge = actual_edge / actual_edge.sum()
+                    mask = np.abs(x[:, None] - x[None, :]) <= p["epsilon"]
+                    excess = float(np.sum((actual_edge - np.outer(actual_edge.sum(1), actual_edge.sum(0))) * mask))
+                    variance = frame["exact_variance"]
+                    yf.append((np.cumsum(rho), np.cumsum(np.cumsum(edge, axis=0), axis=1).ravel()))
+                    ys.append((variance, excess))
+                    stopping = record["result"].get("stopping", {})
+                    rt = record["task"]
+                    tables.add("micro_population_outcomes", {
+                        **p, "observation": observation, "initial": rt["initial"], "branch": rt["branch"],
+                        "id": rt["id"], "initial_hash": record["result"]["initial_hash"],
+                        "initial_seed": rt["initial_seed"], "process_seed": rt["process_seed"],
+                        "step": frame["step"], "tau": frame["time"] * alpha,
+                        "stop_reason": stopping.get("stop_reason", "unknown"),
+                        "stopping_mode": stopping.get("mode", "unknown"),
+                        "executed_steps": stopping.get("executed_steps", record["result"]["frames"][-1]["step"]),
+                        "max_steps": stopping.get("max_steps", maximum_step),
+                        "stable_steps": stopping.get("stable_steps", ""),
+                        "variance": variance, "excess_concordance": excess,
+                        "node_energy": frame["exact_node_energy"], "edge_energy": frame["exact_edge_energy"],
+                        "discordant": frame.get("exact_discordant", ""),
+                        "near_consensus_1e8": variance < 1e-8, "near_consensus_1e6": variance < 1e-6,
+                        "near_consensus_1e4": variance < 1e-4,
+                    })
+                yfields[initial] = yf
+                yscalars[initial] = ys
+            if not full or not balanced:
+                continue
+            scalars = np.asarray(list(yscalars.values()))
+            draws = np.array(list(itertools.product(range(len(scalars)), repeat=len(scalars))))
+            for index, metric in enumerate(("opinion_variance", "excess_concordance")):
+                group_means = scalars[:, :, index].mean(1)
+                lower, upper = np.quantile(group_means[draws].mean(1), [.025, .975])
+                tables.add("micro_population_structure", {
+                    **common, "metric": metric, "mean": float(group_means.mean()),
+                    "lower": float(lower), "upper": float(upper),
+                    "uncertainty": "exploratory 95% whole-initial-group bootstrap",
+                })
+            for index, metric in enumerate(("node_cdf", "edge_cdf")):
+                y = np.asarray([[value[index] for value in group] for group in yfields.values()])
+                tables.add("micro_population_variation", {
+                    **common, "metric": metric, **micro_variation_components(y, (2 / bins) ** (index + 1)),
+                    "uncertainty": "LOIO range; not a confidence interval",
+                })

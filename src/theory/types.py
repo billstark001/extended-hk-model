@@ -76,6 +76,13 @@ class MicroTaskFields(TypedDict, total=False):
     initial_seed: int
     process_seed: int
     selection: Selection
+    micro_stopping: "MicroStoppingOptions"
+
+
+class MicroStoppingOptions(TypedDict):
+    """Explicit microscopic stopping; absence preserves frozen fixed windows."""
+
+    mode: Literal["ehk_natural"]
 
 
 class TaskSpecification(MicroTaskFields):
@@ -106,6 +113,7 @@ class MicroTask(_TaskIdentity):
     initial_seed: int
     process_seed: int
     selection: Selection
+    micro_stopping: NotRequired[MicroStoppingOptions]
 
 
 class PredictionTask(_TaskIdentity):
@@ -219,6 +227,8 @@ class PairTrace(TypedDict):
 class _MicroIdentity(TypedDict):
     initial_hash: str
     projection_l1: float
+    stopping: NotRequired[dict[str, Any]]
+    checkpoint: NotRequired[dict[str, Any]]
 
 
 class SharedPairResult(_MicroIdentity):
@@ -294,6 +304,7 @@ class PopulationRequest(PopulationPolicies):
     micro_options: dict[str, int | float]
     compact_records: bool
     checkpoint_dir: NotRequired[str]
+    micro_stopping: NotRequired[MicroStoppingOptions]
 
 
 class ReleaseProtocol(TypedDict):

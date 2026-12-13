@@ -47,6 +47,45 @@ Current `main`/`main_smoke` profiles and their topic defaults match the Opinion1
 
 The matched renderer retains the manuscript layout: two raw-energy rows with HK/initial0, HK/initial1, Deffuant/initial0 and Deffuant/initial1 columns, followed by node and edge restricted release-area panels. Every conditional microscopic mean includes all recorded processes for that initial state, without terminal-peak selection. The bottom panels compare microscopic areas and bootstrap intervals with the deterministic fixed and moving areas. Both predictions share the same verified microscopic reference and are distinguished in the bottom legend. The single `supplementary/absolute_areas` figure has columns epsilon=.2/.4/.8 and rows HK node, HK edge, Deffuant node, Deffuant edge; these remain release-time diagnostics. Historical tail, initial-state-only, combined-confidence-area, energy-budget and prediction-boundary figure assemblers are absent from this repository; retained analysis and the generic frozen-vector styling utility do not regenerate those figures.
 
+## Pure microscopic population experiment
+
+The [microscopic runtime architecture](../../docs/theory-micro-runtime.md) describes how this adapter reuses SMP stepping, why the native batch command needs API adaptation for this design, and which build work can be removed.
+
+`population_micro` is an independent experiment, separate from the original `population` and immutable manuscript profiles. Its complete grid contains Random, Opinion4 and Structure4 at N=250/500/1000/2000/4000, both HK and Deffuant, epsilon=.2/.4/.8, and four initial states with four conditional processes each: **1,440 microscopic trajectories and no measure/pair tasks**. Selecting epsilon=.4 retains all three laws and all five sizes, giving **480 trajectories**.
+
+The default physical cap is **20,000 completed synchronous rounds**. With alpha=.02 this is tau=400. Unless a shorter horizon is explicitly requested, an alpha replacement adjusts the tau horizon to preserve the same physical cap. Early stopping follows the EHK implementation: 61 consecutive rounds with no successful rewiring and maximum opinion displacement below 1e-7. Each record retains its actual terminal time and stop reason. This is distinct from the mesoscopic state/energy stopping rule. B161 remains the microscopic observation histogram grid; it does not schedule a mesoscopic prediction.
+
+Each recorded time retains continuous opinion variance (`exact_variance`) and continuous-opinion node/edge energies (`exact_node_energy`, `exact_edge_energy`). The default record_tau=.1 at alpha=.02 records every five physical rounds, additionally retaining t=0, t=1 and the actual terminal round. Energy histories are exported in `micro_energy`; complete variance histories remain in the portable frame columns. Excess concordance uses the saved joint-edge distribution and its actual source/target marginals at t=0,1,200,1200,1500,6000,12000,20000 and the actual terminal round, whenever reached. No later observations are fabricated after early stopping. `evidence.exploration.plot` can render the node/edge energy histories without imposing monotonicity or requiring a prediction.
+
+```powershell
+# Full grid, including all three confidence radii. Planning starts no solver.
+python -m experiments.paper_theory plan --profile population_micro --work-dir MICRO_WORK
+python -m experiments.paper_theory run --profile population_micro --work-dir MICRO_WORK --publish-dir MICRO_EXPORT --concurrency 2
+python -m experiments.paper_theory resume --run-dir MICRO_WORK --publish-dir MICRO_EXPORT --concurrency 2
+
+# Figure-5 confidence radius only; use separate work/export directories.
+python -m experiments.paper_theory plan --profile population_micro --where epsilon=0.4 --work-dir FIG5_WORK
+python -m experiments.paper_theory run --profile population_micro --where epsilon=0.4 --work-dir FIG5_WORK --publish-dir FIG5_EXPORT --concurrency 2
+
+# Offline tables and the pure-micro population layout from the exported data.
+python -m experiments.paper_theory analyze --run-dir FIG5_EXPORT
+python -m experiments.paper_theory plot --run-dir FIG5_EXPORT --figure population_micro --plot-set epsilon=0.4 --output-dir FIG5_FIGURES
+```
+
+The profile supports `--where` coordinate selection and `--task-where` operational subsets just like the other profiles; it does not require existing data. Specify `--phase run` when executing only an operational task subset. A shorter `--horizon` is in tau units and is intended for explicitly identified short experiments or validation; a requested horizon beyond 20,000 physical rounds is rejected. `--part pair` and `--part measure` select no available tasks. Numerical replacements (`bins`, `quadrature`, `opinion_method` and `moving_*`) are rejected for this profile instead of changing metadata for an unchanged microscopic observation grid.
+
+Original population records ending at t=6000 remain valid observations through that time. Their binned distributions and scalar histories are not a recoverable network/RNG checkpoint, and do not count as completed 20,000-step/naturally stopped experiments. Ordinary `resume` only resumes the owning frozen plan; it cannot extend a historical plan by changing its horizon. Preserve original task and producer identities when using old data in explicit offline composition.
+
+Inspect old observations against the new frozen plan without launching a solver:
+
+```powershell
+python -m experiments.paper_theory.evidence.micro_reuse --source G:/theory-main-figures/20261012_040418_paper_8arWRU --target-plan FIG5_WORK/evidence/population_micro/plan.json --output-dir MICRO_REUSE_AUDIT
+```
+
+The audit distinguishes compatible observed prefixes, authenticated checkpoints and missing coordinates. A compatible 6,000-step prefix without a full checkpoint requires replay from the initial state under the new stopping contract. It does not reduce the number of microscopic executions needed for the new long-run design. In particular, 272 matching epsilon=.4 prefixes plus 208 new coordinates still require the complete 480-task execution when none has a recoverable state.
+
+The pure-micro layout uses each process's actual terminal observation by default; early stops and horizon endpoints remain distinguished in the tables. An explicit `--plot-set 'observation="snapshot"' --plot-set tau=120` instead selects a common observed snapshot. It requires actual coverage by every process, and does not fill later observations with an early terminal state.
+
 ## Energy discrepancy and release clocks
 
 The formal energy discrepancy is the normalized L1 gap `D = integral_0^T |U(tau)-U_ref(tau)| d(tau) / (T U_ref(0))`, separately for node and edge energy. It compares full energy curves without subtracting an independently estimated plateau. Analysis stores D and its interval bounds as fractions; only percentage displays multiply by 100. A nonpositive initial reference energy makes the normalized value undefined, while the unnormalized integral and its status remain available. This replaces residual-release-area differences in Figure 2, Figure S3 and the error panels of `response_factors`. Figure 4 instead retains the release-area observable itself.
@@ -211,10 +250,7 @@ python -m experiments.paper_theory plot --run-dir /local/main-csv --network-dir 
 python -m experiments.paper_theory.evidence.network_snapshot from-bundle --source-bundle /path/to/matched-analysis --output-dir /path/to/figure1-export --horizon 120
 ```
 
-The matched-bundle route verifies the common initial state, retains native moving
-observations and source identities, and recomputes each energy reference after
-restricting observations to tau<=120. It needs the recorded tau=24 fields and
-energy coverage through tau=120; it does not produce a full-state graph checkpoint.
+The matched-bundle route verifies the common initial state, retains native moving observations and source identities, and recomputes each energy reference after restricting observations to tau<=120. It needs the recorded tau=24 fields and energy coverage through tau=120; it does not produce a full-state graph checkpoint.
 
 A default run writes `checkpoints/`, one native record under `micro/raw/`, a verified build/run manifest, the portable `analysis/` CSV bundle, and `figures/intuition.{pdf,png,txt}`. `analyze` reads the full checkpoint; `plot` authenticates only local CSV and manifests and can run after the raw checkpoint directory is disconnected. Plotting neither launches nor silently regenerates a simulation. Raw records/checkpoints stay in ignored outputs; publication assets and provenance belong in the paper repository. The figure manifest records the independent Figure 1 inputs separately from the frozen main-batch inputs. `--horizon` can shorten the independent task to a positive multiple of .02; its snapshot time is min(24, horizon).
 

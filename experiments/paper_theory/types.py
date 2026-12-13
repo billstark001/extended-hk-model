@@ -22,6 +22,7 @@ MainProfile: TypeAlias = Literal[
     "numerics",
     "matched",
     "population",
+    "population_micro",
     "smoke_recommendation",
     "smoke_scaling",
     "smoke_numerics",
@@ -65,6 +66,8 @@ class AnalysisProtocol(ReleaseProtocol):
     population_kernels: list[list[str | float]]
     population_ratio: float
     population_claim: str
+    population_stop_policy: NotRequired[str]
+    population_max_steps: NotRequired[int]
     main_snapshot_tau: float
     baseline_alpha: float
     baseline_epsilon: float

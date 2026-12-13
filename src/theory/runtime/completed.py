@@ -49,6 +49,43 @@ def final_measure_state(arrays, parameters) -> None:
             raise ValueError("invalid native moving final state")
 
 
+def micro_endpoint(task: Mapping[str, Any], result: Mapping[str, Any]) -> float:
+    """Authenticate a natural terminal observation without relabeling old prefixes."""
+    p = task["parameters"]
+    maximum = math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12)
+    if "micro_stopping" not in task:
+        return float(maximum * p["dt"])
+    if task["micro_stopping"] != {"mode": "ehk_natural"} or task.get("execution") != "micro_only":
+        raise ValueError("invalid microscopic stopping contract")
+    stop = result.get("stopping", {})
+    executed, stable = stop.get("executed_steps"), stop.get("stable_steps")
+    if (
+        maximum > 20_000 or stop.get("mode") != "ehk_natural" or stop.get("max_steps") != maximum
+        or not isinstance(executed, int) or isinstance(executed, bool) or not 1 <= executed <= maximum
+        or not isinstance(stable, int) or isinstance(stable, bool) or not 0 <= stable <= executed
+    ):
+        raise ValueError("missing or invalid microscopic stopping evidence")
+    if stop.get("stop_reason") == "halt":
+        if stable <= 60:
+            raise ValueError("natural stop requires 61 consecutive stable updates")
+    elif stop.get("stop_reason") == "horizon":
+        if executed != maximum or stable > 60:
+            raise ValueError("incomplete microscopic horizon")
+    else:
+        raise ValueError("unknown microscopic stop reason")
+    frames = result.get("frames", [])
+    if not frames or frames[-1].get("step") != executed:
+        raise ValueError("microscopic stopping endpoint differs from its observation")
+    final = frames[-1]
+    if (
+        np.asarray(final.get("rho", [])).size != p["bins"]
+        or np.asarray(final.get("edge", [])).size != p["bins"] ** 2
+        or np.asarray(final.get("microscopic_opinions", [])).size != p["population"]
+    ):
+        raise ValueError("natural terminal observation lacks complete microscopic fields")
+    return float(executed * p["dt"])
+
+
 def cached(path: PathInput, task: Task | PairTask, kind: TaskKind) -> bool:
     """Invalid/truncated records are rerun; a different task is never overwritten."""
     try:
@@ -95,7 +132,9 @@ def cached(path: PathInput, task: Task | PairTask, kind: TaskKind) -> bool:
             if kind != "pair":
                 result = read_micro(path, record=cast(MicroRecord, record))["result"]
             p = task["parameters"]
-            endpoint = math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12) * p["dt"]
+            endpoint = micro_endpoint(task, result) if kind == "micro" else (
+                math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12) * p["dt"]
+            )
             if kind == "micro" and task.get("execution") == "micro_only":
                 if any(
                     name not in frame

@@ -217,9 +217,16 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                 if micro_record["task"] != task:
                     raise ProtocolError("raw micro task/plan mismatch")
                 result = micro_record["result"]
+                if task.get("micro_stopping"):
+                    from theory.runtime.completed import micro_endpoint
+
+                    micro_endpoint(task, result)
                 initial_hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
                 entry = {**write_frames(store, result["frames"], p["alpha"], p["bins"]),
                          "kind": kind, "initial_hash": result["initial_hash"]}
+                for name in ("stopping", "checkpoint"):
+                    if name in result:
+                        entry[name] = json_value(result[name])
                 if resolve_pairs and "pair" in result:
                     pair = result["pair"]
                     pair_id = result.get("pair_ref", {}).get("key") or fingerprint({
@@ -669,6 +676,7 @@ class Bundle:
         entry = self.manifest["records"][source_id]
         pair_id = None if task.get("unpaired") else task.get("pair_id", entry.get("pair_id"))
         result = {"initial_hash": entry["initial_hash"], "frames": self.frames(entry, fields)}
+        result.update({name: entry[name] for name in ("stopping", "checkpoint") if name in entry})
         if pair_id is None:
             return {"task": task, "micro_task": self.tasks[source_id], "result": result}
         cached = pair_cache if pair_cache is not None else {}

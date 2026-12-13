@@ -81,6 +81,7 @@ files = [
   "experiments/paper_theory/types.py",
   "experiments/paper_theory/evidence/design.py",
   "experiments/paper_theory/evidence/main_design.py",
+  "experiments/paper_theory/evidence/population_micro.py",
   "experiments/paper_theory/evidence/protocol.py",
   "experiments/paper_theory/study.py",
   "experiments/paper_theory/evidence/bindings.py",

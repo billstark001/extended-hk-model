@@ -33,6 +33,8 @@ Use the public representation identifiers accepted by `Parameters`; invalid para
 
 ## Execute a subset of a frozen plan
 
+For the pure microscopic population experiment, `--profile population_micro` defines the complete Random/Opinion4/Structure4 by N=250/500/1000/2000/4000 grid. It has only the `micro` part, uses EHK natural stopping and caps physical time at 20,000 rounds (tau=400 at alpha=.02). The default includes three confidence radii and both update rules, giving 1,440 trajectories with four initial states and four processes per state. `--where epsilon=0.4` selects 480. This new profile does not change the original paired `population` profile or a saved manuscript plan. See the [population commands](../experiments/paper_theory/README.md#pure-microscopic-population-experiment).
+
 `--task-where NAME=JSON` limits this invocation to existing frozen tasks. It uses the same coordinate names as `--where`, plus `kind` and `id`; repeated values of one coordinate form a union, and different coordinates intersect. `--task-ids-file PATH` reads a nonempty JSON array of unique task IDs and intersects it with any coordinate filters. Unknown IDs and an empty resulting scope fail. These operational options preserve the complete original plan, scientific selection, task identities, producer bindings and cache validation. They can change between invocations without changing the scientific experiment.
 
 ```powershell

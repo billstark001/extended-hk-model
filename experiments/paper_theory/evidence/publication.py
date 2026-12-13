@@ -13,9 +13,9 @@ from theory.scaling import energy_curve_comparison
 from .figure_style import publication_style
 from .figures import Analysis
 
-LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors")
+LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro")
 IDENTITY_SELECTORS = {"initial_specification", "request_specification", "producer_cohort",
-                      "micro_producer", "pair_producer", "initial_hash", "initial"}
+                      "micro_producer", "pair_producer", "initial_hash", "initial", "observation", "tau"}
 
 
 def parse_parameters(values):
@@ -41,6 +41,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     from .figures import numerical_controls, scaling
     from .matched_figures import CURVES, AREAS, render as matched
     from .selected_figures import recommendation, response_factors
+    from .micro_population_figures import STRUCTURE, VARIATION, render as micro_population
 
     data = Analysis(directory)
     output = Path(output).resolve() if output else data.root / "figures"
@@ -53,6 +54,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
         "matched": "matched" in roles and data.has(CURVES) and data.has(AREAS),
         "numerical_controls": "numerics" in roles and data.has("numerics"),
         "response_factors": "matched" in roles and data.has("conditional_means") and data.has("conditional_energy_gaps"),
+        "population_micro": "population" in roles and data.has(STRUCTURE) and data.has(VARIATION),
     }
     requested = list(dict.fromkeys(figures)) if figures is not None else [
         name for name in LAYOUTS if name != "response_factors" and available[name]
@@ -64,7 +66,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             raise ValueError(f"{name} requires its selected scientific analysis tables; run analyze first")
     files: set[str] = set()
     energy_inputs: dict[str, str] = {}
-    if figures is None:
+    if figures is None and requested != ["population_micro"]:
         energy_plot(directory, output)
         from common.io.json import read_json
 
@@ -98,12 +100,17 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             rendered["numerical_controls"] = numerical_controls(
                 data, epsilon, output, captions, parameters=parameters,
                 comparison_metric=comparison_metric, comparison_horizon=comparison_horizon, window_policy=window_policy)
+        if "population_micro" in requested:
+            tables = {name: data.rows(name, None) for name in (STRUCTURE, VARIATION)}
+            rendered["population_micro"] = micro_population(tables, output, parameters=parameters)
+            files.update(rendered["population_micro"]["files"])
     for stem in captions:
         relative = Path(stem).relative_to(output).as_posix()
         files.update(relative + suffix for suffix in (".pdf", ".png", ".txt"))
     sources = (Path(__file__), Path(__file__).with_name("figures.py"), Path(__file__).with_name("figure_style.py"),
                Path(__file__).with_name("rate_grid_plots.py"), Path(__file__).with_name("matched_figures.py"),
-               Path(__file__).with_name("selected_figures.py"), Path(__file__).with_name("exploration.py"))
+               Path(__file__).with_name("selected_figures.py"), Path(__file__).with_name("exploration.py"),
+               Path(__file__).with_name("micro_population_figures.py"))
     manifest = {
         "schema": 1, "plan_fingerprint": data.plan["plan_fingerprint"],
         "analysis_manifest_sha256": sha(data.root / "analysis_manifest.json"),
