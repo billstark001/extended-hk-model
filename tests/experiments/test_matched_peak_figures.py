@@ -11,7 +11,11 @@ import numpy as np
 import pytest
 
 from common.io.tables import csv_rows
+from common.experiments.artifacts import ArtifactStage
+from common.storage.documents import DocumentStore
 from experiments.paper_theory.evidence import matched_figures as figures
+from experiments.paper_theory.evidence.rate_grid_plots import field
+from experiments.paper_theory.evidence.solver_observations import method_identity
 
 
 def tables(*, methods=("measure", "measure_moving"), categories=figures.CATEGORIES):
@@ -71,6 +75,40 @@ def test_categories_keep_both_methods_and_method_specific_counts(tmp_path, monke
     assert result["point_definition"] == "normalized_L1_of_conditional_microscopic_mean_and_prediction"
     assert "not a mean of individual-trajectory errors" in result["caption"]
     assert "can differ between fixed and moving" in result["caption"]
+
+
+def test_mixed_typed_tables_keep_omitted_fixed_method_after_nullable_roundtrip(tmp_path, monkeypatch):
+    original = tables(categories=("same_peaks", "different_peaks"))
+    for rows in original.values():
+        for row in rows:
+            if row["opinion_method"] == "measure":
+                row.pop("opinion_method")
+    with DocumentStore(tmp_path / "observations.sqlite") as store:
+        stage = ArtifactStage(store)
+        for name, rows in original.items():
+            stage.write(name, rows)
+        restored = {name: list(stage.rows(name)) for name in original}
+    fixed = restored[figures.GAPS][0]
+    assert "opinion_method" in fixed and fixed["opinion_method"] is None
+    assert field(fixed, "opinion_method") == "measure"
+    assert field(fixed, "moving_representation_version") == ""
+    assert method_identity(fixed) == method_identity({"opinion_method": "measure"})
+    saved = {}
+    monkeypatch.setattr(figures, "save", lambda figure, stem: (saved.update({stem.name: figure}), plt.close(figure)))
+    result = figures.render(restored, tmp_path / "figures")
+    assert result["methods_present"] == ["measure", "measure_moving"]
+    assert not result["methods_missing"]
+    assert all(result["categories"][category]["gap_groups"] == 2
+               for category in ("same_peaks", "different_peaks"))
+    assert {line.get_marker() for line in saved["matched"].axes[0].lines} >= {"x", "+"}
+    exported = list(csv_rows(tmp_path / "figures/matched_peak_groups.csv"))
+    assert {row["opinion_method"] for row in exported} == {"measure", "measure_moving"}
+
+
+def test_empty_csv_method_uses_the_declared_fixed_solver_default():
+    row = {"opinion_method": "", "moving_representation_version": ""}
+    assert field(row, "opinion_method") == "measure"
+    assert method_identity(row) == method_identity({})
 
 
 def test_missing_method_and_empty_category_are_explicit_without_fake_points(tmp_path, monkeypatch):

@@ -18,14 +18,20 @@ DISPLAY_KDE: dict[str, Any] = {"bandwidth": .015, "grid_step": .001, "minimum_pe
                "boundary_rule": "Gaussian KDE on [-1-4h,1+4h], count peaks on physical [-1,1]; no reflection"}
 
 
+def method_name(parameters):
+    """Read the fixed-method default from sparse or nullable scientific tables."""
+    method = parameters.get("opinion_method")
+    return "measure" if method in (None, "") else method
+
+
 def method_identity(parameters):
     """Identify the whole moving approximation; fixed grids ignore moving options."""
-    method = parameters.get("opinion_method", "measure")
+    method = method_name(parameters)
     return (method, *(parameters.get(name) if method == "measure_moving" else None for name in METHOD_FIELDS))
 
 
 def method_metadata(parameters):
-    method = parameters.get("opinion_method", "measure")
+    method = method_name(parameters)
     return {"opinion_method": method,
             **{name: parameters.get(name, "") if method == "measure_moving" else "" for name in METHOD_FIELDS}}
 

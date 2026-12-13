@@ -13,7 +13,7 @@ from common.io.tables import write_dict_rows
 
 from .figure_style import COLORS, LABELS, RULES, publication_style
 from .protocol import KERNELS
-from .solver_observations import method_identity
+from .solver_observations import method_identity, method_name
 
 CURVES = "matched_curves_by_peaks"
 GAPS = "matched_energy_gaps_by_peaks"
@@ -37,10 +37,6 @@ def _matches(row, selection):
                and _number(row.get(name)) == _number(value)) for name, value in selection.items())
 
 
-def _method(row):
-    return str(row.get("opinion_method", "measure"))
-
-
 def _identity(row):
     """Keep initial state and both producer identities in every plotted cohort."""
     return (
@@ -58,8 +54,8 @@ def _selected(tables, parameters, representation):
     moving_selection["moving_representation_version"] = representation
 
     def eligible(row):
-        return (_matches(row, selection) and _method(row) in METHODS
-                and (_method(row) == "measure" or _matches(row, moving_selection)))
+        return (_matches(row, selection) and method_name(row) in METHODS
+                and (method_name(row) == "measure" or _matches(row, moving_selection)))
 
     for name in (CURVES, GAPS):
         if name not in tables:
@@ -105,7 +101,7 @@ def _selected(tables, parameters, representation):
     if not curves and not gaps:
         raise ValueError("no matched peak comparison rows match the requested physical parameters and representation")
     for name in ("moving_supports_per_bin", "moving_hk_closure", "moving_structure_mode"):
-        values = {row.get(name) for row in (*curves, *gaps) if _method(row) == "measure_moving"}
+        values = {row.get(name) for row in (*curves, *gaps) if method_name(row) == "measure_moving"}
         if len(values) > 1:
             raise ValueError(f"matched plot selection contains multiple {name} values; select that moving parameter")
     gap_ids = [_identity(row) for row in gaps]
@@ -165,7 +161,7 @@ def _gap_panels(gaps, output, categories, name):
             for row in rows:
                 law = (str(row["recommender"]), _number(row["steepness"]))
                 color, _ = _law_style(law)
-                method = _method(row)
+                method = method_name(row)
                 offset = (positions[(row["dynamics"], str(row["initial_hash"]))] - (span - 1) / 2) * (.58 / span)
                 x = laws.index(law) + offset + (-.035 if method == "measure" else .035)
                 mean, low, high = (100 * _number(row[field]) for field in
@@ -199,7 +195,7 @@ def _gap_panels(gaps, output, categories, name):
             else:
                 ax.set_xlabel("Recommendation law")
     _decorate(axes)
-    available = {_method(row) for row in gaps}
+    available = {method_name(row) for row in gaps}
     handles = [Line2D([], [], color=".3", marker=marker, ls="none", label=METHOD_LABELS[method] + " gap")
                for method, marker in (("measure", "x"), ("measure_moving", "+")) if method in available]
     handles.extend(Line2D([], [], color=".3", marker=("o", "s", "D", "v")[i % 4], ls="none",
@@ -231,7 +227,7 @@ def _energy_panels(curves, gaps, output, category):
             notes = []
             for law in _law_keys(count_rows):
                 _, label = _law_style(law)
-                counts = [METHOD_LABELS[_method(row)].split()[0][0] + "=" + _count(row)
+                counts = [METHOD_LABELS[method_name(row)].split()[0][0] + "=" + _count(row)
                           for row in count_rows if (row["recommender"], _number(row["steepness"])) == law]
                 notes.append(label.replace("Opinion", "O").replace("Structure", "S") + " " + ", ".join(counts))
             for index, channel in enumerate(("node", "edge")):
@@ -243,7 +239,7 @@ def _energy_panels(curves, gaps, output, category):
                         continue
                     first = rows[0]
                     color, _ = _law_style((first["recommender"], _number(first["steepness"])))
-                    microscopic, prediction = METHOD_STYLES[_method(first)]
+                    microscopic, prediction = METHOD_STYLES[method_name(first)]
                     time = [_number(row["tau"]) for row in rows]
                     ax.fill_between(time, [_number(row["lower"]) for row in rows],
                                     [_number(row["upper"]) for row in rows], color=color, alpha=.08, linewidth=0)
@@ -268,7 +264,7 @@ def _energy_panels(curves, gaps, output, category):
         _decorate(axes)
         handles = [Line2D([], [], color=COLORS[i], label=LABELS[i]) for i, law in enumerate(KERNELS)
                    if law in _law_keys(records)]
-        available = {_method(row) for row in records}
+        available = {method_name(row) for row in records}
         handles += [Line2D([], [], color=".3", ls=style, label=label) for method, style, label in (
             ("measure", ":", "Microscopic / fixed subgroup"), ("measure", "--", "Fixed measure"),
             ("measure_moving", "-", "Microscopic / moving subgroup"), ("measure_moving", "-.", "Moving measure"))
@@ -292,10 +288,10 @@ def render(tables, output, *, parameters=None, representation="moving_moment_v1"
         for category in CATEGORIES:
             if category != "unknown" or any(row["peak_agreement"] == category for row in (*curves, *gaps)):
                 files.extend(_energy_panels(curves, gaps, output, category))
-    group_rows = [dict(row) for row in gaps]
+    group_rows = [dict(row, opinion_method=method_name(row)) for row in gaps]
     columns = list(dict.fromkeys(key for row in group_rows for key in row))
     write_dict_rows(output / "matched_peak_groups.csv", group_rows, fields=columns)
-    methods = sorted({_method(row) for row in (*curves, *gaps)})
+    methods = sorted({method_name(row) for row in (*curves, *gaps)})
     result = {
         "parameters": selection, "moving_representation_version": representation,
         "grid_selection": grid_selection,

@@ -12,6 +12,7 @@ from common.io.json import fingerprint
 
 from .figure_style import COLORS, LABELS, RULES, publication_style
 from .protocol import KERNELS
+from .solver_observations import method_name
 
 METHOD_FIELDS = (
     "opinion_method", "moving_representation_version", "moving_supports_per_bin",
@@ -33,8 +34,8 @@ def truth(value):
 
 def field(row, name):
     if name == "opinion_method":
-        return row.get(name, "measure")
-    if name.startswith("moving_") and row.get("opinion_method", "measure") != "measure_moving":
+        return method_name(row)
+    if name.startswith("moving_") and method_name(row) != "measure_moving":
         return ""
     return row.get(name, "")
 
