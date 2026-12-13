@@ -30,6 +30,7 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 | `response_factors.pdf` | Same command; `evidence.selected_figures` | Authenticated release-clock contrasts and all-process `conditional_energy_gaps` |
 | `structure.pdf`, `variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
 | `numerical_controls.pdf` | Same command, under `supplementary/` | Main analysis bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
+| `channel_diagnostics.pdf` | `experiments.paper_theory.evidence.channel_diagnostics plot` | Authenticated fixed/moving B241 channel analysis; source-only `plan/run` or explicit analysis of two completed budget audits |
 | `finite_exposure.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
 | `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
 

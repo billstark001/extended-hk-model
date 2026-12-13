@@ -67,10 +67,7 @@ The nominal-N analytic closure scan had no retained figure or supplementary evid
 
 ## Energy accounting and fixed-ensemble grid audits
 
-The public module commands below are sufficient for reproduction; a local batch
-launcher is optional. The historical B161 audit retains its original source
-parameters. Current moving B241 sources can be selected explicitly without
-changing their recommendation radius or moving representation.
+The public module commands below are sufficient for reproduction; a local batch launcher is optional. The historical B161 audit retains its original source parameters. Current moving B241 sources can be selected explicitly without changing their recommendation radius or moving representation.
 
 The two audit modules have independent resumable run directories. The energy audit replays 90 source-identified uniform/random-mixing measure trajectories: three confidence radii, both update rules, five recommendation laws and r=.25/2/10. It records every physical opportunity through tau=30, including the pre-transport replacement and endpoint-motion energy budgets. It also reads the original long-window conservation diagnostics as a separate cohort.
 
@@ -85,20 +82,33 @@ python -m experiments.paper_theory.evidence.grid_audit run --directory "$GRID_AU
 python -m experiments.paper_theory.evidence.grid_audit analyze --directory "$GRID_AUDIT_RUN"
 ```
 
-For a current moving B241 source bundle, plan the 90 short-window traces and export
-existing long-window conservation diagnostics without running a solver, then run
-the budget audit with automatic analysis, TeX tables and PDF/PNG diagnostic plots:
+For a current moving B241 source bundle, plan the 90 short-window traces and export existing long-window conservation diagnostics without running a solver, then run the budget audit with automatic analysis, TeX tables and PDF/PNG diagnostic plots:
 
 ```sh
 python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --bins 241 --opinion-method measure_moving --plan-only
 python -m experiments.paper_theory.evidence.energy_audit --source-bundle "$ANALYSIS_BUNDLE" --run-dir "$ENERGY_AUDIT_RUN" --bins 241 --opinion-method measure_moving --meso-root "$MESO_ROOT" --micro-root "$MICRO_ROOT" --concurrency 2
 ```
 
-The moving post-replacement budget includes endpoint transport and common-support
-compression; it does not isolate pure endpoint motion. Existing conservation
-maxima do not supply the unsaved replacement/transport budget decomposition.
+The moving post-replacement budget includes endpoint transport and common-support compression; it does not isolate pure endpoint motion. Existing conservation maxima do not supply the unsaved replacement/transport budget decomposition.
 
 Keep bulk records under model `outputs/`. The manuscript publishes the compact audit summaries and provenance in `artifacts/theory_audits_20261119/`.
+
+## Fixed and moving channel comparison
+
+`evidence/channel_diagnostics.py` owns the current B241 finite-step comparison: two representations of 90 physical configurations, using epsilon=.2/.4/.8, HK/Deffuant, five recommendation laws, r=.25/2/10, alpha=.02, dt=1, Q33 and opinion-score support radius R=epsilon. Both start from the uniform/random-mixing design and record all 1500 opportunities through tau=30 without early stopping. The fixed-cell and moving-support initial representations remain explicit.
+
+```sh
+# Independent source-only generation; no old data or manuscript checkout needed.
+python -m experiments.paper_theory.evidence.channel_diagnostics plan --run-dir NEW_CHANNEL_RUN
+python -m experiments.paper_theory.evidence.channel_diagnostics run --run-dir NEW_CHANNEL_RUN --meso-root MESO_ROOT --micro-root MICRO_ROOT --concurrency 2
+# Or authenticate the two already completed source-replay audits, without rerunning them.
+python -m experiments.paper_theory.evidence.channel_diagnostics analyze --fixed-run FIXED_AUDIT --moving-run MOVING_AUDIT --output-dir CHANNEL_ANALYSIS
+python -m experiments.paper_theory.evidence.channel_diagnostics plot --run-dir CHANNEL_ANALYSIS
+```
+
+The fresh run executes 180 budget traces once, then analyzes and plots them; it does not require preliminary scalar scans. Repeating the same run resumes verified records. Existing-run analysis retains each original task, plan, producer binding and raw hash instead of adopting those records into the new execution cache.
+
+Analysis reports local and cumulative R/M signs, budget and conservation residuals, every above-threshold energy increment, maximum recovery relative to initial energy, positive variation, and consecutive rising intervals. The sign threshold is 1e-12 E_star. Moving M includes endpoint transport and support compression. The compact analysis consists of authenticated CSV/JSON and representative NPZ curves; plotting uses only these local products and launches no solver. `channel_diagnostics.pdf/png/txt` compares recovery amplitude and persistence, the declared Deffuant Opinion4 example, and its fixed-grid interval budgets. The interval is selected from the observed maximum recovery; an empty recovery case is rendered explicitly. This comparison uses its own tau<=30 conservation diagnostics rather than a longer, separate source cohort.
 
 ## Retained energy-curve fitting and single-slot plots
 

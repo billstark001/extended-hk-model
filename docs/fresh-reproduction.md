@@ -40,6 +40,15 @@ These routes cover the five theory main figures, three selected supplementary fi
 
 The [theory study guide](../experiments/paper_theory/README.md) documents runtime binding, recovery and portable table exports. Existing-data redraw commands in [manuscript-figures.md](manuscript-figures.md) remain optional reuse routes.
 
+The current finite-step channel comparison is an independent source-defined experiment, outside the historical main plan:
+
+```powershell
+python -m experiments.paper_theory.evidence.channel_diagnostics plan --run-dir CHANNEL_RUN
+python -m experiments.paper_theory.evidence.channel_diagnostics run --run-dir CHANNEL_RUN --micro-root SMP_SOURCE --meso-root MESO_SOURCE --concurrency N
+```
+
+It runs 90 physical settings for each of the fixed and moving B241 representations through tau=30, recording replacement and post-replacement budgets every opportunity. The run then creates authenticated compact analysis and `channel_diagnostics.pdf/png/txt`. Separate `analyze` and `plot` actions support verified existing audits and offline rendering, as documented in the study guide.
+
 ## Moving-measure integration and finite-account event gates
 
 Experiments use scientific topic profiles and independent execution parts, rather than dated solver rerun profiles. The same topic may be run with either solver or any moving representation, and offline analysis may combine explicit inputs from multiple batches. See [composable experiments](composable-experiments.md) for parameter, filter and source selection.
