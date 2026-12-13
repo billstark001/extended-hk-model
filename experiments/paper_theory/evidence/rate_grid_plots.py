@@ -168,6 +168,9 @@ def draw_scaling(data, *, parameters=None):
     epsilons = sorted({case["epsilon"] for case in cases.values()})
     colors = ("#0072b2", "#d55e00", "#009e73", "#cc79a7")
     tolerances = set(tolerance_coordinates(rows))
+    # Cohort horizons describe the requested experiment. The actual common
+    # interval is retained separately as comparison_horizon_tau by analysis,
+    # so early-stopped trajectories remain in this same scientific cohort.
     comparisons = [row for row in data.rows("scaling", None)
                    if (row["epsilon"], row["opinion_tolerance"]) in tolerances
                    if all(field(row, key) == value for key, value in chosen.items()
@@ -248,6 +251,7 @@ def draw_scaling(data, *, parameters=None):
         "No time alignment or tail extrapolation is applied. Only physically valid per-update probabilities enter the design."
     )
     return fig, caption, {"parameters": chosen, "alphas": alphas, "confidence_radii": epsilons,
+                          "comparison_rows": len(comparisons),
                           **tolerance_metadata(rows),
                           "representative": {"recommender": representative_law[0],
                                              "steepness": representative_law[1], "ratio": representative_rate}}

@@ -162,6 +162,28 @@ def test_numerical_controls_include_the_reference_grid_and_keep_peak_branch_chan
                and row["peak_agreement"] == "different_peaks" for row in changed)
 
 
+def test_numerical_controls_keep_requested_window_separate_from_early_stopping():
+    import matplotlib.pyplot as plt
+
+    from experiments.paper_theory.evidence.rate_grid_plots import draw_numerical_controls
+
+    cases = [case(81, .02, [-.5, .5]), case(321, .02, [0.])]
+    for value, observed in zip(cases, (140., 160.)):
+        value.update(horizon=480., tau=np.array([0., observed]))
+    rows = comparison_fixture(cases, "numerics")[3]
+    assert len(rows) == 4 and {row["horizon"] for row in rows} == {480.}
+    changed = [row for row in rows if not row["is_reference"]]
+    assert all(row["comparison_horizon_tau"] == row["observed_horizon_tau"] == 140.
+               and row["reference_observed_horizon_tau"] == 160. for row in changed)
+    rows.extend({**row, "horizon": 120., "mean_relative_change": 99.} for row in list(rows))
+    fig, _, metadata = draw_numerical_controls(rows, parameters={"horizon": 480.})
+    assert metadata["parameters"]["horizon"] == 480.
+    assert metadata["comparisons"] == 2 and metadata["reference_rows_omitted"] == 2
+    assert metadata["control_labels"] == ["B81"]
+    assert metadata["color_max"] == pytest.approx(12.5)
+    plt.close(fig)
+
+
 def test_small_update_comparison_preserves_both_terminal_peak_counts():
     rows = scaling_rows([case(81, .01, [0.]), case(81, .02, [-.5, .5])])
     assert len(rows) == 2

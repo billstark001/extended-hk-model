@@ -53,6 +53,11 @@ def scaling_rows(cases, *, population=False):
                 continue
             peaks = peak_comparison(case_terminal_peaks(case), case_terminal_peaks(reference))
             for name in ("node_energy", "edge_energy"):
+                distance = curve_distance(reference["tau"], reference[name], case["tau"], case[name])
+                # ``horizon`` is the requested scientific window used above to
+                # define comparable groups. Early stopping changes the observed
+                # endpoints and their common comparison window, not that request.
+                comparison_horizon = distance.pop("horizon")
                 rows.append(
                     {
                         "dynamics": case["dynamics"],
@@ -67,10 +72,13 @@ def scaling_rows(cases, *, population=False):
                         "reference_population": reference.get("population", 500),
                         **{k: case[k] for k in ("degree", "recommendations", "opinion_tolerance", "bins", "dt",
                                                "horizon", "record_tau", "initial_specification") if k in case},
+                        "observed_horizon_tau": float(case["tau"][-1]),
+                        "reference_observed_horizon_tau": float(reference["tau"][-1]),
+                        "comparison_horizon_tau": comparison_horizon,
                         "energy": name,
                         **peaks,
                         **{k: v for k, v in case.items() if k == "opinion_method" or k.startswith("moving_")},
-                        **curve_distance(reference["tau"], reference[name], case["tau"], case[name]),
+                        **distance,
                     }
                 )
     return rows

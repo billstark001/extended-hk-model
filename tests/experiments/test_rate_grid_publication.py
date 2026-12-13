@@ -18,6 +18,7 @@ from experiments.paper_theory.evidence.rate_grid_plots import (
     draw_scaling,
     peak_marker,
 )
+from experiments.paper_theory.scaling.analyze.comparison import scaling_rows
 
 
 def parameters(**changes):
@@ -380,4 +381,43 @@ def test_scaling_matches_tolerance_to_confidence_without_importing_other_widths(
     assert "opinion_tolerance" not in metadata["parameters"]
     assert "recommendation tolerance R=epsilon" in caption
     assert all(max(line.get_ydata(), default=0) < 1 for line in fig.axes[1].lines)
+    plt.close(fig)
+
+
+def test_scaling_keeps_early_stopped_comparisons_without_mixing_requested_windows():
+    tasks, cases = [], {}
+    alphas = (.0025, .005, .01, .02, .04, .08)
+    for rule in ("hk", "deffuant"):
+        for epsilon in (.2, .4, .8):
+            for alpha in alphas:
+                p = parameters(dynamics=rule, recommender="opinion_random", steepness=4,
+                               epsilon=epsilon, opinion_tolerance=epsilon, alpha=alpha)
+                identifier = f"{rule}_{epsilon}_{alpha}"
+                tasks.append(dict(id=identifier, kind="measure", roles=["scaling"],
+                                  parameters=p, request_options={}))
+                cases[identifier] = {**p, "r": p["ratio"], "source": identifier + ".npz",
+                    "initial_specification": fingerprint({}),
+                    "tau": np.array([0., 1., 160 + alpha * 100]),
+                    "node_energy": np.array([.3, .1, .02]) + alpha / 10,
+                    "edge_energy": np.array([.6, .1, .01]) + alpha / 10}
+    comparisons = scaling_rows(cases.values())
+    assert len(comparisons) == 60
+    assert {row["horizon"] for row in comparisons} == {480.}
+    assert all(row["comparison_horizon_tau"] == row["reference_observed_horizon_tau"] == 160.25
+               and row["observed_horizon_tau"] < row["horizon"] for row in comparisons)
+    # A different planned window has the same physical/numerical coordinates
+    # and a large error. Its observed endpoints must not let it enter this plot.
+    comparisons.extend({**row, "horizon": 120., "relative_max": 99.}
+                       for row in list(comparisons))
+    bundle = SimpleNamespace(manifest={"records": {name: {} for name in cases}},
+                             case=lambda task, fields: cases[task["id"]])
+    data = SimpleNamespace(plan={"tasks": tasks}, bundle=bundle, rows=lambda *args: comparisons)
+    fig, _, metadata = draw_scaling(data)
+    assert metadata["parameters"]["horizon"] == 480.
+    assert metadata["comparison_rows"] == 60
+    for axis in (fig.axes[index] for index in (1, 3, 5, 7)):
+        assert len(axis.lines) == 3
+        assert all(list(line.get_xdata()) == list(alphas[1:]) for line in axis.lines)
+        assert all(np.isfinite(line.get_ydata()).all() and max(line.get_ydata()) < 100
+                   for line in axis.lines)
     plt.close(fig)

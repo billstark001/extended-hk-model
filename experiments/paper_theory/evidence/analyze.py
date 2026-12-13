@@ -145,7 +145,10 @@ def clock_rows(time, energies, protocol, md):
     rows = []
     observed = float(time[-1])
     horizons = list(protocol["prefix_taus"])
-    if protocol.get("adaptive_measure_stopping") and not any(abs(h - observed) < 1e-9 for h in horizons):
+    # Every recorded trajectory has an observed endpoint, including when a
+    # composed protocol's aggregate stopping flag came from a micro-only part.
+    # Keep that endpoint alongside requested prefixes without extrapolating.
+    if not any(abs(h - observed) < 1e-9 for h in horizons):
         horizons.append(observed)
     unobserved = ",".join(str(h) for h in protocol["prefix_taus"] if h > observed + 1e-9)
     for name, values in energies.items():
@@ -256,6 +259,8 @@ def measure_tables(cases, tasks, protocol):
         for c in members:
             for n in ("node", "edge"):
                 a, b = release_clock(base["tau"], base[n + "_energy"]), release_clock(c["tau"], c[n + "_energy"])
+                distance = curve_distance(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"])
+                comparison_horizon = distance.pop("horizon")
                 numerics.append(
                     {
                         **metadata(c),
@@ -270,10 +275,11 @@ def measure_tables(cases, tasks, protocol):
                         "reference_dt": base["dt"],
                         "reference_observed_horizon_tau": float(base["tau"][-1]),
                         "observed_horizon_tau": float(c["tau"][-1]),
+                        "comparison_horizon_tau": comparison_horizon,
                         "final_fields_at_own_observed_endpoints": True,
                         **peak_comparison(case_terminal_peaks(c), case_terminal_peaks(base)),
                         "mean_relative_change": abs(b.area / a.area - 1) if a.area > 0 else np.nan,
-                        **curve_distance(base["tau"], base[n + "_energy"], c["tau"], c[n + "_energy"]),
+                        **distance,
                         **compare_fields(
                             {"rho": base["final_rho"], "edge": base["final_edge"]},
                             {"rho": c["final_rho"], "edge": c["final_edge"]},
