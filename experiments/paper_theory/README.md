@@ -86,6 +86,28 @@ The audit distinguishes compatible observed prefixes, authenticated checkpoints 
 
 The pure-micro layout uses each process's actual terminal observation by default; early stops and horizon endpoints remain distinguished in the tables. An explicit `--plot-set 'observation="snapshot"' --plot-set tau=120` instead selects a common observed snapshot. It requires actual coverage by every process, and does not fill later observations with an early terminal state.
 
+### Formal microscopic structure and release figure
+
+The registered publication layout `population_release` produces the formal 2-by-4 Figure 5. Its source-defined experiment is the complete `population_micro` design above at epsilon=.4: three recommendation laws, five populations, both update rules and four initial states with four conditional processes each. Standard analysis computes each process's actual terminal opinion variance and excess concordance, and its node/edge release areas over its own complete observed window using the public guarded-tail `release_clock`. A process's log area ratio is calculated before averaging four processes within each initial state, then averaging the four initial-state means equally; errors are one SEM across those four means. Analysis persists authenticated `population_release_processes`, `population_release_groups` and `population_release_summary` tables, with 480 process identities, 600 metric-specific initial-state means and 150 configuration means/SEM at each selected epsilon.
+
+```powershell
+python -m experiments.paper_theory analyze --run-dir MICRO_EXPORT --output-dir MICRO_ANALYSIS
+python -m experiments.paper_theory plot --run-dir MICRO_ANALYSIS --figure population_release --plot-set epsilon=0.4 --output-dir NEW_RELEASE_FIGURES
+```
+
+Plotting reads the authenticated analysis tables and validates the 20 physical initial states shared across algorithms and rules. It neither opens original raw trajectories nor recomputes release clocks or uncertainty. A copied portable analysis directory works independently of the original run and manuscript checkout. An explicit `--plot-set producer_cohort=JSON_STRING` selects a cohort if several producers coexist; incompatible scientific settings are rejected rather than pooled. The formal layout requires the complete three-law/five-N matrix; the separate `population_micro` layout remains the general 2-by-3 structure/W/I diagnostic for partial selections.
+
+Every point is filled and has a 1.55-point marker, half the earlier central-marker diameter. Fixed small offsets in log2(N) separate the six series in the left panels and three recommendation series in each right panel; nominal N ticks, means and SEM remain unchanged. `plot_manifest.json` records the true N, displayed N, offset and checked mean/SEM for all 150 points. Right-side scales are shared across the two update rules. Plateau-check diagnostics remain in the numerical analysis for provenance and do not control the display.
+
+The maintained standalone capture is an optional reuse/export route for an existing complete pure-micro bundle. It writes compact process/group/summary CSVs, a protocol and source hashes; the same renderer accepts these explicitly supplied files:
+
+```powershell
+python -m experiments.paper_theory.evidence.population_release --source MICRO_ANALYSIS --output-dir NEW_RELEASE_CAPTURE --verify-raw
+python -m experiments.paper_theory.evidence.population_release_figures --summary NEW_RELEASE_CAPTURE/figure5_summary.csv --groups NEW_RELEASE_CAPTURE/groups.csv --protocol NEW_RELEASE_CAPTURE/protocol.json --output-dir NEW_RELEASE_FIGURES
+```
+
+Short naturally stopped processes do not provide unobserved fields at tau=120: the formal layout retains each process's own terminal structure and complete observed energy window, without held or extrapolated tails. This policy is recorded in both routes' protocols and captions. The capture's optional `--verify-raw` check verifies original raw SHA256 against the sealed export; omit it when reproducing solely from a portable authenticated bundle.
+
 ## Energy discrepancy and release clocks
 
 The formal energy discrepancy is the normalized L1 gap `D = integral_0^T |U(tau)-U_ref(tau)| d(tau) / (T U_ref(0))`, separately for node and edge energy. It compares full energy curves without subtracting an independently estimated plateau. Analysis stores D and its interval bounds as fractions; only percentage displays multiply by 100. A nonpositive initial reference energy makes the normalized value undefined, while the unnormalized integral and its status remain available. This replaces residual-release-area differences in Figure 2, Figure S3 and the error panels of `response_factors`. Figure 4 instead retains the release-area observable itself.

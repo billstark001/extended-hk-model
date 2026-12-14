@@ -40,6 +40,17 @@ These routes cover the five theory main figures, three selected supplementary fi
 
 The [theory study guide](../experiments/paper_theory/README.md) documents runtime binding, recovery and portable table exports. Existing-data redraw commands in [manuscript-figures.md](manuscript-figures.md) remain optional reuse routes.
 
+The revised microscopic Figure 5 has a separate current source design: Random, Opinion4 and Structure4 at N=250/500/1000/2000/4000, both HK and Deffuant, four initial states and four conditional processes. It uses the EHK natural stop with a physical cap of 20,000 rounds. Generate it from empty external directories, then analyze and plot through the registered publication layout:
+
+```powershell
+python -m experiments.paper_theory plan --profile population_micro --where epsilon=0.4 --work-dir MICRO_WORK
+python -m experiments.paper_theory run --profile population_micro --where epsilon=0.4 --work-dir MICRO_WORK --publish-dir MICRO_EXPORT --micro-root SMP_SOURCE --meso-root MESO_SOURCE --concurrency N
+python -m experiments.paper_theory analyze --run-dir MICRO_EXPORT --output-dir MICRO_ANALYSIS
+python -m experiments.paper_theory plot --run-dir MICRO_ANALYSIS --figure population_release --plot-set epsilon=0.4 --output-dir FIGURES
+```
+
+The pure-micro design runs no mesoscopic tasks. Analysis supplies terminal opinion variance and excess concordance, own-observed-window node/edge release areas and processwise log area ratios. The renderer reads authenticated tables without consulting the original raw run or the manuscript checkout. See the study guide for explicit compact-CSV reuse of a completed cohort.
+
 The current finite-step channel comparison is an independent source-defined experiment, outside the historical main plan:
 
 ```powershell

@@ -51,7 +51,7 @@ def parser():
     p.add_argument("--work-dir", type=Path, help="new bulk run directory")
     p.add_argument("--publish-dir", type=Path)
     p.add_argument("--output-dir", type=Path, help="local analysis bundle or figure destination")
-    p.add_argument("--figure", choices=("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro"),
+    p.add_argument("--figure", choices=("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro", "population_release"),
                    action="append", help="publication layout to render; repeat to select several")
     p.add_argument("--plot-set", action="append", metavar="NAME=JSON",
                    help="select physical/solver parameters for plotting without changing the frozen data")

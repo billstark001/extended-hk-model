@@ -47,6 +47,10 @@ from .peak_observations import (
     peak_comparison,
 )
 from .solver_observations import METHOD_KEYS, method_identity
+from .population_release import (
+    analysis_tables as population_release_tables, excess_concordance, process_observation, summaries, tail_count,
+)
+from theory.runtime.completed import micro_endpoint
 
 KEYS = (
     "dynamics",
@@ -950,6 +954,25 @@ def compute_analysis(directory, output, *, force):
                 "code": code_identity((micro_population_observations, micro_variation_components,
                                        comparison_fields, actual_fields)),
             }, produce))
+            # These finite-window response functionals belong to analysis, not
+            # the renderer. Older fixed-step population studies retain their
+            # original tables and do not acquire natural-stop semantics.
+            if (members[0].get("micro_stopping") == {"mode": "ehk_natural"}
+                    and len(members) == 16
+                    and {(t["initial"], t["branch"]) for t in members}
+                    == {(g, b) for g in range(4) for b in range(4)}):
+
+                def produce_release(path):
+                    records = [bundle.record(task, fields=("rho", "edge", "microscopic_opinions"))
+                               for task in members]
+                    for name, values in population_release_tables(records, task_metadata(members[0])).items():
+                        path.write(name, values)
+
+                parts.append(cache.materialize("population_release", {
+                    "tasks": members, "files": bundle.dependencies(members, fields=True),
+                    "code": code_identity((population_release_tables, process_observation, summaries,
+                                           excess_concordance, tail_count, micro_endpoint)),
+                }, produce_release))
         merge_tables(parts, stage)
         clocks = list(stage.rows("mean_release")) if "mean_release" in stage.names() else []
         for name, values in (

@@ -26,7 +26,7 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 | `matched.pdf` | Same command; manuscript raw-energy and release-area layout | Main analysis bundle, including `matched_curves` and `conditional_means` |
 | `scaling.pdf` | Same command | Main analysis bundle |
 | `recommendation.pdf` | Same command; `evidence.selected_figures` combines areas and original log ratios for the frozen manuscript plan; also used by technical notes | Main analysis bundle |
-| `population.pdf` | Same command | Main analysis bundle |
+| `population.pdf` | `experiments.paper_theory plot --figure population_release`; `evidence.population_release_figures` | Current pure-micro `population_micro` analysis at epsilon=.4; authenticated process, initial-group and mean/SEM tables |
 | `response_factors.pdf` | Same command; `evidence.selected_figures` | Authenticated release-clock contrasts and all-process `conditional_energy_gaps` |
 | `structure.pdf`, `variability.pdf` | Same command; `evidence.selected_figures` | Frozen manuscript tables authenticated by the main bundle |
 | `numerical_controls.pdf` | Same command, under `supplementary/` | Main analysis bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |

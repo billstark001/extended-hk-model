@@ -13,7 +13,7 @@ from theory.scaling import energy_curve_comparison
 from .figure_style import publication_style
 from .figures import Analysis
 
-LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro")
+LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro", "population_release")
 IDENTITY_SELECTORS = {"initial_specification", "request_specification", "producer_cohort",
                       "micro_producer", "pair_producer", "initial_hash", "initial", "observation", "tau"}
 
@@ -42,6 +42,8 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     from .matched_figures import CURVES, AREAS, render as matched
     from .selected_figures import recommendation, response_factors
     from .micro_population_figures import STRUCTURE, VARIATION, render as micro_population
+    from .population_release import PROCESS_TABLE, GROUP_TABLE, SUMMARY_TABLE
+    from .population_release_figures import render_tables as population_release
 
     data = Analysis(directory)
     output = Path(output).resolve() if output else data.root / "figures"
@@ -55,10 +57,22 @@ def plot(directory, output=None, *, figures=None, parameters=None,
         "numerical_controls": "numerics" in roles and data.has("numerics"),
         "response_factors": "matched" in roles and data.has("conditional_means") and data.has("conditional_energy_gaps"),
         "population_micro": "population" in roles and data.has(STRUCTURE) and data.has(VARIATION),
+        "population_release": "population" in roles and all(data.has(name) for name in (PROCESS_TABLE, GROUP_TABLE, SUMMARY_TABLE)),
     }
     requested = list(dict.fromkeys(figures)) if figures is not None else [
         name for name in LAYOUTS if name != "response_factors" and available[name]
     ]
+    if figures is None and "population_release" in requested:
+        summary = data.rows(SUMMARY_TABLE, None)
+        epsilon = parameters.get("epsilon", .4 if any(row["epsilon"] == .4 for row in summary) else summary[0]["epsilon"])
+        from .population_release_figures import METRICS, POPULATIONS, RECOMMENDERS, RULES
+
+        expected = {(metric, rule, rec, n) for metric in METRICS for rule in RULES
+                    for rec in RECOMMENDERS for n in POPULATIONS}
+        observed = {(row["metric"], row["rule"], row["recommender"], row["population"])
+                    for row in summary if row["epsilon"] == epsilon}
+        if not expected <= observed:
+            requested.remove("population_release")
     for name in requested:
         if name not in LAYOUTS:
             raise ValueError(f"unknown publication layout: {name}")
@@ -66,7 +80,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             raise ValueError(f"{name} requires its selected scientific analysis tables; run analyze first")
     files: set[str] = set()
     energy_inputs: dict[str, str] = {}
-    if figures is None and requested != ["population_micro"]:
+    if figures is None and (not requested or set(requested) - {"population_micro", "population_release"}):
         energy_plot(directory, output)
         from common.io.json import read_json
 
@@ -104,13 +118,17 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             tables = {name: data.rows(name, None) for name in (STRUCTURE, VARIATION)}
             rendered["population_micro"] = micro_population(tables, output, parameters=parameters)
             files.update(rendered["population_micro"]["files"])
+        if "population_release" in requested:
+            tables = {name: data.rows(name, None) for name in (PROCESS_TABLE, GROUP_TABLE, SUMMARY_TABLE)}
+            rendered["population_release"] = population_release(tables, output, parameters=parameters)
+            files.update((*rendered["population_release"]["files"], "plot_manifest.json"))
     for stem in captions:
         relative = Path(stem).relative_to(output).as_posix()
         files.update(relative + suffix for suffix in (".pdf", ".png", ".txt"))
     sources = (Path(__file__), Path(__file__).with_name("figures.py"), Path(__file__).with_name("figure_style.py"),
                Path(__file__).with_name("rate_grid_plots.py"), Path(__file__).with_name("matched_figures.py"),
                Path(__file__).with_name("selected_figures.py"), Path(__file__).with_name("exploration.py"),
-               Path(__file__).with_name("micro_population_figures.py"))
+               Path(__file__).with_name("micro_population_figures.py"), Path(__file__).with_name("population_release_figures.py"))
     manifest = {
         "schema": 1, "plan_fingerprint": data.plan["plan_fingerprint"],
         "analysis_manifest_sha256": sha(data.root / "analysis_manifest.json"),
