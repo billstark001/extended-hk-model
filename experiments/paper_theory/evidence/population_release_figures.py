@@ -152,7 +152,7 @@ def caption(protocol):
         f"Microscopic structure and energy response across N=250,500,1000,2000,4000 at epsilon={epsilon:g} and r={ratio:g}. "
         "(a,e) Continuous opinion variance and excess concordance at each process's actual terminal state. "
         f"Excess concordance uses the B{bins} joint-edge observation and its actual source/target marginals. "
-        "The remaining columns show node release area, edge release area and the mean processwise log edge-to-node area ratio, "
+        "The remaining columns show node and edge finite-window integrated energy-relaxation times and the mean processwise log edge-to-node relaxation-time ratio, "
         "with HK in (b-d) and Deffuant in (f-h). Each process uses its own observed energy window and guarded tail-median reference, "
         f"ending at the EHK natural stop or the physical cap tau={maximum:g}; terminal times may differ. "
         "Every functional, including the log ratio, is calculated per process, averaged over four processes within an initial state, "
@@ -194,8 +194,8 @@ def render(summary, groups, output, *, protocol):
             if metric == "delta":
                 for row in range(2):
                     axes[row, column].axhline(0, color=".65", ls=":", lw=.6, zorder=0)
-        titles = ("Opinion variance", "HK / Node area", "HK / Edge area", "HK / Log ratio",
-                  "Excess concordance", "Deffuant / Node area", "Deffuant / Edge area", "Deffuant / Log ratio")
+        titles = ("Opinion variance", "HK / Node relaxation time", "HK / Edge relaxation time", "HK / Log time ratio",
+                  "Excess concordance", "Deffuant / Node relaxation time", "Deffuant / Edge relaxation time", "Deffuant / Log time ratio")
         for index, axis in enumerate(axes.flat):
             axis.set_xscale("log", base=2)
             axis.set_xticks(POPULATIONS)

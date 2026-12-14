@@ -269,7 +269,7 @@ def _plot(areas, families, output):
             else:
                 ax.set_yscale("symlog", linthresh=max(1e-6, max(abs(value) for value in displayed) * 1e-4))
         symbol = r"\rho" if channel == "node" else "E"
-        ax.set(title=channel.capitalize() + " area", ylabel=rf"$\widehat{{\Theta}}_{symbol}$",
+        ax.set(title=channel.capitalize() + " relaxation time", ylabel=rf"$\widehat{{\Theta}}_{symbol}$",
                xticks=range(len(laws)), xticklabels=[_law_style(law)[1] for law in laws],
                xlim=(-.45, max(len(laws) - .55, .45)))
     _decorate([*top, *bottom])
@@ -325,22 +325,22 @@ def render(tables, output, *, parameters=None, representation="moving_moment_v1"
                    "mean of all recorded processes conditional on its initial state, with a pointwise process-bootstrap "
                    "band. Fixed-grid and moving-support predictions share this verified microscopic source and are shown with "
                    "dashed and dash-dot lines. No processes are separated by terminal peak count. Panels e/f show "
-                   "the restricted node/edge residual-energy areas (release clocks) in scaled-time units tau, "
+                   "the node/edge finite-window integrated energy-relaxation times in scaled-time units tau, "
                    "using each curve's own endpoint plateau and release amplitude, retaining signed residual "
                    "contributions. Microscopic points and process-"
                    "bootstrap intervals are drawn once per conditional cohort; each bootstrap forms its complete "
                    "mean curve and re-estimates that curve's endpoint plateau before integrating. These are "
-                   "release-clock diagnostics, not prediction-error measures or unconditional population uncertainty. "
+                   "relaxation-time diagnostics, not prediction-error measures or unconditional population uncertainty. "
                    "Circle/square microscopic markers denote initial state and filled/hollow markers denote "
-                   "HK/Deffuant; x/+ markers denote fixed-grid/moving-support prediction areas without bootstrap "
+                   "HK/Deffuant; x/+ markers denote fixed-grid/moving-support predicted relaxation times without bootstrap "
                    "intervals. Complete process counts, initial hashes, process seeds, producer identities, "
-                   "microscopic area estimates and bootstrap bounds, and deterministic areas are retained in "
+                   "microscopic relaxation-time estimates and bootstrap bounds, and deterministic times are retained in "
                    "matched_release_areas.csv with no percent conversion. "
                    "Raw-energy predictions are displayed on the microscopic recorded time grid by linear "
-                   "interpolation and last-value hold. The existing conditional release-area analysis uses this "
+                   "interpolation and last-value hold. The existing conditional relaxation-time analysis uses this "
                    "same microscopic time grid for deterministic predictions. Such a held tail is a specified "
-                   "approximation, not an observed continuation. The own-endpoint finite-window area does not "
-                   "establish an infinite-time plateau. An undefined area is marked n/a; a single-process estimate "
+                   "approximation, not an observed continuation. The own-endpoint finite-window relaxation time does not "
+                   "establish an infinite-time plateau. An undefined relaxation time is marked n/a; a single-process estimate "
                    "has no bootstrap interval.",
     }
     (output / "matched.txt").write_text(result["caption"] + "\n", encoding="utf-8")

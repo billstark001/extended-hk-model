@@ -157,7 +157,7 @@ def response_factors(tables, output, *, parameters=None):
                                                channel=channel)))
     for ax, channel in zip(axes[:2], ("Node", "Edge")):
         ax.axhline(1, color=".45", ls=":", lw=0.7)
-        ax.set(title=f"{channel} contrast", ylabel="Opinion4 / Random area")
+        ax.set(title=f"{channel} contrast", ylabel="Opinion4 / Random time")
     ranges: dict[str, dict[str, list[float | None]]] = {}
     for ax, channel in zip(axes[2:], ("node", "edge")):
         ranges[channel] = {}
@@ -250,7 +250,7 @@ def response_factors(tables, output, *, parameters=None):
         "error_table": "energy_prediction_errors.csv",
         "uncertainty": "release-time ratios are point estimates; energy-gap thin bars are conditional mean-curve bootstrap intervals; dark bars span the selected configuration point estimates, not confidence intervals",
         "selection": f"{cohort_label(chosen)}; N={chosen.get('population')}; r={chosen.get('ratio')}; alpha={chosen.get('alpha')}; {len(initials)} initial states; all processes retained without terminal peak selection",
-        "caption": "Matched recommendation response factors (a,b) retain the Opinion4/Random ratios of own-endpoint normalized residual-energy release areas. Panels c,d show normalized L1 differences between each all-process conditional microscopic mean energy curve and its deterministic prediction, divided by T times the microscopic mean's initial energy. No independently estimated plateau is subtracted for these differences. "
+        "caption": "Matched recommendation response factors (a,b) retain the Opinion4/Random ratios of finite-window integrated energy-relaxation times, using each curve's own endpoint reference. Panels c,d show normalized L1 differences between each all-process conditional microscopic mean energy curve and its deterministic prediction, divided by T times the microscopic mean's initial energy. No independently estimated plateau is subtracted for these differences. "
         + window_caption + "Stored gaps and intervals are fractions, displayed as percentages. Thin gray intervals resample complete process mean curves within the fixed initial state; dark bars span the selected configuration point estimates, not uncertainty intervals. These comparisons describe finite-window trajectory discrepancies rather than error against a known exact solution.",
     }
 

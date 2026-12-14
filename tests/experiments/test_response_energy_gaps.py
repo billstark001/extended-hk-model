@@ -38,7 +38,7 @@ def test_response_panels_preserve_release_time_ratios_and_use_new_gap_bootstrap_
     monkeypatch.setattr(selected_figures, "save", lambda figure, *args: rendered.update(figure=figure))
     metadata = selected_figures.response_factors(response_tables(), tmp_path)
     figure = rendered["figure"]
-    assert [axis.get_ylabel() for axis in figure.axes[:2]] == ["Opinion4 / Random area"] * 2
+    assert [axis.get_ylabel() for axis in figure.axes[:2]] == ["Opinion4 / Random time"] * 2
     assert [axis.get_ylabel() for axis in figure.axes[2:]] == ["Mean energy gap (%)"] * 2
     with (tmp_path / "response_factors.csv").open(encoding="utf-8", newline="") as stream:
         contrasts = list(csv.DictReader(stream))

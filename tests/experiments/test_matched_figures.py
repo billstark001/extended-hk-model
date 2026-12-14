@@ -73,7 +73,7 @@ def test_manuscript_layout_has_eight_raw_energy_and_two_area_panels(tmp_path, mo
     assert len(panels) == 10
     assert [axis.get_title(loc="left") for axis in panels] == [
         "(a1) HK / 0", "(b1) HK / 1", "(c1) Deffuant / 0", "(d1) Deffuant / 1",
-        "(a2)", "(b2)", "(c2)", "(d2)", "(e) Node area", "(f) Edge area",
+        "(a2)", "(b2)", "(c2)", "(d2)", "(e) Node relaxation time", "(f) Edge relaxation time",
     ]
     assert panels[0].get_shared_y_axes().joined(panels[0], panels[1])
     assert not panels[0].get_shared_y_axes().joined(panels[0], panels[2])

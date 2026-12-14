@@ -466,27 +466,27 @@ def recommendation(data, output, captions, *, relative=False):
     decorate(axes)
     handles = [Line2D([], [], color=c, ls=ls, label=label) for c, ls, label in zip(COLORS, styles, LABELS)]
     if relative:
-        handles.append(Line2D([], [], color=".25", ls=(0, (1, 2)), label=r"Equal areas ($\Delta_a=0$)"))
+        handles.append(Line2D([], [], color=".25", ls=(0, (1, 2)), label=r"Equal times ($\Delta_a=0$)"))
     fig.legend(handles=handles, loc="outside lower center", ncol=3 if relative else 5, frameon=False)
     caption = (
         "Figure 4. Rows: HK, Deffuant; columns: epsilon=" + ",".join(f"{epsilon:g}" for epsilon in epsilons) + ". "
         "All panels show the log ratio of observed "
-        "edge and node residual-energy areas under the five recommendation laws. Own-final-10%-median "
+        "edge and node finite-window integrated energy-relaxation times under the five recommendation laws. Own-final-10%-median "
         "references and each trajectory's actual horizon (tau=159.8-480 in the formal design) are retained. "
         "Hollow markers flag either unconfirmed plateau and connecting segments break there; q=0 is isolated "
         "at the left. Alpha=.02, degree=15, recommendations=10, "
         f"{tolerance_caption(recommendation_rows)}, dt=1, D0=0, B=161, 33-point HK "
         "quadrature, uniform initial node measure and random mixing. Sign changes concern finite-window energy "
-        "areas; they do not determine infinite-time relaxation or polarization/segregation formation order."
+        "relaxation times; they do not determine infinite-time relaxation or polarization/segregation formation order."
     )
     if relative:
         caption = caption.replace(
-            "All panels show the log ratio of observed edge and node residual-energy areas under the five recommendation laws.",
-            "All panels show each recommendation's log-area-ratio difference from Random at the same rate and configuration.",
+            "All panels show the log ratio of observed edge and node finite-window integrated energy-relaxation times under the five recommendation laws.",
+            "All panels show each recommendation's log relaxation-time-ratio difference from Random at the same rate and configuration.",
         )
         caption += (
             " Main-text coordinates: subtract the Random log ratio at each identical rate and "
-            "configuration. Random is therefore flat at zero; the original equal-area line moves "
+            "configuration. Random is therefore flat at zero; the original equal-time line moves "
             "to minus the Random log ratio. Confirmation flags also require the Random reference."
         )
     finish(
@@ -699,7 +699,7 @@ def absolute_areas(data, output, captions):
         fig,
         output,
         "absolute_areas",
-        "Supplement: restricted node and edge residual-energy areas. Columns are epsilon="
+        "Supplement: node and edge finite-window integrated energy-relaxation times. Columns are epsilon="
         + ", ".join(f"{e:g}" for e in epsilons)
         + "; rows are HK node, HK edge, Deffuant node, Deffuant edge. Each curve uses its own final-10% "
         "median reference and observed horizon. Hollow markers denote unconfirmed plateaus and break connecting "

@@ -415,7 +415,7 @@ def draw_recommendation(tables, *, parameters=None):
                 ax.set_xticks(ticks, ["0" if value == .0625 else f"{value:g}" for value in ticks])
                 ax.axvline(.0884, color=".7", ls=":", lw=.5)
                 ax.set_title(("HK" if rule == "hk" else "Deffuant") + " / "
-                             + ("node area", "edge area", "log area ratio")[column])
+                             + ("Node relaxation time", "Edge relaxation time", "Log time ratio")[column])
                 if column < 2:
                     ax.set_yscale("log")
                     ax.set_ylabel((r"$\widehat\Theta_\rho$", r"$\widehat\Theta_E$")[column])
@@ -433,7 +433,7 @@ def draw_recommendation(tables, *, parameters=None):
             peak_handles[-1].set_label("Unknown peaks")
         reference_handles = [
             Line2D([], [], color=".3", marker="o", mfc="white", ls="", label="Unconfirmed plateau"),
-            Line2D([], [], color=".25", ls=(0, (1, 2)), label="Equal node/edge areas"),
+            Line2D([], [], color=".25", ls=(0, (1, 2)), label="Equal node/edge times"),
         ]
         # Three semantic groups share two text baselines. Keeping the legends
         # outside layout calculation prevents one group from shifting another.
@@ -451,7 +451,7 @@ def draw_recommendation(tables, *, parameters=None):
         if isinstance(layout, ConstrainedLayoutEngine):
             layout.set(rect=(0, .12, 1, .88))
     caption = (
-        f"Node and edge restricted residual-energy areas and their log ratio at epsilon={epsilon:g}; "
+        f"Node and edge finite-window integrated energy-relaxation times and their log ratio at epsilon={epsilon:g}; "
         f"{cohort_label(chosen)}, alpha={chosen.get('alpha')}; {tolerance_caption(areas)}. Rows: HK and Deffuant. "
         "Marker shape denotes terminal peak count: circle 1, square 2, triangle 3 or more; "
         "X denotes unavailable peak observations. Hollow markers denote unconfirmed terminal plateaus. "
