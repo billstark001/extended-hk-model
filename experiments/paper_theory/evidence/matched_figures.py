@@ -19,7 +19,7 @@ from .solver_observations import PHYSICAL, method_identity, method_name
 CURVES = "matched_curves"
 AREAS = "conditional_means"
 METHODS = ("measure", "measure_moving")
-METHOD_LABELS = {"measure": "Fixed measure", "measure_moving": "Moving measure"}
+METHOD_LABELS = {"measure": "Fixed-grid", "measure_moving": "Moving-support"}
 METHOD_STYLES = {"measure": "--", "measure_moving": "-."}
 PRODUCERS = ("producer_cohort", "micro_producer", "pair_producer")
 SPECIFICATIONS = ("initial_specification", "request_specification")
@@ -319,11 +319,11 @@ def render(tables, output, *, parameters=None, representation="moving_moment_v1"
         "microscopic_areas_shared_across_methods": True,
         "figures": ["matched"], "area_data_table": "matched_release_areas.csv",
         "files": ["matched.pdf", "matched.png", "matched_release_areas.csv", "matched.txt", "matched_plot_manifest.json"],
-        "caption": "Matched microscopic and deterministic measure predictions at the selected physical parameters. "
+        "caption": "Matched microscopic dynamics and deterministic measure map predictions at the selected physical parameters. "
                    "Panels a1-d1 and a2-d2 show node and edge energies, respectively; columns are " + column_labels + ". "
                    "Each solid microscopic curve is the "
                    "mean of all recorded processes conditional on its initial state, with a pointwise process-bootstrap "
-                   "band. Fixed and moving predictions share this verified microscopic source and are shown with "
+                   "band. Fixed-grid and moving-support predictions share this verified microscopic source and are shown with "
                    "dashed and dash-dot lines. No processes are separated by terminal peak count. Panels e/f show "
                    "the restricted node/edge residual-energy areas (release clocks) in scaled-time units tau, "
                    "using each curve's own endpoint plateau and release amplitude, retaining signed residual "
@@ -332,7 +332,7 @@ def render(tables, output, *, parameters=None, representation="moving_moment_v1"
                    "mean curve and re-estimates that curve's endpoint plateau before integrating. These are "
                    "release-clock diagnostics, not prediction-error measures or unconditional population uncertainty. "
                    "Circle/square microscopic markers denote initial state and filled/hollow markers denote "
-                   "HK/Deffuant; x/+ markers denote fixed/moving deterministic release areas without bootstrap "
+                   "HK/Deffuant; x/+ markers denote fixed-grid/moving-support prediction areas without bootstrap "
                    "intervals. Complete process counts, initial hashes, process seeds, producer identities, "
                    "microscopic area estimates and bootstrap bounds, and deterministic areas are retained in "
                    "matched_release_areas.csv with no percent conversion. "

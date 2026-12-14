@@ -82,7 +82,7 @@ def test_manuscript_layout_has_eight_raw_energy_and_two_area_panels(tmp_path, mo
     assert panels[9].get_subplotspec().colspan.start == 2
     assert panels[9].get_subplotspec().colspan.stop == 4
     legend = [text.get_text() for text in saved["matched"].legends[0].get_texts()]
-    assert legend == ["Random", "Opinion4", "Structure4", "Microscopic", "Fixed measure", "Moving measure",
+    assert legend == ["Random", "Opinion4", "Structure4", "Microscopic", "Fixed-grid", "Moving-support",
                       "Initial 0", "Initial 1", "HK (filled)", "Deffuant (hollow)"]
     assert result["methods_present"] == ["measure", "measure_moving"]
     assert result["methods_missing"] == [] and not result["peak_stratification"]
