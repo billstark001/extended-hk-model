@@ -1,43 +1,70 @@
 # Extended HK model
 
-Microscopic code and reproduction workflows for [Segregation Before Polarization](https://arxiv.org/abs/2601.16457).
+Experiment designs, analysis tools and reproduction workflows for opinion–network coevolution under algorithmic recommendation. This repository accompanies two papers:
 
-Install the Python project and the separate runtime bindings as described in [runtime installation and data locations](docs/runtime-dependencies.md). The microscopic solver stays in [social-media-models](https://github.com/billstark001/social-media-models); the pair-measure solver stays in [social-media-mesoscopic-models](https://github.com/billstark001/social-media-mesoscopic-models). Set executable, source and data paths through the ignored `.env` or environment.
+- [Segregation Before Polarization: How Recommendation Strategies Shape Echo Chamber Pathways](https://arxiv.org/abs/2601.16457) — microscopic experiments on recommendation, reposting and intervention pathways.
+- [Mesoscopic Analysis for Opinion-Network Coevolution under Algorithmic Recommendation](https://arxiv.org/abs/2612.22474) — a deterministic node–edge measure model and matched microscopic comparisons.
 
-The [portable-data guide](docs/portable-data.md) documents catalog-relative references, explicit legacy relocation, content fingerprints and checkpoint recovery without changing frozen scientific provenance.
+The microscopic solver is maintained in [social-media-models](https://github.com/billstark001/social-media-models), and the mesoscopic solver in [social-media-mesoscopic-models](https://github.com/billstark001/social-media-mesoscopic-models). This repository provides the Python experiment workflows, mathematical definitions, observables, analysis and figures, together with experiment-specific runtime adapters.
 
-This is a source-only reproduction repository. Scientific designs, seeded initialization, analysis and rendering belong here; generated observations, selection tables, caches and figures belong at explicitly selected external data/output locations. A manuscript checkout is not a runtime dependency. The [reproduction contract](docs/reproduction-contract.md) defines this role, permitted source content, historical-version identity and required generation routes for paper figures and tables. The [empty-data reproduction map](docs/fresh-reproduction.md) links every EHK and theory paper asset to its source generation and rendering route. Optional import and historical-rendering routes reuse existing observations; they do not replace the fresh simulation-to-figure route. In particular, the [history/reposting experiment](experiments/paper/reposting/history/README.md) documents a complete empty-directory workflow without pilot or paper data.
+## Installation
 
-The [EHK experiment catalog](experiments/paper/README.md) groups work into main scan, mechanisms, reposting, interventions, sensitivity and validation. Read the [reproduction guide](docs/paper-reproduction.md) and [old-to-new entry-point table](docs/paper-entrypoint-migration.md) before launching or relocating data. Run `python -m experiments.paper.run --help` for canonical simulation profiles and `python -m experiments.paper.analyze --help` for saved-run measurement. `experiments.paper.protocols` registers purpose-owned designs. The [reanalysis guide](docs/ehk-reanalysis-20261122.md) retains historical result identities; archived drive letters do not identify the current mounted volume.
+Use Python 3.11 or newer. From the repository root, create a virtual environment and install the Python project:
 
-The main-paper Figure 1 uses two fixed, seeded examples to show network snapshots, realized activities and state-index paths. See the [Figure 1 reproduction guide](experiments/paper/mechanisms/pathway_formation/FIGURE1.md) for `figure1_design` simulation and `plot_baseline` rendering commands.
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
 
-Both paper studies use `src/common/experiments` for task selection, frozen plans, recovery and timed progress; optional `--binding-batch` is implemented by their model adapters. Shared utilities live in `src/common`; microscopic model tools remain in `src/ehk`. The theory study uses `src/theory` for mathematical operators and observable definitions, and `experiments/paper_theory` for parameter designs, analysis and figures. See the [experiment guide](experiments/paper_theory/README.md) and [architecture](docs/architecture.md). The [historical data compatibility guide](experiments/paper_theory/MIGRATION.md) describes retained readers and retired theory workflows. Large data stays external; generated outputs remain ignored. CAS 2026 is a literature reference for the theory workflow and supplies no required raw dataset. Prior abandoned theory studies remain archival. Use `python -m experiments.paper_theory --help` for named research tasks and the main/main_smoke aggregates; it supports frozen-data analysis and CSV-only plotting, with shared pair predictions and resumable binary records.
+Simulation workflows also need the relevant runtime bindings, Go toolchain and compiled executables. Follow [runtime installation and data locations](docs/runtime-dependencies.md) for the complete setup and workflow-specific dependencies. Configure executable, source and data paths through environment variables or an ignored local `.env`, using [`.env.example`](.env.example) as a template. Offline plotting from exported analysis data does not require launching a solver.
 
-Standalone workflow commands live in [`tools/`](tools/README.md): `hdd-bridge` archives completed SSD simulations to HDD, and `waitpid` attaches a follow-up command to an existing process.
+## Reproduction workflows
 
-The finite-population commitment study uses `src/lifted` and `experiments/paper_lifted`. Its separate `smoke`, `pilot` and `freeze` actions validate the runtimes and freeze a measured 6--8 hour design without starting formal simulations. See the [commitment workflow](experiments/paper_lifted/README.md).
+Start with the [fresh reproduction map](docs/fresh-reproduction.md) for simulation-to-figure routes for both papers, including supplementary figures. Study-specific guides describe the parameter designs, execution, analysis and rendering:
+
+| Study | Experiment guide | Model-specific Python tools |
+| --- | --- | --- |
+| Microscopic pathways | [EHK experiment catalog](experiments/paper/README.md) and [reproduction guide](docs/paper-reproduction.md) | [`src/ehk`](src/ehk) |
+| Mesoscopic theory and microscopic comparisons | [Theory experiment guide](experiments/paper_theory/README.md) | [`src/theory`](src/theory) |
+| Finite-population commitment study | [Commitment workflow](experiments/paper_lifted/README.md) | [`src/lifted`](src/lifted) |
+
+Inspect the command interfaces before selecting an experiment:
+
+```sh
+python -m experiments.paper.run --help
+python -m experiments.paper.analyze --help
+python -m experiments.paper_theory --help
+python -m experiments.paper_lifted --help
+```
+
+The theory guide distinguishes the historical manuscript design from current `main` and topic profiles, and documents portable SQLite analysis exports and plotting. Smoke profiles exercise the software workflow; use the formal designs for scientific runs. The microscopic paper's [Figure 1 guide](experiments/paper/mechanisms/pathway_formation/FIGURE1.md) and [history/reposting workflow](experiments/paper/reposting/history/README.md) provide detailed examples.
+
+Keep generated scientific observations, analysis tables and figures in explicitly selected external data/output directories. The source repository contains fixed study designs, seeded initialization, analysis and rendering code; reproduction does not require a manuscript checkout. The [reproduction contract](docs/reproduction-contract.md) explains the distinction between fresh runs and historical observations. Use the [portable-data guide](docs/portable-data.md) when moving datasets, and the [entry-point migration table](docs/paper-entrypoint-migration.md) or [theory compatibility guide](experiments/paper_theory/MIGRATION.md) when working with older workflows.
+
+Shared execution and analysis utilities live in [`src/common`](src/common); see the [architecture guide](docs/architecture.md) for module responsibilities. Standalone [workflow tools](tools/README.md) include `hdd-bridge` for archiving completed SSD simulations to HDD and `waitpid` for attaching a follow-up command to an existing process.
 
 ## Development
 
-Install the optional type checker and `ruff` to check the Python packages:
+Install the test, type-checking and lint dependencies, then run the development checks from the repository root:
 
 ```sh
-python -m pip install -e '.[typecheck]' ruff
-ruff format src/common src/ehk src/theory experiments/paper_theory tests
-ruff check src/common src/ehk src/theory experiments/paper_theory tests
+python -m pip install -e '.[test,typecheck]' ruff
+python -m ruff format --check src experiments tests
+python -m ruff check src experiments tests
 python -m mypy
+python -m pytest -q
 ```
 
-The root `ruff.toml` uses 120 columns and keeps short containers compact despite trailing commas. Public API docstrings describe units, array shapes, cache identity and output side effects; experiment protocols and generated numerical results retain their existing meaning.
-
-`pyproject.toml` selects the typed theory/storage core, main workflow and positive contract fixtures for mypy. Tests also check that malformed seeds, missing task fields, misspelled energies and invalid pair hashes produce type errors when mypy is installed. Data contracts are concentrated in `common.types`, `theory.types` and `experiments.paper_theory.types`, following the [module boundaries](docs/architecture.md). They retain plain dictionaries, existing wire formats and NumPy arrays. `typing_extensions` supports the project's Python 3.11 minimum; no Pydantic dependency is needed.
+Ruff uses the repository's [`ruff.toml`](ruff.toml); mypy checks the modules selected in [`pyproject.toml`](pyproject.toml). Runtime-dependent tests require the setup described in the [installation guide](docs/runtime-dependencies.md).
 
 Markdown prose uses one source line per natural paragraph, without fixed-width wrapping. Preserve the structural line breaks required by code blocks, tables and lists.
 
 ## Citation
 
-If you use this code in your research, please cite:
+Please cite the paper relevant to the code or workflow you use.
+
+For the microscopic study, [Segregation Before Polarization](https://arxiv.org/abs/2601.16457):
 
 ```bibtex
 @misc{zhao2026segregation,
@@ -51,10 +78,20 @@ If you use this code in your research, please cite:
 }
 ```
 
+For the mesoscopic theory and matched comparisons, [Mesoscopic Analysis for Opinion-Network Coevolution under Algorithmic Recommendation](https://arxiv.org/abs/2612.22474):
+
+```bibtex
+@misc{zhao2026mesoscopic,
+    title={Mesoscopic Analysis for Opinion-Network Coevolution under Algorithmic Recommendation},
+    author={Junning Zhao and Kazutoshi Sasahara and Yu Chen},
+    year={2026},
+    eprint={2612.22474},
+    archivePrefix={arXiv},
+    primaryClass={physics.soc-ph},
+    url={https://arxiv.org/abs/2612.22474},
+}
+```
+
 ## License
 
-This project is licensed under the terms specified in the LICENSE file.
-
-## Acknowledgments
-
-This research investigates the critical role of algorithmic recommendations in fostering polarization on social media platforms. The findings provide theoretical frameworks for stage-dependent interventions, suggesting platforms could dynamically adjust algorithms to mitigate polarization without resorting to censorship.
+Released under the [MIT License](LICENSE).
