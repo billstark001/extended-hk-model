@@ -210,14 +210,9 @@ class StudyDesign:
         return dict(schema=1, profile=profile, analysis_protocol=protocol, tasks=list(self.tasks.values()))
 
 
-def design(
-    profile: MainProfile = "main", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None,
-    *, selection: ExperimentSelection | None = None,
-) -> MainPlan:
-    horizon = 480.0 if horizon is None else horizon
-    if not 480 <= horizon < float("inf"):
-        raise ValueError("formal main horizon must be finite and >=480")
-    settings = StudySettings(
+def formal_settings(horizon: float = 480.0) -> StudySettings:
+    """Share the manuscript settings with finite-window numerical audits."""
+    return StudySettings(
         horizon=horizon,
         alphas=(0.08, 0.04, 0.02, 0.01, 0.005, 0.0025),
         controls=((81, 33, 1.0), (161, 33, 1.0), (241, 33, 1.0), (321, 33, 1.0),
@@ -226,4 +221,13 @@ def design(
         topic_parameters={topic: {"bins": 241, "opinion_method": "measure_moving"}
                           for topic in ("recommendation", "scaling", "numerics", "matched")},
     )
-    return apply_selection(StudyDesign(settings).freeze(profile, topics), selection)
+
+
+def design(
+    profile: MainProfile = "main", topics: tuple[MainTopic, ...] = TOPICS, horizon: float | None = None,
+    *, selection: ExperimentSelection | None = None,
+) -> MainPlan:
+    horizon = 480.0 if horizon is None else horizon
+    if not 480 <= horizon < float("inf"):
+        raise ValueError("formal main horizon must be finite and >=480")
+    return apply_selection(StudyDesign(formal_settings(horizon)).freeze(profile, topics), selection)
