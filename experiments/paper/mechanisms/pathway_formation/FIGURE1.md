@@ -1,11 +1,31 @@
 # Figure 1: reproducible pathway examples
 
+## Run both examples or reuse an archive
+
+Run from the model checkout with the [microscopic runtime and plotting dependencies](../../../../docs/runtime-dependencies.md). For a new experiment, choose an empty raw directory, the compiled SMP executable and a separate figure directory. The combined command runs both fixed designs, checks completion and renders the saved results.
+
+```bash
+python -m experiments.paper.mechanisms.pathway_formation.figure1 \
+  --run-dir RAWROOT --smp-binary BINARY --output OUTPUTDIR --concurrency 2
+```
+
+For an archived experiment, set `RAWROOT` to the directory immediately containing the two `s_mech_*` directories. This example uses the `runs` subdirectory under `mechanisms/pathway_formation`. Set `EHK_CATALOG` to the archive's `catalog.json` when the output is on a different Windows drive. The catalog must register the dataset containing the runs, as described in the [portable-data guide](../../../../docs/portable-data.md).
+
+```bash
+python -m experiments.paper.mechanisms.pathway_formation.figure1 \
+  --from-archive RAWROOT --output OUTPUTDIR
+```
+
+Archive mode reads finished trajectories without launching SMP. It uses the renderer’s `--stage-events` option. For each case the renderer copies only `events.db` to a temporary directory beside the output, checks its SHA-256 against the raw source identity and points the SQLite reader at that copy. The reader's shared-memory and journal files stay off the archive. This mode requires a standalone database with no nonempty WAL or rollback journal. If one is present, obtain a consistent snapshot from the producing workflow and keep the original journal with its database. The output directory and its sibling `derived` must be outside the input workspace.
+
+## Render directly
+
 The main-paper entry point draws the network, realized-activity and state-index comparison:
 
 ```bash
 python -m experiments.paper.mechanisms.pathway_formation.plot_baseline \
   --workspace RAWROOT \
-  --output OUTPUTDIR
+  --output OUTPUTDIR --stage-events
 ```
 
 `RAWROOT` contains the two finished saved-run directories listed below. The command reads their original opinions, event databases, follow graphs and metadata, recomputes the adopted indices and native-step activities, and generates the figure. Paper artifacts, CSVs, verification previews and prior analysis caches are not rendering inputs. Keep the generated `OUTPUTDIR` separate from the raw-run directories.
@@ -60,7 +80,7 @@ The run command uses `FIGURE1_CASES` and `figure1_tasks()` in `figure1_design.py
 
 Plotting calls `SimulationAdapter.validate_existing()` to check the fixed metadata and seeds, then checks the record's finished/sanitized status and opens it with `RawSimulationRecord`. It does not call `SimulationAdapter.is_cached()`, which is a simulation-runner check requiring a newer storage-ready receipt and can reject complete older records. The renderer needs readable finished raw data, not a new SMP execution or storage-sealing operation.
 
-`source_identity()` authenticates each run before and after measurements; changed source content aborts rendering. Opinion trajectory chunks are also checked by the SDK reader. Rewiring measurement uses SELECT queries and in-memory graph replay only. Every stored graph is compared with the replayed topology, blocked existing-target attempts are excluded, and per-agent out-degrees must remain unchanged. The source run is not migrated, backfilled or rewritten.
+`source_identity()` authenticates each run before and after measurements. Changed source content aborts rendering. Opinion trajectory chunks are also checked by the SDK reader. Rewiring measurement uses SELECT queries and in-memory graph replay only. Every stored graph is compared with the replayed topology, blocked existing-target attempts are excluded, and per-agent out-degrees must remain unchanged. Direct rendering without `--stage-events` allows SQLite to create reader sidecars next to the database. Use it on a private working copy.
 
 The generated SQLite archive is `OUTPUTDIR/../derived/analysis.sqlite`. The command writes the measured case documents to `figure1.cases`, the complete raw `R` and `V` arrays to `figure1.activities`, and their source/protocol binding to `figure1.protocol`, using the same case keys. These are derived outputs, not a required input cache. Raw activity arrays retain zero observations and their native update positions even though the publication display omits zeros and values below its plotting range. Provenance records source identities, implementation hashes, package versions, panel mapping, mass-alignment diagnostics, smoothing/marker rules and output hashes.
 

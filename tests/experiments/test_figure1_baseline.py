@@ -1,5 +1,10 @@
 """Figure 1 maps saved physical states to every displayed panel consistently."""
 
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -9,6 +14,7 @@ import numpy as np
 import pytest
 from matplotlib.colors import to_rgba
 
+from ehk.analysis.statistics import source_identity
 from ehk.domain import parse_metadata
 from ehk.metrics.evaluation import MeasurementEvaluator
 from ehk.metrics.state import MeasurementRecord
@@ -17,7 +23,61 @@ from ehk.micro.activity import ActivityData
 from ehk.micro.observables import calc_active_step
 from experiments.paper.mechanisms.pathway_formation.baseline_data import load_case
 from experiments.paper.mechanisms.pathway_formation.baseline_display import mass_aligned_positions, positive_activity
+from experiments.paper.mechanisms.pathway_formation.plot_baseline import _staged_events, main
 from experiments.paper.mechanisms.pathway_formation.render_baseline import render_with_protocol
+
+
+def test_staged_event_reader_keeps_sqlite_sidecars_off_the_archive(tmp_path):
+    from smp_bindings.events_db import load_events_db
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    database = raw / "events.db"
+    with closing(sqlite3.connect(database)) as writer:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE events (step INTEGER)")
+        writer.execute("INSERT INTO events VALUES (42)")
+        writer.commit()
+    source = source_identity(raw)
+    record = SimpleNamespace(events_db_path=str(database))
+    scratch = tmp_path / "output"
+    with _staged_events(record, source, scratch):
+        assert Path(record.events_db_path).is_relative_to(scratch)
+        with closing(load_events_db(record.events_db_path)) as reader:
+            assert reader.execute("SELECT step FROM events").fetchone() == (42,)
+            assert list(raw.iterdir()) == [database]
+    assert record.events_db_path == str(database)
+    assert not list(scratch.iterdir())
+    assert source_identity(raw) == source
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-journal"])
+def test_staged_events_require_a_standalone_snapshot(tmp_path, suffix):
+    database = tmp_path / "events.db"
+    database.write_bytes(b"snapshot")
+    (tmp_path / f"events.db{suffix}").write_bytes(b"pending")
+    record = SimpleNamespace(events_db_path=str(database))
+    with pytest.raises(ValueError, match="standalone"):
+        with _staged_events(record, source_identity(tmp_path), tmp_path / "output"):
+            pytest.fail("journal contents must not be discarded")
+
+
+def test_staged_events_reject_changed_source_and_restore_path(tmp_path):
+    database = tmp_path / "events.db"
+    database.write_bytes(b"snapshot")
+    source = source_identity(tmp_path)
+    record = SimpleNamespace(events_db_path=str(database))
+    database.write_bytes(b"modified")
+    with pytest.raises(RuntimeError, match="changed"):
+        with _staged_events(record, source, tmp_path / "output"):
+            pytest.fail("unexpected database was accepted")
+    assert record.events_db_path == str(database)
+    assert not list((tmp_path / "output").iterdir())
+
+
+def test_staged_events_require_output_outside_archive(tmp_path):
+    with pytest.raises(ValueError, match="outside"):
+        main(["--workspace", str(tmp_path), "--output", str(tmp_path / "figures"), "--stage-events"])
 
 
 class SavedStateFixture:

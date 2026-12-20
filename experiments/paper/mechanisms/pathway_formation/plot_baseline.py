@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import shutil
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import matplotlib.pyplot as plt
 
@@ -14,6 +17,7 @@ from common.io.references import portable_path, source_hashes
 from common.plotting.files import save_figure
 from common.storage.documents import DocumentStore, DocumentWrite
 from ehk.analysis.statistics import analysis_protocol, source_identity
+from ehk.domain import InputIdentity
 from ehk.metrics.protocol import metric_protocol
 from ehk.micro.activity import load_activity
 from ehk.micro.simulation import SimulationAdapter
@@ -38,11 +42,41 @@ from experiments.workspaces import workspace_dir
 OUTPUT_STEM = "mech_map_baseline_cmp"
 
 
+@contextmanager
+def _staged_events(record, source: InputIdentity, scratch: Path):
+    """Keep SQLite reader sidecars off the archived volume."""
+    original = record.events_db_path
+    database = Path(original)
+    for suffix in ("-wal", "-journal"):
+        sidecar = database.with_name(database.name + suffix)
+        if sidecar.exists() and sidecar.stat().st_size:
+            raise ValueError(f"staging requires a standalone events.db, found nonempty {sidecar}")
+    expected = next((item.sha256 for item in source.files if item.path == "events.db"), None)
+    if not expected:
+        raise ValueError(f"missing source identity for {database}")
+    scratch.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="figure1-events-", dir=scratch) as temporary:
+        staged = Path(temporary) / "events.db"
+        shutil.copyfile(database, staged)
+        if sha(staged) != expected:
+            raise RuntimeError(f"event database changed during staging: {database}")
+        record.events_db_path = str(staged)
+        try:
+            yield
+        finally:
+            record.events_db_path = original
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, help="Raw run root; defaults to the local_mech workspace.")
     parser.add_argument(
         "--output", type=Path, help="Figure directory; defaults to EHK_PATHWAY_FORMATION_OUTPUT_DIR/figures."
+    )
+    parser.add_argument(
+        "--stage-events",
+        action="store_true",
+        help="Read each finished, standalone event database through a temporary copy beside the output.",
     )
     args = parser.parse_args(argv)
     root = args.workspace.expanduser().resolve() if args.workspace is not None else workspace_dir("local_mech")
@@ -53,6 +87,10 @@ def main(argv=None) -> int:
     )
     from smp_bindings import RawSimulationRecord
 
+    if args.stage_events and (
+        output.is_relative_to(root) or (output.parent / "derived").resolve().is_relative_to(root)
+    ):
+        raise ValueError("choose figure and derived output directories outside the archived workspace")
     tasks = figure1_tasks()
     # Plotting validates existing records without requiring a new simulation/storage receipt.
     adapter = SimulationAdapter(Path(), root)
@@ -63,7 +101,8 @@ def main(argv=None) -> int:
         if not record.is_finished or not record.is_sanitized:
             raise ValueError(f"missing or unfinished Figure 1 run: {root / task.id}; run figure1_design first")
         before = source_identity(root / task.id)
-        with record:
+        staging = _staged_events(record, before, output.parent) if args.stage_events else nullcontext()
+        with staging, record:
             case = load_case(record)
             activity = load_activity(record)
         if source_identity(root / task.id) != before:
