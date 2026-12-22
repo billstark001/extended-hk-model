@@ -1,12 +1,38 @@
 # Main parameter scan and formal figures
 
-The complete workflow is model-owned. Generate the initial h/m calibration with [`initial_activity.run`](initial_activity/README.md), then supply the resulting external `summary.csv` to Figure 3. The same package produces the 12-panel initial-activity comparison and analytical alpha/q contours. [`activity_residuals`](activity_residuals/README.md) owns the bounded historical data1 residual analysis and optional read-only raw-prefix checks. No command needs a manuscript checkout or a manuscript artifact as an input.
+## Current Figure 3 (six heatmaps)
 
-[`activity_platform`](activity_platform/README.md) owns the sixteen diagonal/antidiagonal pairs at `k_h=0`, all four repost probabilities, raw R/V collection, early-plateau lengths and common-window algorithm multiples. Its fresh `activity_platform` simulation profile and saved-cache import routes feed the same analysis and external plotting commands; primary outputs use R,V directly.
+Run `experiments.paper.main_scan.plot` from the model repository with the [SMP bindings](../../../docs/runtime-dependencies.md) available. It reads saved `gradation` statistics directly. The six panels need no first-step calibration, raw trajectories or manuscript checkout.
 
-## Revised seven-panel Figure 3
+For the manuscript's three batches, replace the database and output paths below. The two SQLite files contain 36,854 available runs across three origins. The analysis IDs select the recorded measurements for these batches.
 
-`figure3` is the revised seven-panel figure entry. Its default `--history-scope original-design` uses Structure kh0 and pools Opinion kh0/kh2/kh6. Every finite run receives equal weight, following the original averaging rule; history levels are not separately reweighted. It retains the six heatmaps and adds panel g comparing observed mean-`Iw=.6` contours with the shift predicted by the initial `R/V` ratio. Heatmaps pool the selected repost probabilities; panel g fixes `p=0` by default. The same history scope applies to all seven panels. Use `--history-scope zero` for the separate kh0 comparison. Bootstrap resampling for g preserves the observed history counts within each algorithm/alpha/q/p cell. At initialization every agent has one original post under all three history settings, so the initial h,m calibration also applies before their post histories develop. The heatmaps retain a 2-by-3 block at left, with fixed square sizes and compact colorbars. Panel g is an independent square at right. Both of its logarithmic axes use the same [.005,1] range and ticks; the layout does not stretch g to fill the two heatmap rows. The original `plot` command below remains available for frozen historical redraws.
+```sh
+PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.plot \
+  --database /path/to/data1/stats-v3.sqlite --database /path/to/primary/stats-v3.sqlite \
+  --origin original-data1 --origin original-data2 --origin original-data3 \
+  --analysis-id e499b1ab5ff7ddc6480c5578127996e1945eecfd78af2f9a605f0fb7b93a267e \
+  --analysis-id 877fd174178964f17d50daa03bb075e82405ae38ed09496013cab5769abe9edd \
+  --analysis-id e32a24899e6bb8f6c098bb1ad4fca71dcb31fde2af34a78fe0e76f390417094f \
+  --history-scope original-design --output /path/to/figure3
+```
+
+Find `figures/grad_and_pol_trad_index.pdf` under the output root. Check `figures/grad_and_pol_trad_index_caption.txt` for the selected revisions, history composition and counts after filtering. The original counts are 12,288 for data1, 12,279 for data2 and 12,287 for data3. For a [fresh scan](../../../docs/fresh-reproduction.md), use the databases, origins and analysis IDs from your own `gradation` measurement.
+
+Each cell fixes `(alpha, q)` and pools `p=0,.1,.25,.5`. The default `original-design` scope uses StructureM9 at `k_h=0` and pools OpinionM9 at `k_h=0,2,6`. Each qualifying finite observation receives equal weight, so a history or repost probability contributes in proportion to its observed count.
+
+- Panels a–c show mean `I_w` over all terminal outcomes.
+- Panels d–f show mean `TV(I_p)` over runs with one terminal KDE opinion peak.
+- In each row the columns show StructureM9, OpinionM9 and OpinionM9 minus StructureM9. A missing cell stays blank.
+
+For the auxiliary no-history comparison, `--history-scope zero` restricts both algorithms to `k_h=0` and writes to `zero/figures/`.
+
+The [early-plateau analysis](activity_platform/README.md) in the text and Supplement S1.3 uses eight diagonal and eight antidiagonal parameter pairs at `k_h=0` and all four repost probabilities. The [fixed-window analysis](activity_platform/README.md#fixed-windows-through-update-128) uses the same activity records to compare specific update intervals, including `[64,128)`. These trajectory analyses are separate from the heatmap renderer.
+
+## Historical Figure 3 (seven panels)
+
+The earlier `experiments.paper.main_scan.figure3` command adds panel g to the heatmaps. It compares observed mean-`I_w=.6` contours at `p=0` with a shift predicted from the initial `R/V` ratio. Only this layout needs the external `summary.csv` from [`initial_activity.run --design default`](initial_activity/README.md). Choose a separate output directory because both renderers use the same figure basename.
+
+All seven panels use the same history scope. The default is `original-design`. Bootstrap resampling for g preserves observed history counts within each algorithm/alpha/q/p cell. At initialization every agent has one original post under all three history settings. The following example uses the data1-only no-history subset.
 
 ```sh
 PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
@@ -20,18 +46,20 @@ Repeat `--database` and `--origin` to include other authenticated batches when t
 
 The calibration CSV supplies the previously measured default ER/uniform one-step `h,m` means. Prediction is `q_O*=q_S*(h_S/m_S)/(h_O/m_O)`, not a fitted contour or a claim that `R/V=1` is a pathway boundary. Only the initial ratio is matched in panel g. `activity_contours.csv` retains unestimated statuses, bootstrap estimability and cell counts. `figure3_sources.json` records the DB and sidecar hashes before/after, calibration, numeric summaries and code hashes. New receipts declare `path_base: manifest-directory`: input, calibration and output references use the shared portable-path writer and resolve against that owner. Source-code hash keys are model-repository-relative. Consumers also read frozen legacy absolute references through the shared explicit relocation maps. Source authentication compares DB bytes and hashes after relocation; local mtime and sidecars remain part of the live read-only before/after check. Exports stay under the requested output directory; nothing is copied to paper assets. The data1 draft has 6,144 no-history runs (12 per fixed algorithm/alpha/q/p cell); it is not a three-batch redraw.
 
-For the complete available scan, pass both the data1 and primary databases and all three origins:
+To reproduce the historical seven-panel comparison across all three batches, pass both databases and all three origins.
 
 ```sh
 PYTHONPATH=src:/path/to/social-media-models .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
   --database /path/to/data1/stats-v3.sqlite --database /path/to/primary/stats-v3.sqlite \
   --origin original-data1 --origin original-data2 --origin original-data3 \
   --history-scope original-design \
-  --calibration /path/to/ehk_initial_activity_20261205/summary.csv \
+  --calibration /data/initial-default/summary.csv \
   --output outputs/figure3_pooled_history_20261207
 ```
 
-This snapshot contains 36,854 available runs and 18,429 matched-history runs. The default pooled redraw uses all 36,854. The earlier `outputs/figure3_full_scan_20261206` remains the separately generated zero-history comparison; reproduce it with `--history-scope zero` and a separate output. The Figure 3 colorbars retain the manuscript asset's linear limits, ticks, decimal formatting and 256-level RGB tables, including its 8-bit rounding.
+This snapshot contains 36,854 available runs, including 18,429 runs with `k_h=0`. The earlier `outputs/figure3_full_scan_20261206` holds the three-batch zero-history comparison. Reproduce it with `--history-scope zero` and a separate output. The Figure 3 colorbars retain the manuscript asset's linear limits, ticks, decimal formatting and 256-level RGB tables, including its 8-bit rounding.
+
+The [initial-activity package](initial_activity/README.md) also produces the 12-panel comparison and analytical alpha/q contours. [`activity_residuals`](activity_residuals/README.md) covers the historical data1 residual analysis and optional read-only raw-prefix checks.
 
 `experiments.paper.main_scan.tv_boundaries` separately compares the quantity in panels d--f with the same initial-activity prediction. Pass the same databases and origins, plus `--figure3-output outputs/figure3_full_scan_20261206` and a separate `--output` directory. It draws mean `TV(I_p)=1,1.2,1.4` level sets for both algorithms and shifts the complete Structure level set by the initial q factor. It retains all branches in log-parameter coordinates and reports levels without a contour; it does not impose a monotone boundary on TV. Separate zero-history exports cover pooled repost probabilities and p=0 (the initial-activity baseline). This diagnostic does not replace any manuscript asset.
 
@@ -59,9 +87,9 @@ The `main_scan` generation profile owns the original `12 repeats × 8 alpha × 8
 
 Run these commands from the model repository in PowerShell. They read existing statistics only; they do not start simulations or recompute state indices.
 
-The frozen `plot` entry's default scope is `original-design`: StructureM9 at `k_h=0`, and OpinionM9 at `k_h=0,2,6`. This is the original asymmetric history design. Adding a historical post-selection rule to StructureM9 would define another mechanism. The `zero` scope restricts both policies to `k_h=0`. The revised `figure3` entry above exposes both scopes and defaults to the original design. Opinion history controls and trajectory facets remain separate.
-
 ## Reproduce the frozen data2/data3 figures
+
+This earlier comparison uses only the primary database. For the manuscript heatmaps, use the [three-batch Figure 3 command](#current-figure-3-six-heatmaps).
 
 ```powershell
 Set-Location D:/Research/extended-hk-model

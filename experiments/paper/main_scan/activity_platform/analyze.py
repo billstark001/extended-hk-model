@@ -13,13 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common.io.atomic import atomic_path
-from common.io.json import atomic_json, sha
-from common.io.paths import reject_output_overlap
-from common.io.references import portable_path, resolve_path, source_hashes
 from common.plateau import PlateauRule
-from common.settings import REPOSITORY_ROOT
-from ehk.analysis import activity, activity_platforms
 from ehk.analysis.activity_platforms import (
     LEGACY_METRICS,
     METRICS,
@@ -34,33 +28,10 @@ from ehk.analysis.activity_platforms import (
     single_run_checks,
     window_arrays,
 )
+from experiments.paper.main_scan.activity_platform.analysis_io import CONFIG, AnalysisFiles, read_runs
 
-CONFIG = ["slice", "alpha", "q", "p"]
 SENSITIVITY_TOLERANCES = (0.1, 0.2, 0.3)
 SENSITIVITY_BURNINS = (0, 4, 8)
-
-
-def read_runs(rows):
-    """Read authenticated caches into [R,V] matrices using recorded node counts."""
-    data = []
-    for row in rows.to_dict("records"):
-        path = Path(row["cache_path"])
-        if sha(path) != row["cache_sha256"]:
-            raise ValueError(f"cache hash changed: {path}")
-        completed, v, meta = activity.load_run(path)
-        for key in CONFIG + ["dataset", "name", "policy", "observed_len"]:
-            if meta[key] != row[key]:
-                raise ValueError(f"cache identity mismatch for {key}")
-        row["nodes"] = int(meta["nodes"])
-        if sha(path) != row["cache_sha256"]:
-            raise ValueError(f"cache changed during read: {path}")
-        data.append((row, np.column_stack((completed.astype(float) / row["nodes"], v))))
-    return data
-
-
-def _write_csv(path, rows):
-    with atomic_path(path) as temporary:
-        pd.DataFrame(rows).to_csv(temporary, index=False)
 
 
 def analyze_collection(
@@ -82,31 +53,13 @@ def analyze_collection(
     retain zero values and equal run weights. Legacy h/m columns are optional
     rescalings and supply no additional time-series observations.
     """
-    collection, output = resolve_path(collection, base=Path.cwd()), Path(output).resolve()
     if bootstrap < 1 or not tolerances or not burnins or len(set(tolerances)) != len(tolerances):
         raise ValueError("positive bootstrap and distinct nonempty tolerance settings required")
     if any(not np.isfinite(t) or not 0 < t < 1 for t in tolerances):
         raise ValueError("tolerances must lie between zero and one")
     if any(type(b) is not int or b < 0 for b in burnins) or len(set(burnins)) != len(burnins):
         raise ValueError("distinct nonnegative burnins required")
-    manifest_path, collection_path = collection / "manifest.csv", collection / "collection_complete.json"
-    protected = [manifest_path, collection_path, collection / "selection.csv"]
-    manifest_sha, collection_sha = sha(manifest_path), sha(collection_path)
-    manifest = activity.read_manifest(collection)
-    if manifest.empty or manifest.duplicated(["dataset", "name"]).any():
-        raise ValueError("a nonempty collection of distinct run identities is required")
-    protected.extend(Path(p) for p in manifest.cache_path)
-    reject_output_overlap(output, protected)
-    if output.exists() and any(output.iterdir()) and not overwrite:
-        raise ValueError("output is nonempty; choose a new directory or explicitly pass --overwrite")
-    sources = [
-        Path(__file__),
-        Path(activity_platforms.__file__),
-        Path(activity.__file__),
-        REPOSITORY_ROOT / "src/common/plateau.py",
-        REPOSITORY_ROOT / "src/common/statistics.py",
-    ]
-    executing_sources = source_hashes(sources, root=REPOSITORY_ROOT)
+    files = AnalysisFiles(collection, output, sources=[__file__], overwrite=overwrite)
     metrics = METRICS + LEGACY_METRICS if legacy_coefficients else METRICS
     windows, coefficients, contrasts, run_diagnostics, curve_rows = [], [], [], [], []
     policy_joint, policy_coefficients, metric_coefficients = [], [], []
@@ -114,7 +67,7 @@ def analyze_collection(
     primary_tolerance = 0.2 if 0.2 in tolerances else tolerances[0]
     single_burnins = tuple(b for b in burnins if b in (0, 8)) or (burnins[0],)
     completed_configs = 0
-    for config, cell in manifest.groupby(CONFIG, sort=True):
+    for config, cell in files.manifest.groupby(CONFIG, sort=True):
         if set(cell.policy) != set(POLICIES):
             raise ValueError(f"both algorithms required in parameter cell {config}")
         header = dict(zip(CONFIG, config))
@@ -360,28 +313,8 @@ def analyze_collection(
             .reset_index()
             .to_dict("records")
         )
-    # Authenticate immutable inputs again before publishing new derived products.
-    if sha(manifest_path) != manifest_sha or sha(collection_path) != collection_sha:
-        raise ValueError("collection identity changed during analysis")
-    for row in manifest.itertuples(index=False):
-        if sha(row.cache_path) != row.cache_sha256:
-            raise ValueError("activity cache changed during analysis")
-    if source_hashes(sources, root=REPOSITORY_ROOT) != executing_sources:
-        raise ValueError("analysis source changed during execution")
-    output.mkdir(parents=True, exist_ok=True)
-    for name, rows in outputs.items():
-        _write_csv(output / name, rows)
     receipt = {
         "schema": "ehk-activity-platform-analysis-v3",
-        "path_base": "manifest-directory",
-        "source_manifest": portable_path(manifest_path, base=output),
-        "manifest_sha256": manifest_sha,
-        "source_collection": portable_path(collection_path, base=output),
-        "collection_complete_sha256": collection_sha,
-        "source_sha256": executing_sources,
-        "runs": len(manifest),
-        "parameter_p_cells": completed_configs,
-        "partial": False,
         "metrics": metrics,
         "legacy_coefficients": legacy_coefficients,
         "tolerances": tolerances,
@@ -399,10 +332,8 @@ def analyze_collection(
         "censored": "no confirmed departure before full-cohort support or observation ends",
         "window_quality": "recomputed within W; isolated excursions flagged; irregular fraction from rule",
         "primary_tolerance": primary_tolerance,
-        "output_sha256": {name: sha(output / name) for name in outputs},
     }
-    atomic_json(output / "platform_coefficients_receipt.json", receipt)
-    return receipt
+    return files.publish(outputs, "platform_coefficients_receipt.json", receipt)
 
 
 def main(argv=None):

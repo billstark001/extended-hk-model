@@ -2,7 +2,9 @@
 
 This package owns the analytical approximation, original-Go first-step collector, 12-panel comparison and three-panel alpha/q contours. It requires no manuscript checkout, figure PDF or archived calibration. All generated data and receipts belong in an explicit output directory outside source.
 
-From the model root, with the SMP Python bindings available:
+The [current six-panel Figure 3](../README.md#current-figure-3-six-heatmaps) reads saved statistics with `main_scan.plot` and needs no calibration. The [early-plateau analysis](../activity_platform/README.md) measures realized activity over multiple rounds.
+
+For the historical seven-panel Figure 3, the following example generates the one-step calibration and renders the data1 subset. Run from the model root with the SMP Python bindings available.
 
 ```sh
 export PYTHONPATH="src:/path/to/social-media-models"
@@ -11,10 +13,10 @@ export PYTHONPATH="src:/path/to/social-media-models"
   --repeats 256 --concurrency 4 --output /data/initial-default
 .venv/bin/python -B -m experiments.paper.main_scan.figure3 \
   --database /data/data1/stats-v3.sqlite --origin original-data1 \
-  --calibration /data/initial-default/summary.csv --output /data/figure3
+  --calibration /data/initial-default/summary.csv --output /data/figure3-historical-data1
 ```
 
-`default` generates the eight h/m/R/V rows needed for Figure 3g. The default `--design sweep` instead evaluates 48 plotting configurations (47 unique parameter cells): confidence radius at three exposure budgets, q/alpha at three geometric rate scales, and k_N/k_R at three total budgets. The fixed 256 seed pairs start at `(20261205, 1844712)` and are reused across policies and cells; reducing repeats gives a bounded smoke run, not the formal study.
+`--design default` generates the eight h/m/R/V rows for [historical panel g](../README.md#historical-figure-3-seven-panels). Omitting `--design` selects `sweep`, which evaluates 48 plotting configurations (47 unique parameter cells) covering confidence radius at three exposure budgets, q/alpha at three geometric rate scales and k_N/k_R at three total budgets. The fixed 256 seed pairs start at `(20261205, 1844712)` and are reused across policies and cells. Fewer repeats provide a bounded smoke test.
 
 Execution uses `--concurrency N` (default 4), following the repository's [concurrency policy](../../../../docs/concurrency.md). It limits simultaneous native collector processes; native thread settings remain separate. The retired `--workers` spelling is rejected.
 

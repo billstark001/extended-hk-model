@@ -56,7 +56,17 @@ def test_fresh_selection_is_source_only_and_portable(tmp_path, monkeypatch):
 def test_command_help_describes_the_complete_pipeline(capsys):
     main(["--help"])
     output = capsys.readouterr().out
-    for command in ("select", "collect", "adopt", "aggregate", "analyze", "plot", "plot-plateaus"):
+    for command in (
+        "select",
+        "collect",
+        "adopt",
+        "aggregate",
+        "analyze",
+        "fixed-windows",
+        "plot",
+        "plot-plateaus",
+        "plot-windows",
+    ):
         assert command in output
 
 

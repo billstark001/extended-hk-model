@@ -1,6 +1,8 @@
-# Early activity plateaus
+# Early activity plateaus and fixed windows
 
 This study measures how long realized rewiring and opinion activity remain near their initial levels, then compares recommendation algorithms on the same observed interval. The design contains eight diagonal and eight index-reversed antidiagonal `(alpha,q)` pairs on `.005,.01,.03,.05,.1,.3,.5,1`, all four repost probabilities `0,.1,.25,.5`, and StructureM9/OpinionM9 with `k_h=0`. The antidiagonal does not have constant `alpha*q`. A fresh batch contains 12 independent repetitions per setting, or 1,536 runs; use different seed namespaces for additional batches.
+
+Use [`analyze`](#plateau-lengths-and-algorithm-multiples) to estimate how long early activity stays near its initial level. Use [`fixed-windows`](#fixed-windows-through-update-128) to compare the same update intervals across settings, including the later `[64,128)` comparison in the paper. Both commands read the same collection and can run independently.
 
 The maintained implementation is independent of the manuscript checkout. `common.plateau` owns the time-series estimator, `ehk.analysis.activity` owns raw readers and authenticated per-run storage, `ehk.analysis.activity_platforms` owns R/V windows and algorithm contrasts, and `ehk.plotting.activity` owns curve primitives. This package owns the design, cohort selection, commands, sensitivity settings and figure composition. See the [architecture](../../../../docs/architecture.md), [runtime setup](../../../../docs/runtime-dependencies.md) and [portable-data policy](../../../../docs/portable-data.md).
 
@@ -68,6 +70,33 @@ Defaults also evaluate 10%/30% tolerance and starts at rounds 4/8. CLI options `
 
 The principal outputs are `mean_platform_diagnostics.csv` and `mean_plateau_reference.csv` (separate R/V lengths and statuses), `policy_joint_platforms.csv` (one algorithm's joint R/V interval), `common_platform_windows.csv` (both algorithms' common W), `platform_coefficients.csv` (R,V means), `platform_algorithm_contrasts.csv` (R,V ratios and F), `reference_platform_coefficients.csv` (wide reference summary), and optional single-run tables. The legacy `mean_plateau_reference20.csv` name is also exported when the 20%/round-0 setting is requested. The analysis receipt binds rule, inputs, executing source and every generated table.
 
-## Figures
+## Fixed windows through update 128
+
+Run these commands on the completed collection from `collect`, an imported collection or the original validated prefix cache. For a new collection dedicated to this comparison, `collect --horizon 128` suffices. Existing longer prefixes can be reused directly. Use separate empty analysis and figure directories.
+
+```sh
+python -m experiments.paper.main_scan.activity_platform fixed-windows \
+  --input /data/activity/collection --output /data/activity/windows
+python -m experiments.paper.main_scan.activity_platform plot-windows \
+  --input /data/activity/windows --output /data/activity/window-figures
+```
+
+The intervals are `[0,1)`, `[0,16)`, `[16,64)`, `[64,128)` and `[0,128)`. Each starts at the update from step `start` to `start+1`. A run contributes to each interval it fully covers. A prefix ending at step 64 supplies the first three intervals. Missing tails stay missing and observed zero activity counts. Check coverage before comparing windows because the contributing runs can change.
+
+| Output | How to read it |
+|---|---|
+| `run_windows.csv` | One row per run and window. `short_record` leaves all four estimates empty. `observed` counts available updates up to 128. |
+| `cell_windows.csv` | Equal-run means of R, V, `h_inferred=R/q` and `m_inferred=V/alpha`, with sample SD, 95% Student t intervals and support by algorithm. The rescaled R can exceed one. |
+| `algorithm_contrasts.csv` | `opinion_over_structure` compares the two algorithm means for each metric. The row `ratio_of_mean_R_over_mean_V` gives F, the ratio of the two R/V ratios formed from these means. |
+| `summary.json` | Window coverage, first-update estimates and ratios overall and by slice, and all four repost probabilities for the available `alpha=q=.05` runs. The pooled first-update factor uses per-run R/q and V/alpha before averaging across rates. |
+| `fixed_windows_receipt.json` | Input and source identities, window definitions, bootstrap settings and hashes of the four outputs. |
+
+To locate the reported late opinion activity ratio, filter `algorithm_contrasts.csv` to `alpha=q=.05`, `p=0`, `start=64`, `stop=128` and `metric=V`. The original three batches gave approximately 1.17 for this ratio and 0.88 for F on the same interval. All 36 runs per algorithm in this cell covered the window. Across the whole historical design, 4,278 of 4,607 runs reached update 128. The early value of F near 2.37 came from the separately estimated plateau `[0,40)`. A fresh simulation will have its own observations.
+
+The default `--bootstrap 2000 --seed 20261210` resamples runs independently within each algorithm, keeping each run's R and V together. Undefined ratios are blank. Intervals need at least two complete runs per algorithm. `bootstrap_valid` counts valid draws. For historical intervals use the full cohort before filtering the output. Draws follow sorted parameter and window keys, with runs ordered by dataset and name. Each first-update summary restarts the seed.
+
+`plot-windows` checks the analysis receipt and writes `activity_windows_diagonal` and `activity_windows_antidiagonal` as PDF and PNG for the available slices, plus `window_plot_receipt.json`. Lines show the first four intervals, with the overlapping total retained in the tables. To inspect individual update times use `aggregate --legacy-coefficients` on the collection and select `step < 128` from `cell_time.csv`.
+
+## Plateau figures
 
 Default plotting produces two eight-page R/V books (one parameter pair per page, four p columns), two two-page R/V atlases, PNG page previews and a receipt. The symlog-y atlas is optional. Native time uses a symlog x-axis with the earliest rounds visible. Curves have no temporal smoothing or positive-value filtering; gray backgrounds mark loss of initial support. Symlog-y interval lower tails are clipped at zero only for display, while linear figures and numerical tables retain the original intervals. The plateau map displays durations, censored lower bounds, short/unresolved cells and excursion flags. Figures stay at the selected external output location.

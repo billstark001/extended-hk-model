@@ -12,8 +12,10 @@ COMMANDS = {
     "adopt": "Import an authenticated legacy or formal cache collection",
     "aggregate": "Summarize saved per-run counts and opinion activity",
     "analyze": "Measure initial plateau spans and algorithm contrasts",
+    "fixed-windows": "Compare complete runs on five fixed intervals through update 128",
     "plot": "Render native-time activity curves from saved tables",
     "plot-plateaus": "Render a plateau-duration overview from diagnostics",
+    "plot-windows": "Compare fixed-window activity across the two parameter slices",
 }
 
 
