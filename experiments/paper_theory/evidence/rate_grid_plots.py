@@ -707,6 +707,7 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None,
             handles.append(Patch(facecolor=".94", edgecolor=".75", hatch="///", label="Incomplete comparison window (—)"))
         fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
     reference_bins, reference_quadrature, reference_dt = reference
+    quadrature_scope = " (HK only)" if chosen["opinion_method"] == "measure_moving" else ""
     caption = (
         "Full-energy L1 differences from the declared reference "
         f"B={reference_bins:g}, Q={reference_quadrature:g}, dt={reference_dt:g}. "
@@ -724,8 +725,8 @@ def draw_numerical_controls(rows, epsilon=None, *, parameters=None,
         "without maximizing across recommendation laws. Same-peak cells use the energy-gap gradient; "
         "different-peak cells use one fixed purple category color, independent of energy-gap magnitude. "
         "HK denotes Hegselmann-Krause, D Deffuant, n node (opinion) energy, and e edge energy. "
-        "B labels vary bins, Q labels quadrature, and dt labels the physical step, holding the other controls "
-        "at the reference values. Hatched gray cells with — in the fixed observed-window policy have insufficient "
+        f"Each row varies the bin count B, the Gauss-Hermite point count Q{quadrature_scope}, or the physical step dt. "
+        "Hatched gray cells with — in the fixed observed-window policy have insufficient "
         "recorded time coverage; no smaller window or extrapolated tail replaces T. n/a marks an undefined metric "
         "despite complete comparison-window coverage. "
         "? explicitly marks unavailable peak counts and is appended to the missing-value marker when both are unavailable. "

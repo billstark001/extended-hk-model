@@ -194,7 +194,7 @@ def _caption(row, initials):
     count = row["processes"]
     caption = (
         f"Prediction grid sensitivity for HK Random with N = {row['population']}, r = {row['ratio']:g}, "
-        f"alpha = {row['alpha']:g} and quadrature order {row['quadrature']}. "
+        f"alpha = {row['alpha']:g} and {row['quadrature']}-point Gauss-Hermite quadrature. "
         "For each initial state and confidence radius, all moving-support predictions are compared with "
         f"the same {'microscopic process' if count == 1 else str(count) + ' microscopic processes'}. "
         "Terminal W1 compares the predicted and conditional mean microscopic opinion distributions "

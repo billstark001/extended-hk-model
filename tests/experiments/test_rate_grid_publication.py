@@ -161,8 +161,18 @@ def numerical_rows(*, window_policy="pair_max_last_value"):
     return rows
 
 
+def test_fixed_grid_quadrature_is_not_limited_to_hk():
+    rows = numerical_rows()
+    for row in rows:
+        row["opinion_method"] = "measure"
+    fig, caption, _ = draw_numerical_controls(rows)
+    assert "Gauss-Hermite" in caption and "HK only" not in caption
+    plt.close(fig)
+
+
 def test_s3_uses_three_confidences_and_law_blocks_with_combined_area_panels():
     fig, caption, metadata = draw_numerical_controls(numerical_rows())
+    assert "Gauss-Hermite" in caption and "HK only" in caption
     assert metadata["confidence_radii"] == [.2, .4, .8]
     assert metadata["parameters"]["opinion_tolerance"] == .4
     assert metadata["opinion_tolerance_relation"] == "fixed R"

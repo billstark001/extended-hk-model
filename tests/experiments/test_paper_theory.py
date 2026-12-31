@@ -23,6 +23,21 @@ def test_scaling_design_keeps_q_over_alpha_and_scaled_horizon():
         measure_request("bad", replace(Parameters(), ratio=200))
 
 
+def test_formal_quadrature_control_changes_order_within_gauss_hermite():
+    plan = design("numerics")
+    assert plan["analysis_protocol"]["numerical_baseline"]["quadrature"] == 33
+    orders = set()
+    for task in plan["tasks"]:
+        p = Parameters(**task["parameters"])
+        request = measure_request(task["id"], p)
+        resolution = request["resolution"]
+        assert request["confidence_mode"] == "actual_support"
+        assert resolution["opinion_quadrature_rule"] == "gauss_hermite"
+        assert resolution["opinion_quadrature_points"] == p.quadrature
+        orders.add(p.quadrature)
+    assert orders == {9, 33}
+
+
 def test_population_design_separates_initials_from_process_branches():
     tasks = design("smoke_population")["tasks"]
     micro = [t for t in tasks if t["kind"] == "micro"]

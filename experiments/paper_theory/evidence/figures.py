@@ -373,7 +373,7 @@ def intuition(data, epsilon, output, captions):
         "Parameters: alpha=.02, q=.04, degree=15, recommended list=10, "
         f"{tolerance_caption(recommendation_parameters)}, "
         f"steepness=4, dt=1, D0=0, B={int(info['bins'])}, "
-        f"{recommendation_parameters[0]['quadrature']}-point HK quadrature; "
+        f"{recommendation_parameters[0]['quadrature']}-point Gauss-Hermite quadrature; "
         f"opinion method={info.get('opinion_method', 'measure')}."
     )
     finish(fig, output, "intuition", caption, captions)
