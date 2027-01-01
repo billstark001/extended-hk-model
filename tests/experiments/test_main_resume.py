@@ -87,7 +87,12 @@ def test_measure_interrupt_then_resume_skips_completed_tasks(tmp_path, monkeypat
     (output / "raw" / "1.npz").write_bytes(b"incomplete ZIP")
     (output / "raw" / "2.tmp").write_bytes(b"interrupted temporary record")
     seen.clear()
-    monkeypatch.setattr(measure, "run_measure", lambda b, i, p, **kw: seen.append(i) or measure_result())
+
+    def resume_measure(binary, identifier, parameters, **options):
+        seen.append(identifier)
+        return measure_result()
+
+    monkeypatch.setattr(measure, "run_measure", resume_measure)
     execute_tasks(tasks, MeasureAdapter(output, binary), concurrency=2)
     assert sorted(seen) == ["1", "2"]
     assert complete.read_bytes() == original and complete.stat().st_mtime_ns == modified
@@ -101,7 +106,7 @@ def test_measure_interrupt_then_resume_skips_completed_tasks(tmp_path, monkeypat
 def test_population_resume_recomputes_truncated_result_but_rejects_other_protocol(tmp_path, monkeypatch):
     binary = tmp_path / "binary"
     binary.write_bytes(b"original")
-    tasks = [task(str(i)) for i in range(2)]
+    tasks = [{**task(str(i)), "kind": "micro"} for i in range(2)]
     calls = []
 
     def respond(binary, line, output, **options):

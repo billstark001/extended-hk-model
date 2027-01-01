@@ -68,13 +68,18 @@ def test_removed_cli_profiles_and_workflows_create_no_outputs(tmp_path):
 
 
 def test_csv_plot_dispatch_never_imports_a_solver(tmp_path, monkeypatch):
+    from unittest.mock import create_autospec
+
     from experiments.paper_theory.evidence import figures
 
     (tmp_path / "plan.json").write_text("{}")
-    seen = []
-    monkeypatch.setattr(figures, "plot", lambda directory, output: seen.append((directory, output)))
+    plot = create_autospec(figures.plot)
+    monkeypatch.setattr(figures, "plot", plot)
     cli.main(["plot", "--run-dir", str(tmp_path), "--tables-only"])
-    assert seen == [(tmp_path, tmp_path / "figures_csv")]
+    plot.assert_called_once_with(
+        tmp_path, tmp_path / "figures_csv", figures=None, parameters=None,
+        comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value",
+    )
 
 
 @pytest.mark.parametrize("action", ["run", "resume"])
