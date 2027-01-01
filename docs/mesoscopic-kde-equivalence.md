@@ -52,7 +52,16 @@ or the terminal peak estimator.
 
 For a fixed grid of $B$ cells, the solver groups distances by index lag. With masses $m_i$, the zero-lag weight is $\sum_i m_i^2$ and positive lag $k$ has weight $2\sum_i m_i m_{i+k}$. A zero-padded autocorrelation of length at least $2B-1$ gives the same weights in real arithmetic. Floating-point reduction order changes. The lag spacing and the evaluation spacing generally differ, so a convolution on the lag grid alone does not evaluate the KDE on the required output points.
 
-For the [moving representation](measure-moving-runtime.md), two supports in the same physical cell can have positive separation, and equal cell lags can yield different distances. Replacing the native state with `projected_rho` changes the distance law. The FFT estimator bins **actual distances** only for the observed density. With $S$ support slots and $M$ fine-grid nodes, streaming the weighted pairs into a histogram and convolving costs $O(S^2+M\log M)$. This is still an approximation.
+For the [moving representation](measure-moving-runtime.md), two supports in the same physical cell can have positive separation, and equal cell lags can yield different distances. Replacing the native state with `projected_rho` changes the distance law. The FFT estimator bins **actual distances** only for the observed density. With $S$ support slots and $M$ fine-grid nodes, streaming the weighted pairs into a histogram and convolving costs $O(S^2+M\log M)$. This cost describes the ordinary case. The score is still an approximation.
+
+The conditional mean used by the clustered reference switches to the tolerance
+when the normalized distant-pair mass is at most $10^{-15}$. Near this cutoff,
+a last-bit change in summation order can select a different reference. If the
+threshold lies within the roundoff margin, the moving estimator sums the
+ordered pair masses in row-major order and stably sorts the nonzero tail by
+distance to reproduce the direct decision. The observed density still uses
+the FFT. The extra work is confined to this cutoff check. Increasing $s$
+alone cannot resolve a reference change.
 
 ## Reproducing the snapshot check
 
@@ -88,4 +97,4 @@ Run the following in the mesoscopic checkout.
 go test ./kinetic/statistics -run '^$' -bench '^BenchmarkDistanceKDE$' -benchtime=500ms -count=3 -cpu=1
 ```
 
-The fixture uses 241 cells, 482 moving slots with distinct nonuniform distances, and 512 density evaluation points. Each moving observation includes geometry refresh, the density and both JS comparisons. The one-time uniform reference is outside the timed loop. On an i7-11800H, median single-thread measurements were 1.80 ms direct and 0.55 ms binned for fixed cells, 872 ms direct and 1.19 ms binned for moving slots. Sparse and clustered states can give very different timings. These numbers describe one polarization measurement. Matched relaxation saves time by omitting it entirely.
+The fixture uses 241 cells, 482 moving slots with distinct nonuniform distances, and 512 density evaluation points. Each moving observation includes geometry refresh, the density and both JS comparisons. The one-time uniform reference is outside the timed loop. On an i7-11800H, median single-thread measurements were 1.80 ms direct and 0.55 ms binned for fixed cells, 872 ms direct and 1.19 ms binned for moving slots. Sparse and clustered states can give very different timings. After adding the cutoff check, another three-run median with a concurrent simulation and test suite was 1.96 ms versus 0.60 ms on the fixed grid and 919 ms versus 1.47 ms on the moving grid. These numbers describe one polarization measurement. Matched relaxation saves time by omitting it entirely.

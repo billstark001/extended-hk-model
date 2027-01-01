@@ -64,6 +64,22 @@ def test_rewiring_only_probe_preserves_zero_influence_and_uniform_law():
     assert request["stopping"]["mode"] == "fixed_steps"
 
 
+def test_scan_resolution_follows_selected_observations():
+    p = KineticParameters()
+    key = "distance_kde_subdivisions"
+    empty = kinetic_request("empty", p, KineticResolution(), record_steps=(1, 3))
+    assert key not in empty["resolution"]
+    assert empty["snapshots"]["record_steps"] == []
+    for n in (0, 8, 16):
+        res = KineticResolution(distance_grid_size=257, distance_kde_subdivisions=n)
+        request = kinetic_request("density", p, res, observable_fields=("polarization",))
+        assert request["resolution"][key] == n
+        assert request["resolution"]["distance_grid_size"] == 257
+    for invalid in (None, False, 1.5, -1):
+        with pytest.raises(ValueError, match=key):
+            kinetic_request("bad", p, KineticResolution(distance_kde_subdivisions=invalid), observable_fields=("pathway",))
+
+
 def test_pathway_endpoint_choice_is_independent_of_observable_selection():
     from theory.parameters import Parameters
     from theory.runtime.measure import measure_request

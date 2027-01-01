@@ -91,6 +91,7 @@ def kinetic_request(
         raise ValueError("measure_moving requires actual_support confidence")
     # The first-step splitting audit permits zero influence. Build the public
     # schema using a valid placeholder, then supply the physical update rates.
+    numerical = asdict(resolution)
     request = measure_request(
         identifier,
         Parameters(
@@ -112,6 +113,7 @@ def kinetic_request(
             moving_hk_closure=p.moving_hk_closure,
             moving_structure_mode=p.moving_structure_mode,
         ),
+        distance_kde_subdivisions=numerical.pop("distance_kde_subdivisions"),
         observable_fields=observable_fields,
         snapshot_fields=snapshot_fields,
         final_snapshot_fields=final_snapshot_fields,
@@ -124,9 +126,9 @@ def kinetic_request(
         request["confidence_mode"] = p.confidence_mode
     request["dynamics"].update(influence=p.influence, rewiring_rate=p.rewiring, opinion_method=p.opinion_method)
     request["recommender"]["random_ratio"] = p.recommendation_random_ratio
-    request["resolution"] = asdict(resolution)
+    request["resolution"].update(numerical)
     # Preserve the original continuous uniform initial law.
     request["initial"].update(type="uniform", probabilities=[])
-    request["snapshots"]["record_steps"] = list(record_steps)
+    request["snapshots"]["record_steps"] = list(record_steps) if snapshot_fields else []
     request["stopping"] = asdict(stopping or KineticStopping())
     return request
