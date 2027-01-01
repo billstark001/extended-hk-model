@@ -4,8 +4,10 @@ import os
 import shutil
 import sqlite3
 import struct
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import lz4.frame
 import msgpack
@@ -25,6 +27,7 @@ from ehk.analysis.activity import (
     write_run,
 )
 from ehk.micro.scenarios import create_scenario_metadata
+from experiments.paper.main_scan.activity_platform.__main__ import main
 from experiments.paper.main_scan.activity_platform.adopt import adopt
 from experiments.paper.main_scan.activity_platform.collect import collect
 
@@ -198,6 +201,38 @@ def test_aggregation_uses_metadata_n_retains_zeros_and_reports_support_loss(tmp_
     assert pd.read_csv(path.parent / "coverage.csv").common_prefix.iloc[0] == 3
     with pytest.raises(ValueError, match="overlaps"):
         aggregate_collection(source, source)
+
+
+def test_collect_concurrency_reaches_pool_and_preserves_resume_identity(tmp_path):
+    run, _ = raw_run(tmp_path / "raw")
+    selection, output = tmp_path / "selection.csv", tmp_path / "collection"
+    write_csv(selection, [{**identity(), "run_path": str(run), "horizon": 4}])
+    args = ["collect", "--selection", str(selection), "--output", str(output)]
+    with patch(f"{collect.__module__}.ThreadPoolExecutor", wraps=ThreadPoolExecutor) as pool:
+        main(args)
+        pool.assert_called_once_with(max_workers=8)
+        before = read_manifest(output).iloc[0]
+        pool.reset_mock()
+        main([*args, "--concurrency", "12"])
+        pool.assert_called_once_with(max_workers=12)
+    assert sha(before.cache_path) == before.cache_sha256
+
+
+@pytest.mark.parametrize("flag,value", [("--workers", "8"), ("--concurrency", "0"), ("--concurrency", "1.5")])
+def test_collect_rejects_retired_and_invalid_flags_before_reading_selection(tmp_path, flag, value):
+    output = tmp_path / "collection"
+    with pytest.raises(SystemExit) as error:
+        main(["collect", "--selection", str(tmp_path / "missing.csv"), "--output", str(output), flag, value])
+    assert error.value.code == 2
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("value", [True, 0, -1, 1.5, "2"])
+def test_collect_rejects_invalid_concurrency_before_writing(tmp_path, value):
+    output = tmp_path / "collection"
+    with pytest.raises(ValueError, match="concurrency must be a positive integer"):
+        collect([], output, concurrency=value)
+    assert not output.exists()
 
 
 def test_collect_rejects_invalid_update_then_accepts_evidenced_prefix(tmp_path):

@@ -17,7 +17,7 @@ python -m experiments.paper.run activity_platform \
 python -m experiments.paper.main_scan.activity_platform select \
   --run-root batch1=/data/activity/native/batch1 --output /data/activity/selection.csv
 python -m experiments.paper.main_scan.activity_platform collect \
-  --selection /data/activity/selection.csv --output /data/activity/collection --workers 8
+  --selection /data/activity/selection.csv --output /data/activity/collection --concurrency 8
 python -m experiments.paper.main_scan.activity_platform aggregate \
   --input /data/activity/collection --output /data/activity/tables
 python -m experiments.paper.main_scan.activity_platform analyze \
@@ -32,6 +32,8 @@ python -m experiments.paper.main_scan.activity_platform plot-plateaus \
 ```
 
 Repeat `select --run-root DATASET=PATH` to pool additional batches. Selection declares every planned identity and does not silently replace missing runs. Collection requires finished source records. Use an explicit selection CSV for a deliberately reduced cohort; its required columns are `dataset,name,alpha,q,p,policy,history,slice,run_path`, with optional `replicate,horizon,epsilon`. Relative run paths resolve against the CSV, independently of cwd. The native simulation command uses the existing shared plan, journal and resume lifecycle; collection resumes only when its plan, source content and producer binding agree. A failed or incomplete collection has no usable completion receipt.
+
+The collector follows the [concurrency policy](../../../../docs/concurrency.md). The CLI defaults to `--concurrency 8` and the Python API to `collect(..., concurrency=1)`. Changing the reader count preserves the collection plan. When upgrading from the previous collector, use a fresh output directory for new measurements because the plan authenticates the collector source.
 
 ## Read historical data
 

@@ -12,13 +12,14 @@ from common.io.json import atomic_json, fingerprint, read_json, sha
 from common.io.paths import reject_output_overlap
 from common.io.references import portable_path, source_hashes
 from common.io.tables import write_csv
+from common.runtime.concurrency import parse_concurrency, validate_concurrency
 from common.settings import REPOSITORY_ROOT
 from ehk.analysis.activity import COLLECTION_SCHEMA, IDENTITY, censor_run, load_run, measure_run, write_run
 
 from .design import historical_selection, observation_horizon, selection_csv, validate_selection
 
 
-def collect(rows, output, *, unavailable=(), workers=1, source_receipts=(), censors=()):
+def collect(rows, output, *, unavailable=(), concurrency=1, source_receipts=(), censors=()):
     """Publish resumable per-run caches and a completion marker after all succeed.
 
     Existing run caches are reused only after their selected raw prefix is read
@@ -27,8 +28,7 @@ def collect(rows, output, *, unavailable=(), workers=1, source_receipts=(), cens
     completion marker and cannot be analyzed as a complete cohort.
     """
     output = Path(output).resolve()
-    if type(workers) is not int or workers < 1:
-        raise ValueError("workers must be a positive integer")
+    validate_concurrency(concurrency)
     records = validate_selection(rows).to_dict("records")
     cutoff_map = {(item["dataset"], item["name"]): item for item in censors}
     if len(cutoff_map) != len(censors) or set(cutoff_map) - {(r["dataset"], r["name"]) for r in records}:
@@ -127,7 +127,7 @@ def collect(rows, output, *, unavailable=(), workers=1, source_receipts=(), cens
         }
 
     completed = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
         for number, row in enumerate(pool.map(one, records), 1):
             completed.append(row)
             if number % 100 == 0 or number == len(records):
@@ -160,12 +160,12 @@ def main(argv=None):
     parser.add_argument("--database", type=Path, action="append")
     parser.add_argument("--origin", action="append")
     parser.add_argument("--raw-root", type=Path)
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument(
+        "--concurrency", type=parse_concurrency, default=8, help="simultaneous run readers (default: 8)"
+    )
     parser.add_argument("--horizon", type=int, help="override the nominal slow-clock horizon")
     parser.add_argument("--censors", type=Path, help="JSON list of evidenced dataset/name/from_update_t cutoffs")
     args = parser.parse_args(argv)
-    if args.workers < 1:
-        parser.error("--workers must be positive")
     sources, unavailable = [], []
     if args.selection:
         if args.database or args.raw_root or args.origin:
@@ -194,7 +194,7 @@ def main(argv=None):
         rows,
         args.output,
         unavailable=unavailable,
-        workers=args.workers,
+        concurrency=args.concurrency,
         source_receipts=sources,
         censors=read_json(args.censors) if args.censors else [],
     )
