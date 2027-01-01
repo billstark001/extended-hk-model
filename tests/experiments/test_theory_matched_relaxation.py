@@ -25,7 +25,7 @@ def test_matched_relaxation_preserves_old_matched_tasks_and_records():
     assert Counter(t["kind"] for t in old) == {"micro": 288, "pair": 36}
     assert fingerprint(old) == "6ff4ad28cd62e11ead3b09d3dac0524a21fe3d003f5162607579aae5bc51c497"
     for kind in ("micro", "pair"):
-        payload = population_request(next(t for t in old if t["kind"] == kind))
+        payload = population_request(next(t for t in old if t["kind"] == kind), inspection={})
         assert "relaxation" not in payload and "micro_stopping" not in payload
         assert not payload["budgets"] and payload["request"]["record_every"] == 5
     assert {t["id"] for t in old}.isdisjoint(t["id"] for t in design("matched_relaxation")["tasks"])
@@ -88,9 +88,14 @@ def test_request_preserves_budgets_per_step_and_separate_stopping_rules(profile,
     selection = ExperimentSelection(where={"branch": (0,), "initial": (0,)})
     for task in design(profile, selection=selection)["tasks"]:
         assert task["kind"] != "measure"
-        payload = population_request(task)
+        payload = population_request(task, inspection={})
         request = payload["request"]
         assert payload["relaxation"] == task["relaxation"] and payload["budgets"]
+        assert "inspection" not in payload
+        scalars = {k for k, v in request["observables"].items() if v is True and k != "endpoint_complement"}
+        snapshots = {k for k, v in request["snapshots"].items() if v is True}
+        assert scalars == {"node_energy", "edge_energy"}
+        assert snapshots == {"rho", "edge"}
         assert request["record_every"] == 1
         moving = task["parameters"].get("opinion_method") == "measure_moving"
         assert request["confidence_mode"] == ("actual_support" if moving else "cell_average")

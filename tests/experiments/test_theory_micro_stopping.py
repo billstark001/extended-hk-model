@@ -36,15 +36,15 @@ def fixture():
 
 def test_transport_preserves_explicit_micro_stop_and_cap():
     task, _ = fixture()
-    request = population_request(task)
+    request = population_request(task, inspection={})
     assert request["micro_stopping"] == {"mode": "ehk_natural"}
     assert request["request"]["steps"] == 20000
     with pytest.raises(ValueError, match="micro_only"):
-        population_request({**task, "execution": None})
+        population_request({**task, "execution": None}, inspection={})
     changed = deepcopy(task)
     changed["parameters"]["horizon"] = 400.02
     with pytest.raises(ValueError, match="20000"):
-        population_request(changed)
+        population_request(changed, inspection={})
 
 
 def test_early_natural_record_survives_cache_and_offline_export(tmp_path):

@@ -85,12 +85,10 @@ def design(bundle, epsilons, ratios, horizon, *, bins=161, opinion_method="measu
         budget = max_request_working_set_bytes
         if budget is None:
             budget = source.get("request_options", {}).get("max_request_working_set_bytes")
-        request = measure_request(identifier, p, final_state=False, max_request_working_set_bytes=budget)
-        # Inspection returns its own energies; unrelated response statistics are
-        # disabled only for recording. They do not enter model stepping.
-        for name, value in request["observables"].items():
-            if isinstance(value, bool):
-                request["observables"][name] = False
+        request = measure_request(
+            identifier, p, observable_fields=("node_energy", "edge_energy"),
+            max_request_working_set_bytes=budget,
+        )
         payload = {
             "id": identifier,
             "kind": "trace",

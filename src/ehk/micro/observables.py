@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Tuple
 
@@ -12,10 +13,10 @@ from scipy.stats import kurtosis, skew
 from common.numerics import adaptive_discrete_sampling, first_more_or_equal_than
 from common.pipeline import Context
 from ehk.metrics.evaluation import MeasurementEvaluator
-from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.homophily import mean_followee_edge_concordance, normalize_homophily
 from ehk.metrics.pathway import OBSERVATION_INTERVAL, first_passage
 from ehk.metrics.polarization import DistanceCalculator, opinion_peak_count
+from ehk.metrics.state import MeasurementRecord
 from ehk.metrics.trajectory import pathway_index
 
 if TYPE_CHECKING:
@@ -142,13 +143,16 @@ def get_retweeted_tweets_lifecycle_raw_stats(scenario_record: RawSimulationRecor
     return retweeted_lifespans, retweeted_opinions
 
 
-distance_collector = DistanceCalculator()
+@cache
+def distance_collector() -> DistanceCalculator:
+    """Share the default reference only when a distance measurement needs it."""
+    return DistanceCalculator()
 
 
 def calc_distance(rec: RawSimulationRecord, step: int, *, evaluator=None):
     """Evaluate the adopted B=4081 distance indices on one saved state."""
     if evaluator is None:
-        evaluator = MeasurementEvaluator(calculator=distance_collector)
+        evaluator = MeasurementEvaluator(calculator=distance_collector())
     return evaluator.distance(MeasurementRecord.from_saved_record(rec), int(step))
 
 
@@ -170,7 +174,8 @@ def followee_post_concordance(rec: RawSimulationRecord, step: int) -> float:
 
 @c.selector(("x_indices", "h_index", "p_index", "g_index"))
 def get_indices(scenario_record: RawSimulationRecord):
-    return MeasurementEvaluator(calculator=distance_collector).indices(MeasurementRecord.from_saved_record(scenario_record))
+    evaluator = MeasurementEvaluator(calculator=distance_collector())
+    return evaluator.indices(MeasurementRecord.from_saved_record(scenario_record))
 
 
 @c.selector

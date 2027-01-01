@@ -211,7 +211,9 @@ def from_micro_result(result, *, epsilon, initial, process):
     if outcome["consensus_step"] != expected_consensus or outcome["separation_step"] != expected_separation:
         raise ValueError("first-event metadata differs from directly recorded extrema")
     final = values[-1]
-    variance = result["frames"][-1]["exact_variance"]
+    variance = outcome["terminal_variance"]
+    if not isfinite(variance) or variance < 0:
+        raise ValueError("invalid terminal variance")
     row = {"schema": SCHEMA, "protocol": asdict(protocol), "initial": str(initial), "process": str(process),
            "censor_time": float(tau[-1]), "terminal_reason": "administrative_horizon", "last_diameter": final["diameter"],
            "last_variance": variance, "largest_gap": final["largest_gap"],

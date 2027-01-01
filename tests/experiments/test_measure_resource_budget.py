@@ -46,7 +46,7 @@ def test_population_adapter_preserves_the_explicit_nested_solver_budget(kind):
         "branch": 0, "process_seed": 24, "selection": "weighted", "roles": ["matched"],
     }
     before = deepcopy(task)
-    assert population_request(task)["request"][BUDGET] == 1 << 30
+    assert population_request(task, inspection={})["request"][BUDGET] == 1 << 30
     assert task == before
 
 
@@ -76,3 +76,39 @@ def test_resource_only_difference_does_not_break_pairing_or_rewrite_saved_tasks(
     assert bundle.tasks[task["id"]] == task
     assert bundle.tasks[task["id"]]["request_options"][BUDGET] == 1 << 30
     assert BUDGET not in original_tasks[0]["request_options"]
+
+@pytest.mark.parametrize("method", ["measure", "measure_moving"])
+def test_observations_are_opt_in_and_times_do_not_select_arrays(method):
+    p = Parameters(opinion_method=method)
+    raw = measure_request("empty", p, snapshot_taus=[0, 1])
+    assert raw["snapshots"]["record_steps"] == []
+    assert not any(raw["snapshots"].values())
+    assert {k for k, flag in raw["observables"].items() if flag is True} == {"endpoint_complement"}
+    raw = measure_request(
+        "selected", p, observable_fields=("edge_energy",), snapshot_fields=("velocity",),
+        final_snapshot_fields=("rho",),
+    )
+    assert {k for k, flag in raw["observables"].items() if flag is True} == {"endpoint_complement", "edge_energy"}
+    assert {k for k, flag in raw["snapshots"].items() if flag is True} == {"velocity", "final_rho"}
+    assert raw["snapshots"]["record_steps"] == [0, 1]
+
+
+@pytest.mark.parametrize("key, value", [
+    ("observable_fields", ["polarisation"]), ("observable_fields", "edge_energy"),
+    ("observable_fields", ["endpoint_complement"]), ("snapshot_fields", ["final_rho"]),
+    ("final_snapshot_fields", ["velocity"]),
+])
+def test_invalid_collection_is_rejected(key, value):
+    with pytest.raises(ValueError, match=key):
+        measure_request("invalid", Parameters(), **{key: value})
+
+@pytest.mark.parametrize("field", ["polarization", "subjective", "pathway", "polarization_first_passage"])
+def test_distance_estimator_is_explicit_only_when_consumed(field):
+    p = Parameters(opinion_method="measure_moving")
+    key = "distance_kde_subdivisions"
+    assert key not in measure_request("energy", p, observable_fields=("node_energy",))["resolution"]
+    assert measure_request("fft", p, observable_fields=(field,))["resolution"][key] == 8
+    assert measure_request("direct", p, observable_fields=(field,), distance_kde_subdivisions=0)["resolution"][key] == 0
+    for invalid in (-1, 0.5, True):
+        with pytest.raises(ValueError, match=key):
+            measure_request("invalid", p, observable_fields=(field,), distance_kde_subdivisions=invalid)

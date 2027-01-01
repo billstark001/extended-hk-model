@@ -61,9 +61,9 @@ def test_first_step_is_saved_without_fabricating_other_observables(tmp_path):
         },
         "diagnostics": {},
         "snapshots": {
-            "rho": [[0.5, 0.5], [0.5, 0.5]],
-            "node_potential": [[1.0, 1.0], [0.8, 0.8]],
-            "edge_potential": [[1.0, 1.0], [0.7, 0.7]],
+            "time": [0, 1],
+            "node_energy": [0.5, 0.4],
+            "edge_energy": [1.0, 0.7],
         },
     }
     path = tmp_path / "case.npz"

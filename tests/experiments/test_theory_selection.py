@@ -139,3 +139,8 @@ def test_selected_snapshot_uses_generic_status_without_a_checkpoint_run(tmp_path
     status = main(["status", "--run-dir", str(tmp_path / "evidence" / "network_snapshot")])
     assert status["planned"] == len(frozen["tasks"]) == 1
     assert status["valid_raw_records"] == 0
+
+@pytest.mark.parametrize("field", ["observable_fields", "snapshot_fields", "final_snapshot_fields"])
+def test_selection_cannot_replace_the_study_archive_contract(field):
+    with pytest.raises(ValueError, match="unknown request options"):
+        ExperimentSelection(request_options={field: []})

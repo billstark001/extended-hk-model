@@ -12,6 +12,23 @@ The theory executable adapts the public SMP runtime to the theory experiment con
 
 The original matched experiment needed one complete initial opinion/graph state shared by multiple microscopic processes and its deterministic prediction. Its adapter retains that combined contract. A `micro_only` request skips the mesoscopic prediction while using the same SMP microscopic construction and updates. The new `population_micro` profile sends only such requests.
 
+## Observation selection
+
+The [population builder](../src/theory/runtime/population.py) declares the
+two energies and the node and directed-edge distributions. Scalar
+`inspection` switches select variance, discordant-edge fraction and
+marginal reference energy independently. Population records carry
+continuous microscopic energies and any selected continuous diagnostics.
+Only an audit computes a second set of energies on a projected state.
+The grid audit requests node mass alone for its endpoint comparison.
+
+The matched relaxation protocol records the signed split budgets and
+eligibility needed by its analysis. The outcome pilot requests extrema on
+every opportunity and a terminal variance, without a parallel energy or
+projection trace. Lifted initialization uses `initial_checkpoint` to write
+the step-zero SMP checkpoint without running an update or collecting fields.
+See the [observation contract](architecture.md#observation-contracts).
+
 ## Why the current batch command is not a direct substitute
 
 SMP's native batch API already offers energy, binned distributions, checkpoint resume/branching and selected observation times. Two details require adaptation before it can reproduce this particular experiment:

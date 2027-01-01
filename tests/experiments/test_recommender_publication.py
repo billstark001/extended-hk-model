@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -199,6 +200,30 @@ def test_formation_auc_uses_adaptive_activity_time_and_exact_terminal_triads(der
     assert result.closed_triads == 2
     assert result.adaptive_points == 4
     assert result.supplemental_points == 0
+
+
+def test_formation_auc_supplements_only_missing_subjective_values(derived_path_job, monkeypatch):
+    import smp_bindings
+
+    job = derived_path_job
+    job.receipt.result.points = [point for point in job.receipt.result.points if point.step != 10]
+    calls = []
+
+    def subjective(measured, step):
+        calls.append(step)
+        return 0.5
+
+    record = SimpleNamespace(
+        max_step=110, metadata=SimpleNamespace(HKParams=SimpleNamespace(Tolerance=0.45)),
+        opinions=None, get_graph=None, directory=job.path.raw_directory,
+    )
+    monkeypatch.setattr(publication_data.raw, "_raw_sources", lambda directory: job.receipt.raw_sha256)
+    monkeypatch.setattr(smp_bindings, "RawSimulationRecord", lambda *args: nullcontext(record))
+    monkeypatch.setattr(publication_data._LOCAL, "evaluator", SimpleNamespace(subjective=subjective), raising=False)
+    result, cached = publication_data._derived_path(job)
+    assert not cached and result.supplemental_points == 1
+    assert calls == [10]
+    assert result.formation_auc == pytest.approx((2.5 + 19 * (0.5 + 0.975) / 2) / 29)
 
 
 def test_sqlite_receipts_survive_reopening_and_avoid_recomputation(publication_inputs, tmp_path, monkeypatch):

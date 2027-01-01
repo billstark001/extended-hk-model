@@ -28,6 +28,7 @@ LEGACY_PROFILES = tuple(f"main_{t}" for t in TOPICS) + tuple(f"main_smoke_{t}" f
 def task(identifier):
     return {
         "id": identifier,
+        "request_options": {},
         "parameters": asdict(Parameters(alpha=0.02, horizon=0.02)),
         "initial_seed": 1,
         "process_seed": 2,

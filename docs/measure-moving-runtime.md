@@ -13,8 +13,29 @@ from theory.parameters import Parameters
 from theory.runtime.measure import measure_request
 
 p = Parameters(opinion_method="measure_moving", bins=81, quadrature=33)
-request = measure_request("moving-example", p, snapshot_taus=[0, 1, 4])
+request = measure_request(
+    "moving-example", p,
+    observable_fields=("node_energy", "edge_energy"),
+    snapshot_fields=("rho", "edge"),
+    snapshot_taus=[0, 1, 4],
+    final_snapshot_fields=("rho", "edge"),
+)
 ```
+
+All three output groups default to empty. A snapshot clock alone selects no arrays.
+Energy scans declare both energies, comparison states and terminal states at
+the adapter boundary. With a coarser recording cadence the archive gets the
+first update directly from the requested snapshot energies on either grid.
+Pair traces choose their own state clock and optional inspection scalars.
+Matched relaxation requests the two energy curves, split budgets, eligibility
+and the scheduled and terminal distributions. It does not request KDE,
+homophily, velocity, potential, reference-energy or variance histories.
+
+When requesting polarization, subjective distance, polarization first
+passage or pathway, `distance_kde_subdivisions=8` selects the
+[linear-binning estimator](mesoscopic-kde-equivalence.md).
+Set it to zero to measure a direct Gaussian mixture. The setting alone
+never enables an observable.
 
 With no supplied initial state, moving requests use continuous uniform data, represented initially by two Gauss-Legendre points per physical bin. An explicit `initial_mass` specifies a B-cell law. An empirical atomic law instead supplies `initial_positions`, `initial_masses`, and optionally `initial_edge`; the edge matrix has row sums `degree * initial_masses`. Supplying an edge law preserves its joint information through the shared initial compression. Omitting it explicitly requests product initialization. The runtime records any initial compression ledger. Fixed-grid empirical projections must not be relabeled as the original continuous microscopic initial state.
 

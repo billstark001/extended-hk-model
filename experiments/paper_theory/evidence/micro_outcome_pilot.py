@@ -41,12 +41,13 @@ def design(*, horizon=20.0, population=24, initials=2, processes=4):
             for initial in range(initials):
                 for process in range(processes):
                     p = replace(base, dynamics=rule)
-                    request = prepare_kinetic_request(measure_request("micro-pilot", p, final_state=False))
+                    request = prepare_kinetic_request(measure_request("micro-pilot", p))
                     payload = {"kind": "micro_only", "request": request, "physical_dt": 1., "snapshot_steps": [],
                                "initial_rng": "split", **POPULATION_POLICIES, "compact_records": True,
                                "init_seed": 17000 + initial, "process_seed": 24000 + initial * 100 + process,
                                "selection": "weighted", "network": "fixed", "microscopic_initial": law,
                                "micro_options": {"post_retain_count": 1, "repost_rate": 0., "recommendation_noise_std": 0.},
+                               "record_policy": "outcome",
                                "outcome_protocol": {"schema": SCHEMA, "diameter_tolerance": .01, "certify_separation": True}}
                     identifier = "micro_event_" + fingerprint(payload)[:20]
                     payload["id"] = identifier

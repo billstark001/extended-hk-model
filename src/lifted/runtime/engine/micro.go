@@ -12,20 +12,16 @@ import (
 	smprng "smp/rng"
 	"smp/simulation"
 	"smp/terminal"
+	"smp/utils"
 )
 
-func fileHash(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
+func hashBytes(data []byte) string {
 	value := sha256.Sum256(data)
-	return hex.EncodeToString(value[:]), nil
+	return hex.EncodeToString(value[:])
 }
 func physicalHash(values ...any) string {
 	data, _ := json.Marshal(values)
-	value := sha256.Sum256(data)
-	return hex.EncodeToString(value[:])
+	return hashBytes(data)
 }
 func label(k int, absorbed bool) string {
 	if !absorbed {
@@ -36,19 +32,12 @@ func label(k int, absorbed bool) string {
 	}
 	return fmt.Sprintf("k%d", k)
 }
-func classifyMicro(m *simulation.Scenario, epsilon float64) (terminal.Result, error) {
-	return terminal.ClassifyOpinions(m.Model.GetOpinions(), epsilon, 0.5/float64(len(m.Model.GetOpinions())), 0, 0)
-}
-func microProjection(m *simulation.Scenario, bins int) ([]float64, []float64, error) {
+func projectionBounds(bins int) []float64 {
 	bounds := make([]float64, bins+1)
 	for i := range bounds {
 		bounds[i] = -1 + 2*float64(i)/float64(bins)
 	}
-	state, err := observables.MeasureBinnedState(m.Model.GetOpinions(), m.Model.GetGraph(), bounds)
-	if err != nil {
-		return nil, nil, err
-	}
-	return state.Population, state.Edge, nil
+	return bounds
 }
 func saveMicro(m *simulation.Scenario, directory, name string) (string, string, error) {
 	if err := os.MkdirAll(directory, 0755); err != nil {
@@ -58,8 +47,11 @@ func saveMicro(m *simulation.Scenario, directory, name string) (string, string, 
 	if err := m.SaveCheckpointTo(path); err != nil {
 		return "", "", err
 	}
-	sha, err := fileHash(path)
-	return path, sha, err
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	return path, hashBytes(data), nil
 }
 func loadMicro(r request, s seed, prepared *simulation.PreparedCheckpoint, snapshot *simulation.RawSnapshotData) (*simulation.Scenario, error) {
 	metadata := *snapshot.Metadata
@@ -78,7 +70,7 @@ func loadMicro(r request, s seed, prepared *simulation.PreparedCheckpoint, snaps
 		return nil, err
 	}
 	g := m.Model.GetGraph()
-	for i := range m.Model.GetOpinions() {
+	for i := range r.Model.Population {
 		if g.From(int64(i)).Len() != r.Model.OutDegree {
 			return nil, fmt.Errorf("checkpoint out-degree differs")
 		}
@@ -131,35 +123,48 @@ func runMicro(r request, out *result) error {
 	if atlas && len(r.Seeds) != 1 {
 		return fmt.Errorf("one atlas path per task required")
 	}
-	for _, s := range r.Seeds {
+	initial, err := simulation.InspectFloat64Checkpoint(snapshot)
+	if err != nil {
+		return err
+	}
+	out.SourcePhysicalHash = physicalHash(initial.Opinions, initial.Graph)
+	// Replicates branch from one physical state. Only the RNG streams differ.
+	var before, bounds []float64
+	var initialLabel terminal.Result
+	stopOnAbsorption := !atlas && !moments
+	for i, s := range r.Seeds {
 		m, err := loadMicro(r, s, prepared, snapshot)
 		if err != nil {
 			return err
 		}
-		initial, err := simulation.InspectFloat64Checkpoint(snapshot)
-		if err != nil {
-			return err
-		}
-		out.SourcePhysicalHash = physicalHash(initial.Opinions, initial.Graph)
-		var before []float64
-		if moments {
-			a, b, err := microProjection(m, r.Model.OpinionBins)
+		if moments && before == nil {
+			bounds = projectionBounds(r.Model.OpinionBins)
+			state, err := observables.MeasureBinnedState(initial.Opinions, m.Model.GetGraph(), bounds)
 			if err != nil {
 				return err
 			}
-			before = append(a, b...)
+			before = append(state.Population, state.Edge...)
 		}
 		base := m.Model.GetCurStep() - 1
 		firstHit := -1
 		var classification terminal.Result
+		var opinions []float64
 		elapsed := 0
 		for h := 0; h <= r.Steps; h++ {
-			classification, err = classifyMicro(m, r.Model.Dynamics.Tolerance)
-			if err != nil {
-				return err
+			if h == 0 && i > 0 {
+				classification = initialLabel
+			} else if stopOnAbsorption || h == r.Steps || (atlas && (firstHit < 0 || wanted[h])) {
+				opinions = m.Model.GetOpinions()
+				classification, err = terminal.ClassifyOpinions(opinions, r.Model.Dynamics.Tolerance, 0.5/float64(len(opinions)), 0, 0)
+				if err != nil {
+					return err
+				}
+				if h == 0 {
+					initialLabel = classification
+				}
 			}
 			absorbed := classification.Status == terminal.StatusAbsorbed
-			if absorbed && firstHit < 0 {
+			if atlas && absorbed && firstHit < 0 {
 				firstHit = base + h
 			}
 			if atlas && wanted[h] {
@@ -167,18 +172,12 @@ func runMicro(r request, out *result) error {
 				if err != nil {
 					return err
 				}
-				snapshot, err := m.Snapshot()
-				if err != nil {
-					return err
-				}
-				physical, err := simulation.InspectFloat64Checkpoint(snapshot)
-				if err != nil {
-					return err
-				}
-				out.States = append(out.States, stateRef{base + h, physicalHash(physical.Opinions, physical.Graph), path, sha,
+				// Hash the same two fields as SMP's dump without a second full snapshot.
+				hash := physicalHash(opinions, utils.SerializeGraph(m.Model.GetGraph()))
+				out.States = append(out.States, stateRef{base + h, hash, path, sha,
 					label(classification.KAll, absorbed), classification.KAll})
 			}
-			if h == r.Steps || (!atlas && !moments && absorbed) {
+			if h == r.Steps || (stopOnAbsorption && absorbed) {
 				break
 			}
 			m.Step()
@@ -196,18 +195,18 @@ func runMicro(r request, out *result) error {
 			}
 		}
 		if moments {
-			a, b, err := microProjection(m, r.Model.OpinionBins)
+			state, err := observables.MeasureBinnedState(opinions, m.Model.GetGraph(), bounds)
 			if err != nil {
 				return err
 			}
-			p.Delta = append(a, b...)
+			p.Delta = append(state.Population, state.Edge...)
 			for i := range p.Delta {
 				p.Delta[i] -= before[i]
 				if math.Abs(p.Delta[i]) < 1e-18 {
 					p.Delta[i] = 0
 				}
 			}
-		} else if !atlas && p.Category == "unresolved" {
+		} else if stopOnAbsorption && p.Category == "unresolved" {
 			p.Checkpoint, p.CheckpointSHA, err = saveMicro(m, r.Output, fmt.Sprintf("tail-%06d", s.Replicate))
 			if err != nil {
 				return err

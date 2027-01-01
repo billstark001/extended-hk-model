@@ -87,6 +87,28 @@ def test_homophily_only_does_not_construct_a_reference_calculator(monkeypatch):
     assert np.isfinite(MeasurementEvaluator().homophily(Record(), 0))
 
 
+@pytest.mark.parametrize("method", ["exact", "binned"])
+def test_subjective_only_reuses_the_edge_sample_and_cache_without_opinion_work(method, monkeypatch):
+    opinions = np.random.default_rng(13).uniform(-1, 1, 12)
+    record = Record(nx.complete_graph(12, create_using=nx.DiGraph), opinions)
+    state = MeasurementState.from_graph(record.graph, opinions)
+    reference = DistanceCalculator(sample_count=12, max_kde_samples=37)
+    expected = reference.calculate_indices(state, record.epsilon, random_state=2, method=method)
+    calculator = DistanceCalculator(sample_count=12, max_kde_samples=37)
+    evaluator = MeasurementEvaluator(method=method, calculator=calculator)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("subjective-only measurement prepared all opinion pairs")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(np, "triu_indices", forbidden)
+        patch.setattr(calculator, "prepare_opinion", forbidden)
+        assert evaluator.subjective(record, 2) == expected[1]
+    assert evaluator.cache_info().opinion.misses == evaluator.cache_info().homophily.misses == 0
+    assert evaluator.distance(record, 2) == expected
+    assert evaluator.cache_info().edge.misses == evaluator.cache_info().edge.hits == 1
+
+
 def test_float32_confidence_boundary_uses_the_original_float64_homophily_subtraction():
     opinions = np.array([.010000006, .46], dtype=np.float32)
     # A float32 subtraction rounds below .45; promoting each operand first

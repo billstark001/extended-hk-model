@@ -19,17 +19,17 @@ func run(t Task) (any, error) {
 	var err error
 	switch t.Kind {
 	case "trace":
-		result, err = kinetic.TraceFromState(t.Request, kinetic.TraceOptions{InitialState: initial, PhysicalStep: t.PhysicalDt, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets})
+		result, err = kinetic.TraceFromState(t.Request, t.traceOptions(initial))
 	case "frozen":
 		result, err = kinetic.InspectFrozenState(t.Request, initial)
-	case "micro", "micro_only", "pair_only":
+	case "micro", "micro_only", "pair_only", "initial_checkpoint":
 		result, err = runMicro(t)
 	case "parity":
 		var reference kinetic.Result
 		reference, err = kinetic.Run(t.Request)
 		if err == nil {
 			var hooked kinetic.TraceResult
-			hooked, err = kinetic.TraceFromState(t.Request, kinetic.TraceOptions{PhysicalStep: t.PhysicalDt, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets})
+			hooked, err = kinetic.TraceFromState(t.Request, t.traceOptions(nil))
 			result = map[string]any{"reference": reference, "hooked": hooked}
 		}
 	default:

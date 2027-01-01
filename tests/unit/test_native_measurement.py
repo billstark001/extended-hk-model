@@ -113,10 +113,20 @@ def test_detection_uses_native_kde_and_keeps_config_annotation(runtime):
     assert detected == dict(cores=[], name="wide", kind="kde", config=config, definition_version=2)
 
 
-def test_saved_run_collection_defaults_and_explicit_output_selection(runtime, monkeypatch, tmp_path):
+def test_saved_run_requires_an_explicit_collection(runtime):
+    with pytest.raises(TypeError, match="collection"):
+        measurement.analyze_simulation("saved-run")
+    for selection in (None, {}, {"profile": ""}, measurement.CollectionSpec(profile="")):
+        with pytest.raises(ValueError, match="collection"):
+            measurement.analyze_simulation("saved-run", collection=selection)
+    runtime.defaults.assert_not_called()
+    runtime.execute.assert_not_called()
+
+
+def test_saved_run_explicit_collection_and_output_selection(runtime, monkeypatch, tmp_path):
     analyze = Mock(return_value={"output": {"directory": str(tmp_path)}})
     monkeypatch.setattr(measurement, "analyze_run", analyze)
-    measurement.analyze_simulation("saved-run")
+    measurement.analyze_simulation("saved-run", collection=measurement.CollectionSpec(profile="plot"))
     first = analyze.call_args.kwargs
     assert first["collection"].to_wire() == {"profile": "plot"}
     assert first["output"] is None
@@ -153,7 +163,7 @@ def test_saved_run_collection_defaults_and_explicit_output_selection(runtime, mo
 )
 def test_invalid_collection_rejected_before_native_dispatch(runtime, changed):
     with pytest.raises(ValueError):
-        measurement.analyze_simulation("saved-run", **changed)
+        measurement.analyze_simulation("saved-run", collection={"profile": "plot"}, **changed)
     runtime.defaults.assert_not_called()
     runtime.execute.assert_not_called()
 

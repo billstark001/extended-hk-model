@@ -34,6 +34,8 @@ TABLES = (
     "conditional_validation",
 )
 
+INSPECTION_FIELDS = ("node_energy", "edge_energy", "variance", "discordant")
+
 
 def plans(root):
     root = Path(root)
@@ -281,7 +283,7 @@ def _analyze(root):
         p = task["parameters"]
         if task["kind"] == "meso_probe" and task["variant"] != "stochastic":
             for row in result["paths"]:
-                final = row.get("final", {})
+                final = row["final"]
                 controls.append(
                     dict(
                         task=task["id"],
@@ -293,7 +295,7 @@ def _analyze(root):
                         observed_tau=(row["step"] - task["source_step"]) * p["alpha"],
                         planned_window_tau=task["horizon_steps"] * p["alpha"],
                         category=row["category"],
-                        **{k: final[k] for k in ("node_energy", "edge_energy", "variance", "discordant") if k in final},
+                        **{k: final[k] for k in INSPECTION_FIELDS},
                     )
                 )
         original = query_task(task, tasks)
@@ -352,17 +354,9 @@ def _analyze(root):
                     equivalence.setdefault(pair_key, {})["base"] = increments
                 else:
                     equivalence.setdefault(pair_key, {})["naive"] = increments
-        if result.get("trace"):
+        if task["kind"] == "measure":
             traces.extend(
-                dict(
-                    task=task["id"],
-                    ratio=p["ratio"],
-                    **{
-                        k: v
-                        for k, v in frame.items()
-                        if k in ("step", "time", "node_energy", "edge_energy", "variance", "discordant")
-                    },
-                )
+                dict(task=task["id"], ratio=p["ratio"], **{k: frame[k] for k in ("step", "time", *INSPECTION_FIELDS)})
                 for frame in result["trace"]["frames"]
             )
     equal = [np.array_equal(v["base"], v["naive"]) for v in equivalence.values() if set(v) == {"base", "naive"}]

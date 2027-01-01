@@ -1,6 +1,7 @@
 """Clustered-reference JS-distance indices with shared KDE preparation."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 from numpy.typing import NDArray
@@ -73,10 +74,19 @@ class DistanceCalculator:
 
         padding = min_bandwidth * 4
         self.axis = np.linspace(-padding, k + padding, LINSPACE_SMPL_COUNT)
-        random_sample = sample_random_distances(int(sample_count**1.75), k, random_state=0)
-        self.random_reference = get_kde_pdf(random_sample, min_bandwidth, 0, k)(self.axis)
-        self.clustered_edge_reference = norm.pdf(self.axis, 0, min_bandwidth)
-        self.triu_indices = np.triu_indices(sample_count, k=1)
+
+    @cached_property
+    def random_reference(self):
+        sample = sample_random_distances(int(self.sample_count**1.75), self.k, random_state=0)
+        return get_kde_pdf(sample, self.min_bandwidth, 0, self.k)(self.axis)
+
+    @cached_property
+    def clustered_edge_reference(self):
+        return norm.pdf(self.axis, 0, self.min_bandwidth)
+
+    @cached_property
+    def triu_indices(self):
+        return np.triu_indices(self.sample_count, k=1)
 
     def _relative_js(self, observed, clustered) -> float:
         def normalize(values):
@@ -141,10 +151,12 @@ class DistanceCalculator:
         return self._fit(self._subsample(np.clip(state.edge_distances, 0, self.k), rng))
 
     def prepare_edge(self, state: MeasurementState, *, random_state=None):
-        """Replay the opinion subsample draw before sampling directed edges."""
+        """Replay the opinion draw only for edge sampling or a caller-owned RNG."""
         rng = np.random.default_rng(random_state)
         pairs = len(state.opinions) * (len(state.opinions) - 1) // 2
-        if self.max_kde_samples > 0 and pairs > self.max_kde_samples:
+        sample_edges = len(state.edges) > self.max_kde_samples
+        external_rng = isinstance(random_state, (np.random.Generator, np.random.BitGenerator, np.random.RandomState))
+        if 0 < self.max_kde_samples < pairs and (sample_edges or external_rng):
             rng.choice(pairs, self.max_kde_samples, replace=False)
         return self._prepare_edge(state, rng)
 

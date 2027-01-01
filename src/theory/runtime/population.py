@@ -10,24 +10,41 @@ from common.runtime.process import run_binary
 from common.runtime.storage import RunStorage
 from common.types import PathInput, RuntimeBinding
 from theory.parameters import Parameters
-from theory.types import AdapterResult, MicroTask, PairIdentity, PopulationRequest, PredictionTask
+from theory.types import (
+    AdapterResult,
+    InspectionOptions,
+    MeasureOptions,
+    MicroTask,
+    PairIdentity,
+    PopulationRequest,
+    PredictionTask,
+)
 
 from .measure import measure_request
 from .protocol import POPULATION_POLICIES, task_line
 from .relaxation import micro_limits
 
 
-def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
+def population_request(
+    task: MicroTask | PredictionTask, *, inspection: InspectionOptions
+) -> PopulationRequest:
     """Bind frozen physical parameters and seeds to the public population adapter."""
     from smp_meso_bindings.kinetic_runner import prepare_kinetic_request
 
     parameters = Parameters(**task["parameters"])
     if parameters.dt != 1:
         raise ValueError("microscopic and paired prediction tasks require dt=1 opportunity time")
-    options = task.get("request_options", {})
+    # This study records continuous micro and native pair energies on the
+    # same clock. Spatial comparisons require both node and edge laws.
+    options: MeasureOptions = {
+        "observable_fields": ("node_energy", "edge_energy"),
+        "snapshot_fields": ("rho", "edge"),
+        **task["request_options"],
+    }
     if parameters.opinion_method == "measure_moving" and any(name.startswith("initial_") for name in options):
         raise ValueError("moving population pairs derive their actual initial state from the shared microscopic generator")
     raw = measure_request(task["id"], parameters, **options)
+    times = raw["snapshots"]["record_steps"]
     payload: PopulationRequest = {
         "id": task["id"],
         "kind": "micro",
@@ -37,7 +54,7 @@ def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
         "selection": task["selection"],
         "network": "fixed",
         "physical_dt": 1,
-        "snapshot_steps": sorted({*raw["snapshots"]["record_steps"], raw["steps"]}),
+        "snapshot_steps": sorted({*times, raw["steps"]}),
         "budgets": False,
         "microscopic_initial": {
             "type": "uniform",
@@ -54,6 +71,8 @@ def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
     if "relaxation" in task:
         payload["relaxation"] = task["relaxation"]
         payload["budgets"] = True
+    if inspection:
+        payload["inspection"] = inspection
     if task["kind"] == "micro" and "micro_stopping" in task:
         stopping = task["micro_stopping"]
         minimum, maximum = micro_limits(task)

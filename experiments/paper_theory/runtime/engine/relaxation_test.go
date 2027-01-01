@@ -8,6 +8,7 @@ import (
 
 	"github.com/vmihailenco/msgpack/v5"
 	"smp-meso/kinetic"
+	"smp-meso/protocol"
 	"smp/dynamics"
 	"smp/model"
 )
@@ -146,6 +147,11 @@ func TestRelaxationPredictionRetainsOffGridTerminal(t *testing.T) {
 		task.Kind, task.Budgets, task.MicroStopping = "pair_only", true, nil
 		task.Relaxation = &relaxationOptions{Eligibility: "finite"}
 		task.Request.Dynamics.OpinionMethod = method
+		steps, err := protocol.EncodeFloat64([]float64{0, 1, 100}, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.Request.Snapshots = kinetic.SnapshotsConfig{Rho: true, Edge: true, RecordSteps: steps}
 		if method == "measure_moving" {
 			task.Request.ConfidenceMode = "actual_support"
 		}
@@ -156,6 +162,11 @@ func TestRelaxationPredictionRetainsOffGridTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 		end := result.Pair.Frames[len(result.Pair.Frames)-1]
+		if end.NodeEnergy == nil || end.EdgeEnergy == nil || end.ReferenceEnergy != nil ||
+			end.Variance != nil || end.Discordant != nil || end.Velocity != nil ||
+			end.NodePotential != nil || end.EdgePotential != nil || result.Pair.Polarization != nil || result.Pair.Homophily != nil {
+			t.Fatal("unexpected relaxation observation set")
+		}
 		if !result.Pair.Diagnostics.Converged || end.Step >= 100 || end.Step <= 1 ||
 			end.EligibleFraction == nil || len(end.Rho) == 0 || len(end.Edge) == 0 ||
 			(method == "measure_moving" && len(end.Positions) == 0) {

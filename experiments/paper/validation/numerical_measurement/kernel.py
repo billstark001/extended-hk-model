@@ -71,7 +71,7 @@ class BinnedDistanceCalculator:
         if reference is None:
             from ehk.micro.observables import distance_collector
 
-            reference = distance_collector
+            reference = distance_collector()
         if not isinstance(reference, DistanceCalculator):
             raise ValueError("an existing JS DistanceCalculator is required")
         _grid_stride(reference.axis, SUPPORTED_BINS[0])

@@ -293,11 +293,12 @@ def _derived_path(job: PublicationJob):
 
         with RawSimulationRecord(str(directory.parent), metadata) as record:
             _require(record.max_step == path.end_step, "raw endpoint differs from the canonical path")
-            measured = MeasurementRecord.from_saved_record(record)
-            if not hasattr(_LOCAL, "evaluator"):
-                _LOCAL.evaluator = MeasurementEvaluator()
-            for step in missing:
-                points[step] = float(_LOCAL.evaluator.distance(measured, step)[1])
+            if missing:
+                measured = MeasurementRecord.from_saved_record(record)
+                if not hasattr(_LOCAL, "evaluator"):
+                    _LOCAL.evaluator = MeasurementEvaluator()
+                for step in missing:
+                    points[step] = _LOCAL.evaluator.subjective(measured, step)
             graph = record.get_graph(path.end_step).copy() if not snapshots else None
     else:
         graph = None

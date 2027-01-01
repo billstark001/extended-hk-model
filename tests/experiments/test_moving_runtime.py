@@ -257,7 +257,7 @@ def _cache_result(p, final_state):
 @pytest.mark.parametrize("final_state", [False, True])
 def test_cache_resumes_complete_results_with_optional_final_state(tmp_path, method, final_state):
     p = Parameters(opinion_method=method, bins=3, alpha=.1, horizon=.2, degree=1)
-    task = {"id": "cache", "kind": "measure", "parameters": p.to_dict(), "request_options": {"final_state": final_state}, "roles": []}
+    task = {"id": "cache", "kind": "measure", "parameters": p.to_dict(), "request_options": {"final_snapshot_fields": ["rho", "edge"] if final_state else []}, "roles": []}
     path = tmp_path / "cache.npz"
     result = _cache_result(p, final_state)
     save_result(path, task, result)
@@ -280,7 +280,7 @@ def test_cache_resumes_complete_results_with_optional_final_state(tmp_path, meth
 @pytest.mark.parametrize("method", ["measure", "measure_moving"])
 def test_cache_rejects_partial_horizon_but_accepts_declared_adaptive_completion(tmp_path, method):
     p = Parameters(opinion_method=method, bins=3, alpha=.1, horizon=.2, degree=1)
-    task = {"id": "partial", "kind": "measure", "parameters": p.to_dict(), "request_options": {"final_state": False}, "roles": []}
+    task = {"id": "partial", "kind": "measure", "parameters": p.to_dict(), "request_options": {"final_snapshot_fields": []}, "roles": []}
     result = _cache_result(p, False)
     for name in result["series"]:
         result["series"][name] = result["series"][name][:2]
@@ -288,7 +288,7 @@ def test_cache_rejects_partial_horizon_but_accepts_declared_adaptive_completion(
     path = tmp_path / "partial.npz"
     save_result(path, task, result)
     assert not cached(path, task, "measure")
-    adaptive = {**task, "request_options": {"final_state": False, "stopping": {"mode": "state_and_energy"}}}
+    adaptive = {**task, "request_options": {"final_snapshot_fields": [], "stopping": {"mode": "state_and_energy"}}}
     save_result(path, adaptive, result)
     assert not cached(path, adaptive, "measure")
     result["diagnostics"].update(converged=True, stop_reason="converged_state_and_energy")

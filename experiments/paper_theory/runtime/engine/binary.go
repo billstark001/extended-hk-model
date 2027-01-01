@@ -88,8 +88,16 @@ func init() {
 		fields := map[string]any{
 			"step": f.Step, "time": f.Time, "exact_node_energy": f.ExactNodeEnergy,
 			"exact_edge_energy": f.ExactEdgeEnergy, "rewires": f.Rewires,
-			"mean_degree": f.MeanDegree, "exact_variance": f.ExactVariance,
-			"exact_discordant": f.ExactDiscordant, "projected": f.Projected,
+			"mean_degree": f.MeanDegree, "projected": f.Projected,
+		}
+		for key, v := range map[string]*float64{
+			"exact_variance": f.ExactVariance, "exact_discordant": f.ExactDiscordant,
+			"node_energy": f.NodeEnergy, "edge_energy": f.EdgeEnergy,
+			"reference_energy": f.ReferenceEnergy, "variance": f.Variance, "discordant": f.Discordant,
+		} {
+			if v != nil {
+				fields[key] = *v
+			}
 		}
 		if f.MicroscopicOpinions != nil {
 			fields["microscopic_opinions"] = f.MicroscopicOpinions
@@ -101,8 +109,6 @@ func init() {
 			fields["budget_rewire"], fields["budget_motion"] = f.BudgetRewire, f.BudgetMotion
 		}
 		if f.Projected {
-			fields["node_energy"], fields["edge_energy"] = f.NodeEnergy, f.EdgeEnergy
-			fields["reference_energy"], fields["variance"], fields["discordant"] = f.ReferenceEnergy, f.Variance, f.Discordant
 			if f.Rho != nil {
 				fields["rho"] = f.Rho
 			}

@@ -9,11 +9,11 @@ import numpy.testing
 import pytest
 from scipy.stats import norm
 
-from ehk.metrics import polarization
-from ehk.metrics.state import MeasurementState
-from ehk.metrics.density import DensityDiagnostics, linear_binned_gaussian
 from ehk.domain import to_wire
+from ehk.metrics import polarization
+from ehk.metrics.density import DensityDiagnostics, linear_binned_gaussian
 from ehk.metrics.polarization import DistanceCalculator, clustered_objective_density
+from ehk.metrics.state import MeasurementState
 from experiments.paper.validation.numerical_measurement import kernel
 
 
@@ -38,8 +38,8 @@ def test_default_reuses_the_existing_calculator():
     from ehk.micro.observables import distance_collector
 
     calculator = kernel.BinnedDistanceCalculator()
-    assert calculator.reference is distance_collector
-    assert np.array_equal(calculator.axis, distance_collector.axis)
+    assert calculator.reference is distance_collector()
+    assert np.array_equal(calculator.axis, distance_collector().axis)
 
 
 def test_prepare_matches_original_sampling_rng_order_bandwidth_and_exact_values(monkeypatch):
@@ -49,6 +49,8 @@ def test_prepare_matches_original_sampling_rng_order_bandwidth_and_exact_values(
     # consume the same RNG after the all-pair sample, not a newly seeded RNG.
     graph = _graph(145)
     opinions = np.random.default_rng(29).uniform(-1, 1, 145)
+    reference = distance_collector()
+    calculator = kernel.BinnedDistanceCalculator(reference)
     captured, fitted = [], []
     original_fit = polarization.get_kde_pdf
 
@@ -59,8 +61,7 @@ def test_prepare_matches_original_sampling_rng_order_bandwidth_and_exact_values(
         return result
 
     monkeypatch.setattr(polarization, "get_kde_pdf", fit)
-    expected = distance_collector.calculate_indices(MeasurementState.from_graph(graph, opinions), .45, random_state=31, method="exact")
-    calculator = kernel.BinnedDistanceCalculator(distance_collector)
+    expected = reference.calculate_indices(MeasurementState.from_graph(graph, opinions), .45, random_state=31, method="exact")
     prepared = calculator.prepare(graph, opinions, .45, 31)
     assert [len(values) for values in captured] == [10000] * 4
     np.testing.assert_array_equal(captured[0], captured[2])

@@ -22,7 +22,16 @@ from theory.runtime.archives import save_result
 from theory.runtime.completed import cached, conservation
 from theory.runtime.population import binary_result, pair_identity, population_request
 from theory.runtime.relaxation import validate_relaxation
-from theory.types import MeasureTask, MicroTask, PairRecord, PairTask, PairTrace, PredictionTask, SharedPairResult
+from theory.types import (
+    MeasureOptions,
+    MeasureTask,
+    MicroTask,
+    PairRecord,
+    PairTask,
+    PairTrace,
+    PredictionTask,
+    SharedPairResult,
+)
 
 
 def kinetic_batch(binary, requests, concurrency):
@@ -33,6 +42,18 @@ def kinetic_batch(binary, requests, concurrency):
 
 
 class MeasureAdapter(TaskAdapter):
+    """Energy scans archive the early release, spatial comparisons and terminal state."""
+
+    @staticmethod
+    def options(task: MeasureTask) -> MeasureOptions:
+        options = task.get("request_options", {})
+        return {
+            "observable_fields": ("node_energy", "edge_energy"),
+            "snapshot_fields": ("rho", "edge") if options.get("snapshot_taus") else ("rho",),
+            "final_snapshot_fields": ("rho", "edge"),
+            **options,
+        }
+
     def __init__(self, directory: Path, binary, store=None, *, binding_batch=False):
         self.directory, self.binary, self.store = Path(directory), binary, store
         binding = {"binary_sha256": sha(binary), "request_schema_sha256": sha(Path(measure.__file__))}
@@ -58,7 +79,7 @@ class MeasureAdapter(TaskAdapter):
 
     def compute_result(self, task: MeasureTask):
         result = measure.run_measure(
-            self.binary, task["id"], Parameters(**task["parameters"]), **task.get("request_options", {})
+            self.binary, task["id"], Parameters(**task["parameters"]), **self.options(task)
         )
         diagnostics = result["diagnostics"]
         if max(diagnostics["max_node_mass_residual"], diagnostics["max_fixed_degree_residual"]) > 1e-8:
@@ -72,7 +93,7 @@ class MeasureAdapter(TaskAdapter):
         for start in range(0, len(tasks), concurrency):
             group = tasks[start : start + concurrency]
             requests = [
-                measure.measure_request(t["id"], Parameters(**t["parameters"]), **t.get("request_options", {}))
+                measure.measure_request(t["id"], Parameters(**t["parameters"]), **self.options(t))
                 for t in group
             ]
             responses = run_isolated(kinetic_batch, self.binary, requests, min(concurrency, len(group)))
@@ -165,7 +186,9 @@ class PredictionAdapter(_PopulationRecordAdapter):
     def compute_result(self, task: PredictionTask):
         if task.get("kind") != "pair" or task.get("execution") != "pair_only":
             raise ProtocolError("prediction tasks require kind=pair and execution=pair_only")
-        payload = population_request(task)
+        payload = population_request(
+            task, inspection={} if "relaxation" in task else {"variance": True, "discordant": True}
+        )
         prediction = binary_result(self.binary, {**payload, "kind": "pair_only"}, self.store, self.directory)
         if prediction.get("frames"):
             raise ProtocolError(f"{task['id']}: pair-only request returned microscopic evolution")
@@ -184,7 +207,9 @@ class PopulationAdapter(_PopulationRecordAdapter):
         super().__init__(directory, binary, store)
 
     def compute_result(self, task: MicroTask):
-        payload = population_request(task)
+        payload = population_request(
+            task, inspection={} if "relaxation" in task else {"variance": True, "discordant": True}
+        )
         execution = task.get("execution")
         if execution == "micro_only":
             if task.get("micro_stopping"):

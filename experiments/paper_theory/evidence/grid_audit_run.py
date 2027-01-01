@@ -156,8 +156,15 @@ def read_plan(directory):
     return plan
 
 
+def _grid_request(task):
+    # Only the projected node law enters the endpoint comparison.
+    options = {**task["request_options"], "snapshot_fields": ("rho",),
+               "observable_fields": ("node_energy", "edge_energy")}
+    return population_request({**task, "request_options": options}, inspection={})
+
+
 def _request(task):
-    payload = population_request(task)
+    payload = _grid_request(task)
     payload["kind"] = task["kind"]
     # The finest controls exceed the adapter's default admission budget.
     # This changes admission only, leaving the solver parameters and seeds untouched.
@@ -310,7 +317,7 @@ def execute(directory, plan, concurrency, backend, *, meso_root=None, micro_root
             "backend": backend,
             "binary_sha256": binding["binary_sha256"],
             "source_fingerprint": binding["source_fingerprint"],
-            "requests_sha256": fingerprint([population_request(task) for task in frozen["tasks"]]),
+            "requests_sha256": fingerprint([_grid_request(task) for task in frozen["tasks"]]),
         }
         plans.freeze_manifest(directory / "run_manifest.json", manifest)
         # The common population request describes physics. Bind the actual operation

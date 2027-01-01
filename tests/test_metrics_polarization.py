@@ -1,5 +1,7 @@
 """Contracts for the sole clustered-reference JS-distance indices."""
 
+from unittest.mock import Mock
+
 import networkx as nx
 import numpy as np
 import pytest
@@ -87,6 +89,24 @@ def test_component_samples_keep_rng_order_without_edge_allpair_work(monkeypatch)
     assert edge.bandwidth == edge.pdf.cho_cov[0, 0]
 
 
+def test_unsampled_edges_skip_dead_draws_but_advance_a_caller_owned_generator(monkeypatch):
+    _, opinions = _fixture()
+    graph = nx.cycle_graph(len(opinions), create_using=nx.DiGraph)
+    state = MeasurementState.from_graph(graph, opinions)
+    calculator = DistanceCalculator(sample_count=17, max_kde_samples=37)
+    rng = np.random.default_rng(83)
+    expected_rng = np.random.default_rng(83)
+    calculator.calculate_indices(state, .45, random_state=expected_rng)
+    edge = calculator.prepare_edge(state, random_state=rng)
+    assert rng.random() == expected_rng.random()
+
+    local = Mock()
+    monkeypatch.setattr(np.random, "default_rng", lambda seed: local)
+    seeded = calculator.prepare_edge(state, random_state=83)
+    local.choice.assert_not_called()
+    np.testing.assert_array_equal(seeded.samples, edge.samples)
+
+
 def test_binned_is_the_calculator_default_and_all_supported_resolutions_share_the_formula():
     graph, opinions = _fixture()
     calculator = DistanceCalculator(sample_count=17, max_kde_samples=37)
@@ -103,6 +123,8 @@ def test_binned_is_the_calculator_default_and_all_supported_resolutions_share_th
 def test_binned_components_do_not_evaluate_exact_observed_pdfs(monkeypatch):
     graph, opinions = _fixture()
     calculator = DistanceCalculator(sample_count=17, max_kde_samples=37)
+    # The random reference always uses its direct Gaussian fit.
+    assert np.isfinite(calculator.random_reference).all()
     fit = polarization.get_kde_pdf
 
     class FitOnly:

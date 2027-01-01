@@ -310,7 +310,7 @@ def dispatch(args):
                     args.backend or ("accelerate" if sys.platform == "darwin" else "purego"),
                 )
                 task = cast(MicroTask, candidate["tasks"][0])
-                payload = dict(population_request(task))
+                payload = dict(population_request(task, inspection={}))
                 payload.update(checkpoint_dir=str(directory / "checkpoints"))
                 result = binary_result(binding["binary"], cast(PopulationRequest, payload), None, directory)
                 raw = directory / "micro" / "raw" / (task["id"] + ".msgpack.lz4")

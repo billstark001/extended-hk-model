@@ -62,7 +62,11 @@ def test_measure_native_batch_uses_same_requests_and_npz_result_fields(tmp_path,
         calls.append(len(requests))
         assert concurrency == len(requests)
         assert requests == [
-            measure_request(t["id"], Parameters(**t["parameters"]))
+            measure_request(
+                t["id"], Parameters(**t["parameters"]),
+                observable_fields=("node_energy", "edge_energy"), snapshot_fields=("rho",),
+                final_snapshot_fields=("rho", "edge"),
+            )
             for t in tasks
             if t["id"] in {r["request_id"] for r in requests}
         ]

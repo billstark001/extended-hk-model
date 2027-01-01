@@ -48,7 +48,7 @@ def test_cli_seals_and_replays_sqlite_without_regenerating_or_reading_csv(tmp_pa
     monkeypatch.setattr(
         run, "build", lambda *a: {"binary": "test", "binary_sha256": "binary", "source_fingerprint": "code"}
     )
-    monkeypatch.setattr(run, "population_request", lambda task: {"id": task["id"], "request": {}})
+    monkeypatch.setattr(run, "population_request", lambda task, *, inspection: {"id": task["id"], "request": {}})
     monkeypatch.setattr(run, "_simulate", _simulate)
     monkeypatch.setitem(run.PROTOCOL, "bootstrap_samples", 10)
     args = ["--directory", str(tmp_path)]

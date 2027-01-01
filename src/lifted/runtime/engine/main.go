@@ -19,22 +19,27 @@ type seed struct {
 	Replicate int    `json:"replicate"`
 	Value     uint64 `json:"value"`
 }
+type energyInspection struct {
+	Variance   bool `json:"variance"`
+	Discordant bool `json:"discordant"`
+}
 type request struct {
-	ID           string             `json:"id"`
-	Kind         string             `json:"kind"`
-	Source       string             `json:"source"`
-	SourceSHA    string             `json:"source_sha256"`
-	SourceKind   string             `json:"source_kind"`
-	Mode         string             `json:"mode"`
-	Steps        int                `json:"steps"`
-	Observe      []int              `json:"observe_steps"`
-	Seeds        []seed             `json:"seeds"`
-	Output       string             `json:"output_dir"`
-	Variant      string             `json:"variant"`
-	Model        config.RunRequest  `json:"model"`
-	Measure      kinetic.RunRequest `json:"measure"`
-	BridgeAgents int                `json:"bridge_agents"`
-	GroupCenter  float64            `json:"group_center"`
+	ID               string              `json:"id"`
+	Kind             string              `json:"kind"`
+	Source           string              `json:"source"`
+	SourceSHA        string              `json:"source_sha256"`
+	SourceKind       string              `json:"source_kind"`
+	Mode             string              `json:"mode"`
+	Steps            int                 `json:"steps"`
+	Observe          []int               `json:"observe_steps"`
+	Seeds            []seed              `json:"seeds"`
+	Output           string              `json:"output_dir"`
+	Variant          string              `json:"variant"`
+	Model            config.RunRequest   `json:"model"`
+	Measure          *kinetic.RunRequest `json:"measure"`
+	EnergyInspection *energyInspection   `json:"energy_inspection"`
+	BridgeAgents     int                 `json:"bridge_agents"`
+	GroupCenter      float64             `json:"group_center"`
 }
 type stateRef struct {
 	Step          int    `json:"step"`
@@ -79,6 +84,15 @@ func run(r request) (result, error) {
 	}
 	if strings.HasSuffix(r.Kind, "moments") && r.Steps != 1 {
 		return out, fmt.Errorf("moments require exactly one update")
+	}
+	if (r.Kind == "measure") != (r.Measure != nil) {
+		return out, fmt.Errorf("a kinetic request is required exclusively for measure")
+	}
+	if r.Kind == "measure" && r.EnergyInspection == nil {
+		return out, fmt.Errorf("measure requires an energy inspection")
+	}
+	if strings.HasPrefix(r.Kind, "micro_") && r.EnergyInspection != nil {
+		return out, fmt.Errorf("energy inspection requires a mesoscopic state")
 	}
 	if err := r.Model.Validate(); err != nil {
 		return out, err

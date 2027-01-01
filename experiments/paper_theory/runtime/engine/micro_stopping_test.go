@@ -17,6 +17,10 @@ func stoppingTestTask(t *testing.T, steps int) Task {
 	if err != nil {
 		t.Fatal(err)
 	}
+	observations, err := protocol.EncodeFloat64([]float64{0, 1}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return Task{
 		ID: "natural", Kind: "micro_only", PhysicalDt: 1, SnapshotSteps: []int{0, 1, steps},
 		InitialRNG: "split", Projection: "actual", RecordPolicy: "population", EnergyNormalization: "actual",
@@ -33,7 +37,7 @@ func stoppingTestTask(t *testing.T, steps int) Task {
 			Initial:     kinetic.InitialConfig{Type: "uniform", OpinionMin: -1, OpinionMax: 1, Probabilities: empty},
 			Resolution:  kinetic.ResolutionConfig{OpinionQuadraturePoints: 3, OpinionQuadratureRule: "gauss_hermite", ConfidenceQuadraturePoints: 8, ScoreMax: 64, DistanceGridSize: 512},
 			Observables: kinetic.ObservablesConfig{NodeEnergy: true, EdgeEnergy: true, MinimumBandwidth: .02, ObjectiveEffectiveSamples: 500, PolarizationThreshold: .8, HomophilyThreshold: .8},
-			Snapshots:   kinetic.SnapshotsConfig{RecordSteps: empty},
+			Snapshots:   kinetic.SnapshotsConfig{RecordSteps: observations, Rho: true, Edge: true},
 			Stopping:    kinetic.StoppingConfig{Mode: "fixed_steps", CheckEvery: 1, PatienceSteps: 1},
 		},
 	}
@@ -121,5 +125,42 @@ func TestNaturalTerminalCheckpointPreservesNativeStabilityAndState(t *testing.T)
 	restored := simulation.NewScenarioWithOptions("", snapshot.Metadata, simulation.ScenarioOptions{Quiet: true})
 	if err := restored.InitFromCheckpoint(snapshot, false); err != nil || !restored.NaturalStopReached() || restored.StableSteps != 61 {
 		t.Fatalf("native continuation lost the natural stopping counter: %v", err)
+	}
+}
+
+func TestCheckpointOnlySkipsTraceAndPhysicalUpdates(t *testing.T) {
+	task := stoppingTestTask(t, 2)
+	task.Kind, task.CheckpointDir, task.MicroStopping = "initial_checkpoint", t.TempDir(), nil
+	task.SnapshotSteps = nil
+	out, err := runMicro(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.InitialHash != "" || len(out.Frames) != 0 || len(out.Pair.Frames) != 0 {
+		t.Fatal("checkpoint-only request observed a trajectory")
+	}
+	paths, err := os.ReadDir(task.CheckpointDir)
+	if err != nil || len(paths) != 1 || paths[0].Name() != "checkpoint-000000000.msgpack.lz4" {
+		t.Fatalf("expected exactly the step zero checkpoint: %v %v", paths, err)
+	}
+}
+
+func TestOutcomeUsesOnlyExtremaAndTerminalVariance(t *testing.T) {
+	task := stoppingTestTask(t, 8)
+	task.MicroStopping = nil
+	task.Inspection.Variance = true
+	control, err := runMicro(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.RecordPolicy = "outcome"
+	task.OutcomeProtocol = &MicroOutcomeProtocol{Schema: "finite-account-outcomes-v1", DiameterTolerance: .01, CertifySeparation: true}
+	out, err := runMicro(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Frames) > 0 || len(out.Outcome.Extrema) != 9 ||
+		out.Outcome.TerminalVariance != *control.Frames[len(control.Frames)-1].ExactVariance {
+		t.Fatal("outcome recording produced redundant frames or lost terminal data")
 	}
 }

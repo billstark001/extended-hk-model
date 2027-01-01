@@ -59,11 +59,10 @@ def design(*, horizon=30., bins=241, working_set_bytes=1 << 30):
                        opinion_tolerance=epsilon, opinion_method=method)
         core = {"kind": "trace", "parameters": asdict(p)}
         identifier = "channel_diagnostics_" + fingerprint(core)[:20]
-        request = measure_request(identifier, p, final_state=False,
-                                  max_request_working_set_bytes=working_set_bytes)
-        for name, value in request["observables"].items():
-            if isinstance(value, bool):
-                request["observables"][name] = False
+        request = measure_request(
+            identifier, p, observable_fields=("node_energy", "edge_energy"),
+            max_request_working_set_bytes=working_set_bytes,
+        )
         tasks.append({"id": identifier, **core, "payload": {
             "id": identifier, "kind": "trace", "request": request,
             "physical_dt": p.dt, "snapshot_steps": [], "budgets": True,
@@ -150,7 +149,7 @@ def _validate_parameters(task, expected):
         raise ProtocolError(f"channel source parameters differ from the declared design: {key}")
     payload = task["payload"]
     request = payload["request"]
-    declared_request = measure_request("validation", p, final_state=False)
+    declared_request = measure_request("validation", p, observable_fields=("node_energy", "edge_energy"))
     for name in ("dynamics", "recommender", "resolution", "confidence_mode", "initial", "moving"):
         if request.get(name) != declared_request.get(name):
             raise ProtocolError(f"channel request {name} differs from its declared scientific parameters")

@@ -61,8 +61,11 @@ class ContinuationAdapter(TaskAdapter):
             dict(
                 id=task["id"],
                 kind="micro",
+                execution="micro_only",
                 parameters=vars(p),
-                request_options={},
+                request_options=dict(
+                    observable_fields=(), snapshot_fields=(), final_snapshot_fields=(), endpoint_complement=False
+                ),
                 roles=[],
                 initial=task["initial"],
                 branch=task["mother"],
@@ -71,9 +74,9 @@ class ContinuationAdapter(TaskAdapter):
                 selection="weighted",
             ),
         )
-        payload = population_request(micro)
-        payload["kind"], payload["checkpoint_dir"] = "micro_only", str(directory / "initial")
-        payload["snapshot_steps"] = [0]
+        payload = population_request(micro, inspection={})
+        payload["kind"], payload["checkpoint_dir"] = "initial_checkpoint", str(directory / "initial")
+        payload["snapshot_steps"] = []
         binary_result(self.binaries["initial"], payload, self.store, directory)
         path = directory / "initial" / "checkpoint-000000000.msgpack.lz4"
         source = dict(checkpoint=str(path), checkpoint_sha256=sha(path))

@@ -89,6 +89,8 @@ After the fixed core, a separately frozen follow-up plan binds its parent record
 
 ## Runtime and storage
 
+The frozen design requests `energy_inspection` for the measure reference and the fixed-window noise controls. Both collect node energy, edge energy, variance and discordant edge mass. The reference records scalars at its regular cadence and the declared observation steps, with no state arrays or KDE indices. Controls collect the endpoint only. Atlas paths retain first hits and selected checkpoints. Stochastic probes retain unresolved tails for continuation. Moment replicates share the initial projection and store their individual increments.
+
 The study reuses the existing theory instrumentation adapter solely for explicit fixed-degree initialization and native step-zero checkpoints, via the public `theory.runtime.population` request/transport interfaces. The lifted adapter in `src/lifted/runtime/engine` calls SMP prepared-checkpoint restore and `Step`, and the mesoscopic `FromProjected`, `HybridStep` and `TraceFromState` APIs. It does not contain an opinion-update, rewiring, recommendation or closure implementation.
 
 Every raw record binds its task, executables, source record and checkpoint hashes. Checkpoint files commit through `RunStorage` before the completion record. Microscopic checkpoints use SMP's native format. Naive/base coarse checkpoints retain rho/E/score, the PCG state, numerical/physical identity and evolution mode. Joint moment records retain increment arrays; analysis exports covariance factors rather than a dense (B+B^2)-squared matrix.

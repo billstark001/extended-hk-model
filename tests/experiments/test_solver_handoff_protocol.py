@@ -152,8 +152,7 @@ def test_mixed_method_native_bundle_relocates_and_plots_without_raw_solver_input
     from common.experiments.plans import freeze_plan
     from experiments.paper_theory.evidence.analyze import analyze
     from experiments.paper_theory.evidence.bundle import Bundle, export_raw
-    from experiments.paper_theory.evidence.figures import Analysis
-    from experiments.paper_theory.evidence.figures import plot
+    from experiments.paper_theory.evidence.figures import Analysis, plot
 
     plan = mixed_method_plan()
     plan["tasks"] = [t for t in plan["tasks"] if t["parameters"]["dynamics"] == "hk" and t["parameters"]["recommender"] == "random"]
@@ -258,7 +257,7 @@ def test_micro_reader_rechecks_every_opportunity_bounded_contract_and_event_meta
         return dict(step=step, time=step, tau=step, minimum=minimum, maximum=maximum,
                     diameter=maximum - minimum, largest_gap=gap)
 
-    result = {"frames": [{"exact_variance": .001}], "outcome": {
+    result = {"outcome": {"terminal_variance": .001,
         "protocol": dict(schema="finite-account-outcomes-v1", diameter_tolerance=.01, certify_separation=True),
         "horizon_tau": 2., "terminal_reason": "administrative_horizon", "consensus_step": None, "separation_step": None,
         "extrema": [frame(0, -.1, .1, .1), frame(1, -.08, .08, .08), frame(2, -.06, .06, .06)]}}

@@ -80,7 +80,7 @@ def adapter(monkeypatch, plan):
         return _observation(tasks[payload["id"]])
 
     monkeypatch.setattr(run, "build", lambda *args: binding)
-    monkeypatch.setattr(run, "population_request", lambda t: {"id": t["id"], "request": {}, "kind": "micro"})
+    monkeypatch.setattr(run, "population_request", lambda t, *, inspection: {"id": t["id"], "request": {}, "kind": "micro"})
     monkeypatch.setattr(run, "binary_result", solve)
     return binding, calls
 

@@ -3,7 +3,6 @@
 from common.io.json import fingerprint
 from lifted.types import Task
 from theory.parameters import Parameters
-from theory.runtime.measure import measure_request
 
 
 def stream_seed(seed: int, *identity) -> int:
@@ -75,14 +74,7 @@ def model_request(task: Task):
 
 
 def request(task, source, directory, *, source_kind, mode="branch"):
-    from smp_meso_bindings.kinetic_runner import prepare_kinetic_request
-
-    p = Parameters(**task["parameters"])
-    measure = measure_request(task["id"], p, final_state=False)
-    measure["steps"] = max(1, task["horizon_steps"])
-    measure["record_every"] = max(1, round(0.1 / p.alpha))
-    measure["snapshots"]["record_steps"] = sorted(set([0, *task["observe_steps"]]))
-    return dict(
+    payload = dict(
         id=task["id"],
         kind=task["kind"],
         source=str(source["checkpoint"]),
@@ -98,7 +90,25 @@ def request(task, source, directory, *, source_kind, mode="branch"):
         output_dir=str(directory),
         variant=task["variant"],
         model=model_request(task),
-        measure=prepare_kinetic_request(measure),
         bridge_agents=0,
         group_center=task["group_center"],
     )
+    if "energy_inspection" in task:
+        payload["energy_inspection"] = task["energy_inspection"]
+    if task["kind"] == "measure":
+        from smp_meso_bindings.kinetic_runner import prepare_kinetic_request
+
+        from theory.runtime.measure import measure_request
+
+        p = Parameters(**task["parameters"])
+        measure = measure_request(
+            task["id"],
+            p,
+            observable_fields=("node_energy", "edge_energy"),
+            snapshot_fields=(),
+            final_snapshot_fields=(),
+            endpoint_complement=False,
+        )
+        measure["steps"] = max(1, task["horizon_steps"])
+        payload["measure"] = prepare_kinetic_request(measure)
+    return payload

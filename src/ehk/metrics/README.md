@@ -19,6 +19,8 @@ exact_steps, exact_h, exact_p, exact_s = exact.indices(history)
 
 Measurement histories, cache statistics, density diagnostics and metric protocols are concrete dataclasses. `MeasurementRecord` holds the opinions, confidence radius and graph reader without carrying the stored metadata schema into the numerical evaluator. `DensityDiagnostics` and `CacheInfo` expose named attributes; serialization happens at file boundaries. `parse_metric_protocol` reads stored protocol evidence without filling fields absent from an older document.
 
+For a single saved step, request `evaluator.subjective(history, step)` for `I_s` or `evaluator.homophily(history, step)` for `I_h`. Both reuse the same scalar entries as `point`. The former preserves the absolute-step edge sample without constructing all opinion pairs. The latter needs no KDE. The calculator builds reference densities and pair indices on first use.
+
 The low-level `DistanceCalculator` also defaults to binned evaluation at B=4081 and returns only the adopted pair through `calculate_indices`. The existing explicit `method` and `bins` choices retain exact evaluation and alternate grids for the numerical-accuracy study. Both modes use the same clustered-reference formula. There is no KL metric branch or archived four-component result API. `PreparedOpinion` exposes its fitted density, full pair distances, clustered reference and reference separation for that study, without implementing another estimator.
 
 `trajectory.sample_indices` supplies the existing refinement rule to both KDE modes: all three indices participate in error control and the complete 0..end history is used. Each path keeps its own sampling decisions.

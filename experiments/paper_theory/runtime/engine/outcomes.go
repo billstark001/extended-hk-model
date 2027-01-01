@@ -25,6 +25,7 @@ type MicroExtrema struct {
 }
 
 type MicroOutcome struct {
+	TerminalVariance  float64              `json:"terminal_variance"`
 	Protocol          MicroOutcomeProtocol `json:"protocol"`
 	HorizonTau        float64              `json:"horizon_tau"`
 	ConsensusStep     *int                 `json:"consensus_step"`

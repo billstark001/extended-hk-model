@@ -11,6 +11,7 @@ import (
 	"smp-meso/lifted"
 	"smp-meso/protocol"
 	"smp-meso/terminal"
+	"smp/observables"
 	"smp/simulation"
 )
 
@@ -45,17 +46,16 @@ func saveMeso(state *lifted.State, rng *rand.PCG, step int, r request, name stri
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		return "", "", err
 	}
-	sha, err := fileHash(path)
-	return path, sha, err
+	return path, hashBytes(data), nil
 }
 func mesoSource(r request) ([]float64, []float64, []float64, []byte, int, error) {
-	if sha, err := fileHash(r.Source); err != nil || sha != r.SourceSHA {
-		return nil, nil, nil, nil, 0, fmt.Errorf("source checkpoint hash differs: %v", err)
-	}
 	if r.SourceKind == "meso" {
 		data, err := os.ReadFile(r.Source)
 		if err != nil {
 			return nil, nil, nil, nil, 0, err
+		}
+		if hashBytes(data) != r.SourceSHA {
+			return nil, nil, nil, nil, 0, fmt.Errorf("source checkpoint hash differs")
 		}
 		var cp mesoCheckpoint
 		if err := msgpack.Unmarshal(data, &cp); err != nil {
@@ -69,9 +69,12 @@ func mesoSource(r request) ([]float64, []float64, []float64, []byte, int, error)
 		}
 		return cp.Rho, cp.Edge, cp.Score, cp.RNG, cp.Step, nil
 	}
-	snapshot, _, err := simulation.ReadCheckpoint(r.Source)
+	snapshot, sha, err := simulation.ReadCheckpoint(r.Source)
 	if err != nil {
 		return nil, nil, nil, nil, 0, err
+	}
+	if sha != r.SourceSHA {
+		return nil, nil, nil, nil, 0, fmt.Errorf("source checkpoint hash differs")
 	}
 	prepared, err := simulation.PrepareCheckpoint(snapshot)
 	if err != nil {
@@ -83,8 +86,11 @@ func mesoSource(r request) ([]float64, []float64, []float64, []byte, int, error)
 	if err != nil {
 		return nil, nil, nil, nil, 0, err
 	}
-	a, b, err := microProjection(m, r.Model.OpinionBins)
-	return a, b, make([]float64, len(b)), nil, snapshot.CompletedStep, err
+	projected, err := observables.MeasureBinnedState(m.Model.GetOpinions(), m.Model.GetGraph(), projectionBounds(r.Model.OpinionBins))
+	if err != nil {
+		return nil, nil, nil, nil, 0, err
+	}
+	return projected.Population, projected.Edge, make([]float64, len(projected.Edge)), nil, snapshot.CompletedStep, nil
 }
 func runMeso(r request, out *result) error {
 	a, b, score, random, base, err := mesoSource(r)
@@ -96,8 +102,13 @@ func runMeso(r request, out *result) error {
 	if err != nil {
 		return err
 	}
+	var inspection kinetic.TraceOptions
+	if fields := r.EnergyInspection; fields != nil {
+		inspection.Variance, inspection.Discordant = fields.Variance, fields.Discordant
+	}
 	if r.Kind == "measure" {
-		trace, err := kinetic.TraceFromState(r.Measure, kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: r.Observe})
+		inspection.InitialState, inspection.PhysicalStep, inspection.SnapshotSteps = &projection, 1, r.Observe
+		trace, err := kinetic.TraceFromState(*r.Measure, inspection)
 		if err != nil {
 			return err
 		}
@@ -123,10 +134,21 @@ func runMeso(r request, out *result) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range r.Seeds {
-		state, err := lifted.FromProjected(r.Model, layer, projection, score, lifted.ClosureProfile{})
-		if err != nil {
-			return err
+	if r.Variant != "stochastic" && r.Variant != "deterministic" && r.Variant != "rewire_only" && r.Variant != "transport_only" {
+		return fmt.Errorf("unknown variant")
+	}
+	rewire, transport := r.Variant == "stochastic" || r.Variant == "rewire_only", r.Variant == "stochastic" || r.Variant == "transport_only"
+	stopOnAbsorption := !atlas && !moments && r.Variant == "stochastic"
+	// Decode the common checkpoint once. Only the last branch may mutate it.
+	initial, err := lifted.FromProjected(r.Model, layer, projection, score, lifted.ClosureProfile{})
+	if err != nil {
+		return err
+	}
+	var initialLabel terminal.Result
+	for i, s := range r.Seeds {
+		state := initial
+		if i+1 < len(r.Seeds) {
+			state = initial.Clone()
 		}
 		pcg := rand.NewPCG(s.Value, s.Value^0xbeef)
 		if r.Mode == "resume" && len(random) > 0 {
@@ -138,13 +160,21 @@ func runMeso(r request, out *result) error {
 		var classification terminal.Result
 		firstHit, elapsed := -1, 0
 		for h := 0; h <= r.Steps; h++ {
-			classification, err = terminal.Classify(state.Axis, state.Rho, terminal.Options{Epsilon: r.Model.Dynamics.Tolerance,
-				OccupiedMass: 0, MajorMass: .5 / float64(r.Model.Population)})
-			if err != nil {
-				return err
+			// Only atlas first hits and stochastic stopping need intermediate labels.
+			if h == 0 && i > 0 {
+				classification = initialLabel
+			} else if stopOnAbsorption || h == r.Steps || (atlas && (firstHit < 0 || wanted[h])) {
+				classification, err = terminal.Classify(state.Axis, state.Rho, terminal.Options{Epsilon: r.Model.Dynamics.Tolerance,
+					OccupiedMass: 0, MajorMass: .5 / float64(r.Model.Population)})
+				if err != nil {
+					return err
+				}
+				if h == 0 {
+					initialLabel = classification
+				}
 			}
 			absorbed := classification.Status == terminal.StatusAbsorbed
-			if absorbed && firstHit < 0 {
+			if atlas && absorbed && firstHit < 0 {
 				firstHit = base + h
 			}
 			if atlas && wanted[h] {
@@ -154,12 +184,8 @@ func runMeso(r request, out *result) error {
 				}
 				out.States = append(out.States, stateRef{base + h, physicalHash(state.Rho, state.Edge), path, sha, label(classification.KAll, absorbed), classification.KAll})
 			}
-			if h == r.Steps || (!atlas && !moments && r.Variant == "stochastic" && absorbed) {
+			if h == r.Steps || (stopOnAbsorption && absorbed) {
 				break
-			}
-			rewire, transport := r.Variant == "stochastic" || r.Variant == "rewire_only", r.Variant == "stochastic" || r.Variant == "transport_only"
-			if r.Variant != "stochastic" && r.Variant != "deterministic" && r.Variant != "rewire_only" && r.Variant != "transport_only" {
-				return fmt.Errorf("unknown variant")
 			}
 			if _, err := lifted.HybridStep(state, r.Model, lifted.ClosureProfile{}, rng, rewire, transport); err != nil {
 				return err
@@ -181,20 +207,24 @@ func runMeso(r request, out *result) error {
 			}
 		}
 		if moments {
-			p.Delta = append(append([]float64{}, state.Rho...), state.Edge...)
-			before := append(append([]float64{}, a...), b...)
-			for i := range p.Delta {
-				p.Delta[i] -= before[i]
+			p.Delta = make([]float64, len(a)+len(b))
+			for i, x := range a {
+				p.Delta[i] = state.Rho[i] - x
 			}
-		} else if !atlas && p.Category == "unresolved" {
+			for i, x := range b {
+				p.Delta[len(a)+i] = state.Edge[i] - x
+			}
+		} else if stopOnAbsorption && p.Category == "unresolved" {
 			p.Checkpoint, p.CheckpointSHA, err = saveMeso(state, pcg, base+elapsed, r, fmt.Sprintf("tail-%06d", s.Replicate))
 			if err != nil {
 				return err
 			}
 		}
-		final := kinetic.DescribeState(state.Axis, state.Rho, state.Edge, r.Model.Dynamics.Tolerance, r.Model.OutDegree)
-		final.Step, final.Time = p.Step, float64(p.Step)
-		p.Final = &final
+		if r.EnergyInspection != nil {
+			final := kinetic.DescribeState(state.Axis, state.Rho, state.Edge, r.Model.Dynamics.Tolerance, r.Model.OutDegree, inspection)
+			final.Step, final.Time = p.Step, float64(p.Step)
+			p.Final = &final
+		}
 		out.Paths = append(out.Paths, p)
 		out.ExecutedSteps += elapsed
 	}

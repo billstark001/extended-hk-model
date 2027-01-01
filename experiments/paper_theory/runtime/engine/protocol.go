@@ -25,6 +25,11 @@ type Task struct {
 	Request             kinetic.RunRequest `json:"request"`
 	PhysicalDt          float64            `json:"physical_dt"`
 	SnapshotSteps       []int              `json:"snapshot_steps"`
+	Inspection          struct {
+		Variance        bool `json:"variance"`
+		Discordant      bool `json:"discordant"`
+		ReferenceEnergy bool `json:"reference_energy"`
+	} `json:"inspection"`
 	// CheckpointDir opts into SMP full-state checkpoints; ordinary batches stay in memory.
 	CheckpointDir      string                       `json:"checkpoint_dir,omitempty"`
 	MicroStopping      *microStoppingOptions        `json:"micro_stopping,omitempty"`
@@ -46,6 +51,14 @@ type Task struct {
 	Branches    int    `json:"branches"`
 	AuditSteps  []int  `json:"audit_steps"`
 	Selection   string `json:"selection"`
+}
+
+func (t Task) traceOptions(initial *protocol.NodeEdgeProjection) kinetic.TraceOptions {
+	return kinetic.TraceOptions{
+		InitialState: initial, PhysicalStep: t.PhysicalDt, SnapshotSteps: t.SnapshotSteps,
+		EnergyBudgets: t.Budgets, Variance: t.Inspection.Variance,
+		Discordant: t.Inspection.Discordant, ReferenceEnergy: t.Inspection.ReferenceEnergy,
+	}
 }
 
 // Microscopic EHK stopping is separate from the measure solver's stopping law.

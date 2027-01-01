@@ -112,7 +112,7 @@ def _source_configuration() -> SourceConfiguration:
     sources.update(Path(module.__file__).resolve() for module in (
         ehk.domain, smp_bindings.domain, smp_bindings.model_state, smp_bindings.events_db, smp_bindings.trajectory,
     ))
-    calculator = observables.distance_collector
+    calculator = observables.distance_collector()
     return SourceConfiguration(
         sha(Path(__file__)), stable_sources(sources),
         {"python": sys.version.split()[0], "numpy": np.__version__, "scipy": scipy.__version__},

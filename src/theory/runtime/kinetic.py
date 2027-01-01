@@ -46,6 +46,7 @@ class KineticResolution:
     confidence_quadrature_points: int = 8
     score_max: int = 64
     distance_grid_size: int = 512
+    distance_kde_subdivisions: int = 8
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,9 @@ def kinetic_request(
             moving_hk_closure=p.moving_hk_closure,
             moving_structure_mode=p.moving_structure_mode,
         ),
+        observable_fields=observable_fields,
+        snapshot_fields=snapshot_fields,
+        final_snapshot_fields=final_snapshot_fields,
         endpoint_complement=endpoint_complement,
     )
     request.update(
@@ -123,14 +127,6 @@ def kinetic_request(
     request["resolution"] = asdict(resolution)
     # Preserve the original continuous uniform initial law.
     request["initial"].update(type="uniform", probabilities=[])
-    for key, value in request["observables"].items():
-        if isinstance(value, bool) and key != "endpoint_complement":
-            request["observables"][key] = key in observable_fields
     request["snapshots"]["record_steps"] = list(record_steps)
-    for key, value in request["snapshots"].items():
-        if isinstance(value, bool):
-            request["snapshots"][key] = (
-                key[6:] in final_snapshot_fields if key.startswith("final_") else key in snapshot_fields
-            )
     request["stopping"] = asdict(stopping or KineticStopping())
     return request

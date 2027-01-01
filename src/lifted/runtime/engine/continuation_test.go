@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"smp-meso/config"
+	"smp-meso/kinetic"
 	"smp-meso/lifted"
 	"smp-meso/protocol"
 	"smp/dynamics"
@@ -74,6 +75,9 @@ func TestControlsUseFixedWindowsEvenAtTerminalBoundary(t *testing.T) {
 	}
 	for _, variant := range []string{"stochastic", "deterministic", "rewire_only", "transport_only"} {
 		r.Variant = variant
+		if variant != "stochastic" {
+			r.EnergyInspection = &energyInspection{Variance: true, Discordant: true}
+		}
 		r.Source, r.SourceSHA, err = saveMeso(state, rand.NewPCG(9, 10), 0, r, "boundary-"+variant)
 		if err != nil {
 			t.Fatal(err)
@@ -86,8 +90,102 @@ func TestControlsUseFixedWindowsEvenAtTerminalBoundary(t *testing.T) {
 		if variant == "stochastic" {
 			expected = 0
 		}
-		if out.ExecutedSteps != expected || out.Paths[0].Final == nil || out.Paths[0].Final.Variance != 0 {
-			t.Fatalf("%s window or endpoint differs", variant)
+		if out.ExecutedSteps != expected {
+			t.Fatalf("%s window differs", variant)
+		}
+		final := out.Paths[0].Final
+		if variant == "stochastic" {
+			if final != nil {
+				t.Fatal("collected an undeclared endpoint")
+			}
+		} else if final == nil || final.NodeEnergy == nil || final.EdgeEnergy == nil ||
+			final.Variance == nil || *final.Variance != 0 ||
+			final.Discordant == nil || *final.Discordant != 0 || final.ReferenceEnergy != nil {
+			t.Fatalf("%s endpoint differs", variant)
+		}
+	}
+}
+
+func TestReferenceKeepsOffCadenceScalarObservations(t *testing.T) {
+	r := fixture(t)
+	r.Kind, r.Observe = "measure", []int{0, 1, 4}
+	r.EnergyInspection = &energyInspection{Variance: true, Discordant: true}
+	empty, err := protocol.EncodeFloat64(nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Measure = &kinetic.RunRequest{
+		RequestID: r.ID, Population: 40, OpinionBins: 15, OutDegree: 15, RecommendationCount: 10,
+		Steps: 4, RecordEvery: 3, Dt: 1, ConfidenceMode: "cell_average",
+		Dynamics:    kinetic.DynamicsConfig{Type: "hk", OpinionMethod: "measure", Tolerance: .4, Influence: .02, RewiringRate: .04},
+		Recommender: kinetic.RecommenderConfig{Type: "random", Steepness: 1, OpinionTolerance: .4},
+		Initial:     kinetic.InitialConfig{Type: "uniform", OpinionMin: -1, OpinionMax: 1, Probabilities: empty},
+		Resolution: kinetic.ResolutionConfig{OpinionQuadraturePoints: 33, OpinionQuadratureRule: "gauss_hermite",
+			ConfidenceQuadraturePoints: 8, ScoreMax: 64, DistanceGridSize: 512},
+		Observables: kinetic.ObservablesConfig{NodeEnergy: true, EdgeEnergy: true, MinimumBandwidth: .02, ObjectiveEffectiveSamples: 500},
+		Stopping:    kinetic.StoppingConfig{Mode: "fixed_steps", CheckEvery: 1, PatienceSteps: 1},
+	}
+	out, err := run(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := out.Trace
+	if trace == nil || len(trace.Frames) != 4 || len(trace.Polarization)+len(trace.Homophily) != 0 || trace.Pathway != nil {
+		t.Fatal("unexpected reference trace")
+	}
+	for i, step := range []int{0, 1, 3, 4} {
+		f := trace.Frames[i]
+		if f.Step != step || f.NodeEnergy == nil || f.EdgeEnergy == nil || f.Variance == nil || f.Discordant == nil ||
+			f.ReferenceEnergy != nil || len(f.Rho)+len(f.Edge)+len(f.NodePotential)+len(f.EdgePotential)+len(f.Velocity) != 0 {
+			t.Fatalf("unexpected reference frame %+v", f)
+		}
+	}
+}
+
+func TestOptionalInspectionPreservesPath(t *testing.T) {
+	r := fixture(t)
+	r.Kind = "meso_probe"
+	plain, err := run(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.EnergyInspection = &energyInspection{Variance: true}
+	measured, err := run(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := measured.Paths[0]
+	if plain.Paths[0].Final != nil || path.Final == nil || path.Final.Variance == nil ||
+		path.Final.Discordant != nil || path.Final.ReferenceEnergy != nil {
+		t.Fatal("inspection selection differs")
+	}
+	path.Final = nil
+	if path.CheckpointSHA == "" || !reflect.DeepEqual(plain.Paths[0], path) {
+		t.Fatal("inspection changed the continuation or RNG")
+	}
+}
+
+func TestMomentBranchesMatchSeparateRequests(t *testing.T) {
+	for _, kind := range []string{"micro_moments", "meso_moments"} {
+		r := fixture(t)
+		r.Kind, r.Steps = kind, 1
+		r.Seeds = []seed{{0, 555}, {1, 556}}
+		batch, err := run(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, s := range r.Seeds {
+			single := r
+			single.Seeds = []seed{s}
+			one, err := run(single)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := batch.Paths[i]
+			if path.Final != nil || path.Checkpoint != "" || len(path.Delta) != 15+15*15 ||
+				batch.SourcePhysicalHash != one.SourcePhysicalHash || !reflect.DeepEqual(path, one.Paths[0]) {
+				t.Fatalf("%s branch %d differs", kind, i)
+			}
 		}
 	}
 }
@@ -180,6 +278,26 @@ func TestMicroResumeAndIndependentBranches(t *testing.T) {
 		t.Fatal("accepted changed checkpoint")
 	}
 }
+
+func TestAtlasHashesMatchSavedState(t *testing.T) {
+	r := fixture(t)
+	r.Kind, r.Observe = "micro_atlas", []int{0, 2, 4}
+	r.BridgeAgents, r.GroupCenter = 4, .35
+	out, err := run(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.States) != len(r.Observe) {
+		t.Fatal("atlas missed a checkpoint")
+	}
+	for _, ref := range out.States {
+		saved := rawMicro(t, ref.Checkpoint)
+		if physicalHash(saved.Opinions, saved.Graph) != ref.PhysicalHash {
+			t.Fatalf("atlas hash differs at step %d", ref.Step)
+		}
+	}
+}
+
 func TestMesoResumeAndRandomLayerEquivalence(t *testing.T) {
 	r := fixture(t)
 	r.Kind = "meso_probe"

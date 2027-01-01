@@ -37,7 +37,7 @@ def test_smoke_exercises_all_study_paths_without_formal_horizon():
 
 def test_snapshots_and_physical_step_are_explicit():
     p = Parameters(alpha=0.01, ratio=2, horizon=4, dt=0.5)
-    request = measure_request("test", p, snapshot_taus=[1, 2, 4])
+    request = measure_request("test", p, snapshot_taus=[1, 2, 4], snapshot_fields=("rho", "edge"))
     assert request["snapshots"]["record_steps"] == [0, 1, 200, 400, 800]
     assert request["snapshots"]["edge"]
     assert request["dynamics"]["rewiring_rate"] == 0.02

@@ -19,15 +19,12 @@ def save_result(path: Path, item: MeasureTask, result: MeasureResult) -> None:
     # essential for large r, where much edge release happens in the first step.
     first = item["parameters"]["dt"]
     if len(series["time"]) > 1 and series["time"][1] > first + 1e-12:
-        if "node_energy" in snapshots and "edge_energy" in snapshots:
-            node = np.asarray(snapshots["node_energy"])[1]
-            edge = np.asarray(snapshots["edge_energy"])[1]
-        elif item["parameters"].get("opinion_method", "measure") == "measure_moving":
-            raise ValueError("moving snapshots must retain actual-support energies at the first update")
-        else:
-            rho = np.asarray(snapshots["rho"])[1]
-            node = 0.5 * np.sum(rho * np.asarray(snapshots["node_potential"])[1])
-            edge = np.nansum(rho * np.asarray(snapshots["edge_potential"])[1])
+        if not {"time", "node_energy", "edge_energy"} <= snapshots.keys() or not np.isclose(
+            np.asarray(snapshots["time"])[1], first, rtol=0, atol=1e-12
+        ):
+            raise ValueError("snapshots must retain actual-support energies at the first update")
+        node = np.asarray(snapshots["node_energy"])[1]
+        edge = np.asarray(snapshots["edge_energy"])[1]
         for key in series:
             if key in ("time", "node_energy", "edge_energy"):
                 value = {"time": first, "node_energy": node, "edge_energy": edge}[key]

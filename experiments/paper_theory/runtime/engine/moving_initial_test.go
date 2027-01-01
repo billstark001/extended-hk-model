@@ -78,6 +78,10 @@ func TestMovingPairStartsFromTheSameCompleteMicroscopicState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	steps, err := protocol.EncodeFloat64([]float64{0, 1, 2}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := kinetic.RunRequest{
 		RequestID: "empirical", Population: 8, OpinionBins: 5, OutDegree: 2, RecommendationCount: 2,
 		Steps: 2, RecordEvery: 1, Dt: 1, ConfidenceMode: "actual_support",
@@ -86,7 +90,7 @@ func TestMovingPairStartsFromTheSameCompleteMicroscopicState(t *testing.T) {
 		Initial:     kinetic.InitialConfig{Type: "uniform", OpinionMin: -1, OpinionMax: 1, Probabilities: empty},
 		Resolution:  kinetic.ResolutionConfig{OpinionQuadraturePoints: 3, OpinionQuadratureRule: "gauss_hermite", ConfidenceQuadraturePoints: 8, ScoreMax: 64, DistanceGridSize: 512},
 		Observables: kinetic.ObservablesConfig{NodeEnergy: true, EdgeEnergy: true, MinimumBandwidth: .02, ObjectiveEffectiveSamples: 500, PolarizationThreshold: .8, HomophilyThreshold: .8},
-		Snapshots:   kinetic.SnapshotsConfig{RecordSteps: empty},
+		Snapshots:   kinetic.SnapshotsConfig{RecordSteps: steps, Rho: true, Edge: true},
 		Stopping:    kinetic.StoppingConfig{Mode: "fixed_steps", CheckEvery: 1, PatienceSteps: 1},
 	}
 	for _, rule := range []string{"hk", "deffuant"} {
@@ -126,7 +130,7 @@ func TestMovingPairStartsFromTheSameCompleteMicroscopicState(t *testing.T) {
 				}
 			}
 			initial := result.Pair.Frames[0]
-			if math.Abs(initial.NodeEnergy-result.Frames[0].ExactNodeEnergy) > 1e-14 || math.Abs(initial.EdgeEnergy-result.Frames[0].ExactEdgeEnergy) > 1e-14 {
+			if initial.NodeEnergy == nil || initial.EdgeEnergy == nil || math.Abs(*initial.NodeEnergy-result.Frames[0].ExactNodeEnergy) > 1e-14 || math.Abs(*initial.EdgeEnergy-result.Frames[0].ExactEdgeEnergy) > 1e-14 {
 				t.Fatalf("pair did not start at the exact empirical energies: %+v / %+v", initial, result.Frames[0])
 			}
 			for _, f := range result.Pair.Frames {

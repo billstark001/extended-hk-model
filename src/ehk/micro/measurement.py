@@ -254,6 +254,7 @@ def measure_snapshot(
 def analyze_simulation(
     directory,
     *,
+    collection: CollectionSpec | Mapping,
     epsilon=0.45,
     metadata=None,
     end=None,
@@ -262,12 +263,11 @@ def analyze_simulation(
     middle_margin=0.0,
     source_compatibility="",
     branch_sides=False,
-    collection=None,
     output_directory=None,
     archive_native=False,
     output_metadata=None,
 ):
-    """Observe densely; default to compact union U/O/P/S plotting products.
+    """Observe densely and retain the explicitly selected bridge products.
 
     With output_directory, Go streams selected products to SQLite and returns
     a small receipt. Native response archiving is independent of collection.
@@ -286,8 +286,15 @@ def analyze_simulation(
         raise ValueError("archive_native must be boolean")
     if output_directory is None and (archive_native or output_metadata is not None):
         raise ValueError("archive_native/output_metadata require output_directory")
-    if collection is None:
-        collection = CollectionSpec(profile="plot")
+    # The native probe resolves an omitted profile to the full audit.
+    if isinstance(collection, CollectionSpec):
+        profile = collection.profile
+    elif isinstance(collection, Mapping):
+        profile = collection.get("profile")
+    else:
+        raise ValueError("collection must be a CollectionSpec or mapping")
+    if not isinstance(profile, str) or not profile.strip():
+        raise ValueError("collection requires an explicit profile")
     output = (
         None
         if output_directory is None

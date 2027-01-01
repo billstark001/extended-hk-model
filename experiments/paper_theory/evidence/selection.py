@@ -20,7 +20,11 @@ MESOSCOPIC_PARAMETERS = frozenset(
     {"bins", "quadrature", "opinion_method"} | {name for name in PARAMETERS if name.startswith("moving_")}
 )
 TASK_FILTERS = frozenset({"initial", "branch", "initial_seed", "process_seed", "selection"})
-REQUEST_OPTIONS = frozenset(MeasureOptions.__annotations__)
+# Output schemas are owned by the experiment. A command-line replacement
+# must never drop the energies or arrays consumed by its archive/analysis.
+REQUEST_OPTIONS = frozenset(MeasureOptions.__annotations__) - {
+    "observable_fields", "snapshot_fields", "final_snapshot_fields", "distance_kde_subdivisions",
+}
 
 
 @dataclass(frozen=True)

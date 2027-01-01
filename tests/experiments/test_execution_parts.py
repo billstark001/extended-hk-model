@@ -20,7 +20,7 @@ def task(kind):
         kind=kind,
         execution="pair_only" if kind == "pair" else "micro_only",
         parameters=Parameters(alpha=0.5, horizon=1.0, bins=3, quadrature=3).to_dict(),
-        request_options={"final_state": False, "snapshot_taus": [0, 0.5, 1]},
+        request_options={"snapshot_taus": [0, 0.5, 1]},
         roles=["matched"],
         initial=0,
         branch=0,
@@ -135,7 +135,7 @@ def test_population_parts_reject_nonunit_opportunity_steps(kind):
     specification = task(kind)
     specification["parameters"]["dt"] = 0.5
     with pytest.raises(ValueError, match="require dt=1 opportunity time"):
-        population_request(specification)
+        population_request(specification, inspection={})
 
 
 def test_historical_coupled_task_still_resolves_its_verified_pair(tmp_path, runtime):

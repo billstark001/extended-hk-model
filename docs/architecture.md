@@ -12,6 +12,38 @@ The model is a source-only scientific reproduction repository. Its [reproduction
 
 `ehk.bridges` reads public probe SQLite collections and owns exact bridge-window and censored episode statistics; qualification remains in the Go library. `common.survival` provides weighted KM/restricted means independently of a study. The [six-point bridge workflow](../experiments/paper/reposting/natural_evolution/README.md) owns source selection, authenticated collection prefixes, windows, tables and Figure 4 d–f. It uses the shared task lifecycle and imports no paper-artifact implementation. Collection and derived-analysis identities are separate, so revising an estimator or renderer does not require collecting unchanged native data again.
 
+## Observation contracts
+
+Each experiment declares its scientific outputs in its request builder or
+the typed adapter for that study. Keep generic solver and measurement
+defaults empty. Declare scalar series, snapshot fields, terminal fields,
+their clocks and any required diagnostics separately. A list of times does
+not authorize a full state copy. A configuration setting such as pathway
+endpoint completion does not request the corresponding observable.
+
+* Identify the consumer before adding a field. Examples include an analysis
+  table, a reproducibility check, an explicit audit or a stopping rule.
+  Keep required solver diagnostics and physical transitions independent of
+  optional recording.
+* Select work before allocating a matrix, constructing a reference law,
+  computing a reduction or invoking a native inspector. An unselected field
+  is absent. A selected zero is an observation.
+* Reuse a reduction only for the same state, geometry, normalization and
+  sampling convention. Keep pre-update, rewired and post-motion states
+  distinct. A cache hit must preserve any subsequent random sample.
+* Bind the fields and estimator to the run through its specification and
+  producer identity. A numerical approximation needs a named resolution,
+  an independent reference check and a benchmark on representative inputs.
+  Verify the scientific consumer, including any threshold or stopping time.
+* Test empty, single-field and combined requests. Check both regular and
+  off-grid samples, required terminal records, conserved quantities and
+  equality of the retained physical trajectory.
+
+The [measure request example](measure-moving-runtime.md) and
+[distance KDE checks](mesoscopic-kde-equivalence.md) describe the current
+mesoscopic contracts. Microscopic adaptive indices share a sampling grid
+whose refinement depends on all three metrics.
+
 ## EHK scientific ownership and shared services
 
 `experiments/paper` uses six themes; a leaf study owns one scientific purpose or a few closely related purposes. Theme directories provide navigation, not duplicated execution frameworks:

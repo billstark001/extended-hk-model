@@ -101,7 +101,9 @@ def cached(path: PathInput, task: Task | PairTask, kind: TaskKind) -> bool:
                 if arrays[name].shape != time.shape or not np.all(np.isfinite(arrays[name])):
                     raise ValueError(f"invalid {name} series")
             options, p = task.get("request_options", {}), task["parameters"]
-            if options.get("final_state", True) or any(name.startswith("final_") for name in arrays):
+            if options.get("final_snapshot_fields", ("rho", "edge")) or any(
+                name.startswith("final_") for name in arrays
+            ):
                 final_measure_state(arrays, p)
             if time.ndim != 1 or not len(time) or not np.all(np.isfinite(time)):
                 raise ValueError("missing time series")

@@ -11,6 +11,24 @@ from common.types import PathInput
 from theory.parameters import Parameters
 from theory.types import FloatVector, MeasureOptions, MeasureResult, StoppingOptions
 
+_OBSERVABLES = (
+    "polarization", "subjective", "homophily", "homophily_raw", "node_energy", "edge_energy",
+    "pathway", "polarization_first_passage", "homophily_first_passage",
+)
+_FINAL_FIELDS = ("rho", "edge", "node_potential", "edge_potential")
+_SNAPSHOT_FIELDS = (*_FINAL_FIELDS, "velocity", "rewiring_flux")
+
+
+def _switches(name: str, fields: Sequence[str], choices: tuple[str, ...]) -> dict[str, bool]:
+    if isinstance(fields, str) or not isinstance(fields, Sequence) or any(f not in choices for f in fields):
+        raise ValueError(f"{name} must be a sequence of names from {choices}")
+    return {field: field in fields for field in choices}
+
+
+def observation_steps(p: Parameters, steps: int, taus: Sequence[float]) -> list[int]:
+    """Include the first physical update even when regular sampling is coarser."""
+    return sorted({0, 1, *(min(steps, round(t / (p.alpha * p.dt))) for t in taus)})
+
 
 def measure_request(
     identifier: str,
@@ -20,9 +38,12 @@ def measure_request(
     initial_positions: FloatVector | None = None,
     initial_masses: FloatVector | None = None,
     initial_edge: Any | None = None,
-    final_state: bool = True,
+    observable_fields: Sequence[str] = (),
+    snapshot_fields: Sequence[str] = (),
+    final_snapshot_fields: Sequence[str] = (),
     snapshot_taus: Sequence[float] = (),
     stopping: StoppingOptions | None = None,
+    distance_kde_subdivisions: int = 8,
     endpoint_complement: bool = True,
     max_request_working_set_bytes: int | None = None,
 ) -> dict[str, Any]:
@@ -30,10 +51,11 @@ def measure_request(
 
     Optional initial_mass is a cell law, not an empirical atomic projection.
     Moving requests may instead provide actual positions/masses and their
-    joint edge law. Convert
-    scaled horizon/record_tau to physical steps, retaining initial/first-step
-    energy snapshots; final_state controls final rho/edge fields. Pathway
-    requests include the terminal complement unless explicitly disabled.
+    joint edge law. Each output group is opt-in. Sampling times alone
+    never request state fields. Final field names omit the final_ prefix.
+    Requested distance KDEs use eight linear bins per output interval.
+    Zero subdivisions selects the direct mixture for precision studies.
+    Endpoint complement controls only the definition of a requested pathway.
     An explicit working-set budget is a positive integer byte limit forwarded
     to the solver; omission retains the solver's resource-policy default.
     """
@@ -41,6 +63,8 @@ def measure_request(
     p.validate()
     if not identifier:
         raise ValueError("a request identifier is required")
+    if type(distance_kde_subdivisions) is not int or distance_kde_subdivisions < 0:
+        raise ValueError("distance_kde_subdivisions must be a nonnegative integer")
     if max_request_working_set_bytes is not None and (
         type(max_request_working_set_bytes) is not int or max_request_working_set_bytes <= 0
     ):
@@ -93,33 +117,20 @@ def measure_request(
             "distance_grid_size": 512,
         },
         "observables": {
-            "polarization": True,
-            "subjective": False,
-            "homophily": True,
-            "homophily_raw": False,
-            "node_energy": True,
-            "edge_energy": True,
-            "pathway": False,
+            **_switches("observable_fields", observable_fields, _OBSERVABLES),
             "endpoint_complement": endpoint_complement,
-            "polarization_first_passage": False,
-            "homophily_first_passage": False,
             "polarization_threshold": 0.8,
             "homophily_threshold": 0.8,
             "minimum_bandwidth": 0.02,
             "objective_effective_samples": 500,
         },
         "snapshots": {
-            "record_steps": sorted({0, 1, *(min(steps, round(t / (p.alpha * p.dt))) for t in snapshot_taus)}),
-            "rho": True,
-            "edge": bool(snapshot_taus),
-            "velocity": False,
-            "rewiring_flux": False,
-            "node_potential": True,
-            "edge_potential": True,
-            "final_rho": final_state,
-            "final_edge": final_state,
-            "final_node_potential": False,
-            "final_edge_potential": False,
+            "record_steps": observation_steps(p, steps, snapshot_taus) if snapshot_fields else [],
+            **_switches("snapshot_fields", snapshot_fields, _SNAPSHOT_FIELDS),
+            **{
+                f"final_{key}": on
+                for key, on in _switches("final_snapshot_fields", final_snapshot_fields, _FINAL_FIELDS).items()
+            },
         },
         "stopping": {
             "mode": "fixed_steps",
@@ -131,6 +142,11 @@ def measure_request(
             "energy_relative_tolerance": 0.0,
         },
     }
+
+    if any(request["observables"][name] for name in (
+        "polarization", "subjective", "pathway", "polarization_first_passage",
+    )):
+        request["resolution"]["distance_kde_subdivisions"] = distance_kde_subdivisions
 
     if p.opinion_method == "measure_moving":
         request["moving"] = {

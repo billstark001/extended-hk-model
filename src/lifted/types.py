@@ -22,6 +22,13 @@ Kind = Literal[
 Variant = Literal["stochastic", "deterministic", "rewire_only", "transport_only"]
 
 
+class EnergyInspection(TypedDict):
+    """Additional scalar fields alongside node and edge energy."""
+
+    variance: bool
+    discordant: bool
+
+
 class Task(TypedDict):
     id: str
     kind: Kind
@@ -40,6 +47,7 @@ class Task(TypedDict):
     initial_law: Literal["uniform", "bridge"]
     bridge_agents: int
     group_center: float
+    energy_inspection: NotRequired[EnergyInspection]
 
 
 class Probability(TypedDict):

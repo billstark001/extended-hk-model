@@ -66,8 +66,8 @@ class MeasurementEvaluator:
 
     Opinion measurements depend on absolute step because it seeds subsampling.
     Edge measurements additionally depend on the ordered directed edges, while
-    only the opinion reference depends on the confidence radius. Each
-    edge preparation independently reproduces the preceding opinion RNG draw,
+    only the opinion reference depends on the confidence radius. Before
+    subsampling edges, preparation reproduces the preceding opinion RNG draw
     so an opinion-cache hit cannot change the edge sample. Homophily has no
     sampling or KDE dependency and uses its own physical-state cache.
 
@@ -132,11 +132,14 @@ class MeasurementEvaluator:
             prepared = self.calculator.prepare_opinion(state.opinions, epsilon, random_state=step)
             return self.calculator.opinion_index(prepared, method=self.method, bins=self.bins)
 
+        return self._opinion.resolve(opinion_key, opinion), self._subjective_value(state, step, edge_key)
+
+    def _subjective_value(self, state, step, edge_key):
         def edge():
             prepared = self.calculator.prepare_edge(state, random_state=step)
             return self.calculator.edge_index(prepared, method=self.method, bins=self.bins)
 
-        return self._opinion.resolve(opinion_key, opinion), self._edge.resolve(edge_key, edge)
+        return self._edge.resolve(edge_key, edge)
 
     def _homophily_value(self, state, epsilon, key):
         def measure():
@@ -158,6 +161,12 @@ class MeasurementEvaluator:
         """Return (I_p, I_s), reusing graph-independent opinion results."""
         state, step, epsilon = self._extract(record, step)
         return self._distance(state, step, epsilon, self._keys(state, step, epsilon))
+
+    def subjective(self, record: MeasurementRecord, step):
+        """Compute only I_s with the same edge sample and scalar cache as distance()."""
+        state, step, epsilon = self._extract(record, step)
+        _, edge_key, _ = self._keys(state, step, epsilon)
+        return self._subjective_value(state, step, edge_key)
 
     def homophily(self, record: MeasurementRecord, step):
         """Compute only I_h, without fitting or evaluating either KDE."""

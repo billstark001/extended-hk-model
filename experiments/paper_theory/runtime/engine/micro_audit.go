@@ -134,6 +134,12 @@ func audit(t Task, parent *simulation.Scenario) (MicroAudit, error) {
 	out.EmptyFeedMean /= f
 	r := t.Request
 	r.Steps = 1
+	r.Observables.NodeEnergy, r.Observables.EdgeEnergy = true, true
+	r.Snapshots.Rho, r.Snapshots.Edge = true, true
+	r.Snapshots.RecordSteps, err = protocol.EncodeFloat64([]float64{0, 1}, 2)
+	if err != nil {
+		return out, err
+	}
 	r.RecordEvery = 1
 	r.Stopping.Mode = "fixed_steps"
 	r.Stopping.MinimumSteps = 0

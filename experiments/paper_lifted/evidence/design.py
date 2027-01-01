@@ -57,6 +57,8 @@ class Design:
             bridge_agents=bridge_agents,
             group_center=group_center,
         )
+        if kind == "measure" or (kind == "meso_probe" and variant != "stochastic"):
+            task["energy_inspection"] = dict(variance=True, discordant=True)
         task["id"] = kind + "_" + fingerprint(task)[:24]
         identifier = task["id"]
         if identifier not in self.tasks:

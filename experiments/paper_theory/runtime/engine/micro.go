@@ -86,13 +86,17 @@ func saveFullCheckpoint(scenario *simulation.Scenario, path string) error {
 // project bins node mass and directed-edge mass, both weighted by 1/N.
 // Edge entries sum to the actual mean degree; no cell width is applied.
 func project(ops []float64, g *simple.DirectedGraph, b int) ([]float64, []float64) {
-	rho, edge := make([]float64, b), make([]float64, b*b)
+	rho := make([]float64, b)
 	bins := make([]int, len(ops))
 	inv := 1 / float64(len(ops))
 	for i, x := range ops {
 		bins[i] = opinionBin(x, b)
 		rho[bins[i]] += inv
 	}
+	if g == nil {
+		return rho, nil
+	}
+	edge := make([]float64, b*b)
 	for u := range ops {
 		it := g.From(int64(u))
 		for it.Next() {
@@ -201,8 +205,8 @@ type MicroFrame struct {
 	ExactEdgeEnergy     float64   `json:"exact_edge_energy"`
 	Rewires             int       `json:"rewires"`
 	MeanDegree          float64   `json:"mean_degree"`
-	ExactVariance       float64   `json:"exact_variance"`
-	ExactDiscordant     float64   `json:"exact_discordant"`
+	ExactVariance       *float64  `json:"exact_variance,omitempty"`
+	ExactDiscordant     *float64  `json:"exact_discordant,omitempty"`
 	Projected           bool      `json:"projected"`
 	MicroscopicOpinions []float64 `json:"microscopic_opinions,omitempty"`
 	MicroscopicTargets  []int     `json:"microscopic_targets,omitempty"`
@@ -241,6 +245,17 @@ type microCheckpointRef struct {
 	ProcessSeed   uint64 `json:"process_seed"`
 }
 
+func opinionVariance(opinions []float64) float64 {
+	var mean, variance float64
+	for _, x := range opinions {
+		mean += x / float64(len(opinions))
+	}
+	for _, x := range opinions {
+		variance += (x - mean) * (x - mean) / float64(len(opinions))
+	}
+	return variance
+}
+
 func runMicro(t Task) (MicroResult, error) {
 	var out MicroResult
 	naturalStop := t.MicroStopping != nil
@@ -253,7 +268,7 @@ func runMicro(t Task) (MicroResult, error) {
 	if t.Projection != "fixed_degree_rows" && t.Projection != "actual" {
 		return out, fmt.Errorf("unknown projection policy")
 	}
-	if t.RecordPolicy != "audit" && t.RecordPolicy != "population" {
+	if t.RecordPolicy != "audit" && t.RecordPolicy != "population" && t.RecordPolicy != "outcome" {
 		return out, fmt.Errorf("unknown recording policy")
 	}
 	if t.EnergyNormalization != "nominal" && t.EnergyNormalization != "actual" {
@@ -268,8 +283,8 @@ func runMicro(t Task) (MicroResult, error) {
 	if err := t.Request.Validate(); err != nil {
 		return out, err
 	}
-	if t.OutcomeProtocol != nil && t.Kind == "pair_only" {
-		return out, fmt.Errorf("outcome protocol requires a microscopic path")
+	if (t.RecordPolicy == "outcome") != (t.OutcomeProtocol != nil) || (t.OutcomeProtocol != nil && (t.Kind != "micro_only" || naturalStop || t.Relaxation != nil)) {
+		return out, fmt.Errorf("outcome recording requires a fixed-horizon microscopic outcome protocol")
 	}
 	var outcomeErr error
 	out.Outcome, outcomeErr = newMicroOutcome(t.OutcomeProtocol, t.Request.Dynamics.Tolerance, t.Request.Dynamics.Influence, t.Request.Steps)
@@ -286,6 +301,18 @@ func runMicro(t Task) (MicroResult, error) {
 	ops, g, err := initialize(t)
 	if err != nil {
 		return out, err
+	}
+	// Lifted continuations consume only the initialized SMP checkpoint.
+	// No projected state, energy observation or physical update is needed.
+	if t.Kind == "initial_checkpoint" {
+		if t.CheckpointDir == "" {
+			return out, fmt.Errorf("initial_checkpoint requires checkpoint_dir")
+		}
+		scenario, err := makeMicro(t, ops, g, t.ProcessSeed)
+		if err != nil {
+			return out, err
+		}
+		return out, saveFullCheckpoint(scenario, filepath.Join(t.CheckpointDir, "checkpoint-000000000.msgpack.lz4"))
 	}
 	pairs := [][2]int{}
 	for u := range ops {
@@ -305,42 +332,31 @@ func runMicro(t Task) (MicroResult, error) {
 		Edges    [][2]int
 	}{ops, pairs})
 	out.InitialHash = fmt.Sprintf("%x", sha256.Sum256(bytes))
-	if t.Kind == "micro_only" && method == "measure_moving" {
-		out.ProjectionL1 = movingProjectionAdjustment(t, ops, g)
+	if t.Kind == "micro_only" {
+		if method == "measure_moving" {
+			out.ProjectionL1 = movingProjectionAdjustment(t, ops, g)
+		} else if t.Projection == "fixed_degree_rows" {
+			rho, edge := project(ops, g, t.Request.OpinionBins)
+			_, out.ProjectionL1 = feasible(rho, edge, t.Request.OutDegree)
+		}
 	} else {
 		projection, adj, e := initialProjection(t, ops, g)
 		if e != nil {
 			return out, e
 		}
 		out.ProjectionL1 = adj
-		if t.Kind != "micro_only" {
-			options := kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets}
-			if t.Relaxation != nil {
-				options.RewiringEligibility = t.Relaxation.Eligibility
-			}
-			out.Pair, err = kinetic.TraceFromState(t.Request, options)
-			if err != nil {
-				return out, err
-			}
+		options := t.traceOptions(&projection)
+		if t.Relaxation != nil {
+			options.RewiringEligibility = t.Relaxation.Eligibility
+		}
+		out.Pair, err = kinetic.TraceFromState(t.Request, options)
+		if err != nil {
+			return out, err
 		}
 	}
 	wanted := map[int]bool{}
 	for _, k := range t.SnapshotSteps {
 		wanted[k] = true
-	}
-	if t.RecordPolicy == "population" {
-		for i := range out.Pair.Frames {
-			f := &out.Pair.Frames[i]
-			if !wanted[f.Step] && f.Step != out.Pair.Diagnostics.ExecutedSteps {
-				f.Edge = nil
-				f.ProjectedEdge = nil
-				if t.CompactRecords {
-					f.Rho = nil
-					f.Positions, f.ProjectedRho = nil, nil
-				}
-			}
-			f.Velocity, f.NodePotential, f.EdgePotential = nil, nil, nil
-		}
 	}
 	if t.Kind == "pair_only" {
 		return out, nil
@@ -360,7 +376,7 @@ func runMicro(t Task) (MicroResult, error) {
 		audits[k] = true
 	}
 	axis := out.Pair.Axis
-	if t.Kind == "micro_only" {
+	if t.Kind == "micro_only" && t.RecordPolicy == "audit" {
 		axis = make([]float64, t.Request.OpinionBins)
 		dx := (t.Request.Initial.OpinionMax - t.Request.Initial.OpinionMin) / float64(len(axis))
 		for i := range axis {
@@ -375,8 +391,12 @@ func runMicro(t Task) (MicroResult, error) {
 		halted := naturalStop && step >= t.MicroStopping.MinimumSteps && m.NaturalStopReached()
 		terminal := step == t.Request.Steps || halted
 		if out.Outcome != nil {
-			if err := out.Outcome.observe(step, t.Request.Dynamics.Influence, t.Request.Dynamics.Tolerance, m.Model.GetOpinions()); err != nil {
+			opinions := m.Model.GetOpinions()
+			if err := out.Outcome.observe(step, t.Request.Dynamics.Influence, t.Request.Dynamics.Tolerance, opinions); err != nil {
 				return out, err
+			}
+			if terminal {
+				out.Outcome.TerminalVariance = opinionVariance(opinions)
 			}
 		}
 		if t.CheckpointDir != "" && !naturalStop && wanted[step] {
@@ -393,18 +413,28 @@ func runMicro(t Task) (MicroResult, error) {
 			out.Audits = append(out.Audits, a)
 		}
 		var opinions []float64
-		if wanted[step] || step == 0 || step%t.Request.RecordEvery == 0 || terminal {
+		if out.Outcome == nil && (wanted[step] || step == 0 || step%t.Request.RecordEvery == 0 || terminal) {
 			opinions = m.Model.GetOpinions()
-			projected := !t.CompactRecords || wanted[step] || step == 0 || terminal
+			fields := t.Request.Snapshots
+			projected := (t.RecordPolicy == "audit" || fields.Rho || fields.Edge) && (!t.CompactRecords || wanted[step] || step == 0 || terminal)
 			var edge []float64
 			f := kinetic.InspectionFrame{Time: float64(step), Step: step}
 			if projected {
 				var rho []float64
-				rho, edge = project(opinions, m.Model.GetGraph(), t.Request.OpinionBins)
-				f = kinetic.DescribeState(axis, rho, edge, t.Request.Dynamics.Tolerance, t.Request.OutDegree)
-				f.Time, f.Step = float64(step), step
-				if wanted[step] || terminal || t.RecordPolicy == "population" {
-					f.Rho, f.Edge = rho, edge
+				var graph *simple.DirectedGraph
+				if t.RecordPolicy == "audit" || (fields.Edge && (wanted[step] || terminal)) {
+					graph = m.Model.GetGraph()
+				}
+				rho, edge = project(opinions, graph, t.Request.OpinionBins)
+				if t.RecordPolicy == "audit" {
+					f = kinetic.DescribeState(axis, rho, edge, t.Request.Dynamics.Tolerance, t.Request.OutDegree, t.traceOptions(nil))
+					f.Time, f.Step = float64(step), step
+				}
+				if fields.Rho {
+					f.Rho = rho
+				}
+				if fields.Edge && (wanted[step] || terminal) {
+					f.Edge = edge
 				}
 			}
 			energy, err := observables.MeasureEnergy(opinions, m.Model.GetGraph(), t.Request.Dynamics.Tolerance, 1)
@@ -421,28 +451,25 @@ func runMicro(t Task) (MicroResult, error) {
 				}
 				e = energy.Edge
 			}
-			variance, discordant := 0.0, 0.0
+			var variance, discordant *float64
 			if t.RecordPolicy == "population" {
-				mean := 0.0
-				ops := opinions
-				for _, x := range ops {
-					mean += x / float64(len(ops))
+				if t.Inspection.Variance {
+					variance = new(opinionVariance(opinions))
 				}
-				for u, x := range ops {
-					variance += (x - mean) * (x - mean) / float64(len(ops))
-					it := m.Model.GetGraph().From(int64(u))
-					for it.Next() {
-						if math.Abs(x-ops[int(it.Node().ID())]) > t.Request.Dynamics.Tolerance {
-							discordant += 1 / float64(energy.Nodes*t.Request.OutDegree)
+				if t.Inspection.Discordant {
+					discordant = new(float64)
+					for u, x := range opinions {
+						it := m.Model.GetGraph().From(int64(u))
+						for it.Next() {
+							if math.Abs(x-opinions[int(it.Node().ID())]) > t.Request.Dynamics.Tolerance {
+								*discordant += 1 / float64(energy.Nodes*t.Request.OutDegree)
+							}
 						}
 					}
 				}
-				if !wanted[step] && !terminal {
-					f.Edge = nil
-				}
 			}
 			sum := float64(energy.Edges) / float64(energy.Nodes)
-			if projected {
+			if projected && t.RecordPolicy == "audit" {
 				sum = 0
 				for _, x := range edge {
 					sum += x

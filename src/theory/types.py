@@ -63,9 +63,12 @@ class MeasureOptions(TypedDict, total=False):
     initial_positions: FloatVector
     initial_masses: FloatVector
     initial_edge: FloatArray | Sequence[Sequence[float]]
-    final_state: bool
+    observable_fields: Sequence[str]
+    snapshot_fields: Sequence[str]
+    final_snapshot_fields: Sequence[str]
     snapshot_taus: Sequence[float]
     stopping: StoppingOptions
+    distance_kde_subdivisions: int
     endpoint_complement: bool
     max_request_working_set_bytes: int
 
@@ -298,11 +301,17 @@ class PopulationPolicies(TypedDict):
     energy_normalization: Literal["nominal", "actual"]
 
 
+class InspectionOptions(TypedDict, total=False):
+    variance: bool
+    discordant: bool
+    reference_energy: bool
+
+
 class PopulationRequest(PopulationPolicies):
     """The public binding owns the encoded nested kinetic request schema."""
 
     id: str
-    kind: Literal["micro", "micro_only", "pair_only"]
+    kind: Literal["micro", "micro_only", "pair_only", "initial_checkpoint"]
     request: dict[str, Any]
     init_seed: int
     process_seed: int
@@ -314,6 +323,7 @@ class PopulationRequest(PopulationPolicies):
     microscopic_initial: dict[str, Any]
     micro_options: dict[str, int | float]
     compact_records: bool
+    inspection: NotRequired[InspectionOptions]
     checkpoint_dir: NotRequired[str]
     relaxation: NotRequired[RelaxationOptions]
     micro_stopping: NotRequired[MicroStoppingOptions]
