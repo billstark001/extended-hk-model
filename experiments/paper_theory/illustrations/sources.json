@@ -5,9 +5,15 @@
     "artifacts/eq-parameter-time-rescaling-analytical-followup/degree/plot_rewiring_eligibility.py": "379c654c626672586b332ee90d75095f26d9ea202140310ab9e689f4e0a42158",
     "artifacts/theory_paper.mplstyle": "41b385fdf7a3392c9ec6c2f4e6caad40e470f65305720f2f6c4bfcf327a9e348"
   },
+  "revised_list_lengths": {
+    "source": "artifacts/theory/2026-12-31-rewiring-eligibility/render_supplement.py",
+    "sha256": "9cce3b6944e417afac33dc756cdad2a4e986487191542ee04fd9d430fad5ce1c",
+    "layout": "list_lengths"
+  },
   "changes": [
     "Explicit output directory; no manuscript checkout discovery.",
     "PDF and PNG from shared figure publisher.",
-    "Rewiring eligibility imports canonical theory.exposure.at_least_one."
+    "Rewiring eligibility imports canonical theory.exposure.at_least_one.",
+    "Figure S2 overlays the two allocations at each total length on one row."
   ]
 }

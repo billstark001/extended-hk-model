@@ -296,6 +296,8 @@ A default run writes `checkpoints/`, one native record under `micro/raw/`, a ver
 python -m experiments.paper_theory illustrate --output-dir /external/theory-figures
 ```
 
-This renders the exact finite-exposure example and both finite-list eligibility allocations directly from their fixed designs. `--illustration finite-exposure` or `--illustration rewiring-eligibility` selects one family. It requires no observations, solver or manuscript checkout. Source identities and display settings are preserved in `illustrations/`; outputs are PDF and PNG. The [figure inventory](../../docs/manuscript-figures.md) maps every compiled theory main/SI asset to its producer. Observations and generated outputs belong on external data storage.
+Use `--illustration finite-exposure` for the exact example or `--illustration rewiring-eligibility` for Figure S2. Both run from the source design without observations, a solver or the manuscript checkout. The [figure inventory](../../docs/manuscript-figures.md) maps each asset to its producer.
+
+Figure S2 writes `list_lengths.pdf` and `list_lengths.png`. Color denotes the total length (10, 25, 50 or 100). Solid and dashed lines give the 3:2 and 2:3 allocations of neighbor and recommendation slots. Panel (a) varies recommendation concordance. Panels (b–d) fix it at .3 while varying neighbor discordance. Multiplying the last two coefficients by r gives removal rates per unit tau.
 
 `illustrations/finite_exposure.py` is the maintained implementation of the supplementary four-panel finite-exposure example and writes `finite_exposure.{pdf,png}` through `common.plotting.figures.save`. Its exact enumeration, eight calculation/display functions, constants and style were checked against the duplicate paper-side `artifacts/plot_theory_k_j_illustration.py` before that script was removed. `illustrations/sources.json` retains the historical source identities; rendering never reads those paper paths.

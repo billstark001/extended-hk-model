@@ -33,3 +33,39 @@ def publication_style():
 
 def matches(row, **values):
     return all(row[k] == v for k, v in values.items())
+
+
+def list_figure_style():
+    """Shared typography and spacing for the two single-row list figures."""
+    return {
+        **publication_style(),
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.axisbelow": True,
+        "axes.titlepad": 4,
+        "axes.labelpad": 1.6,
+        "xtick.major.size": 2.6,
+        "ytick.major.size": 2.6,
+        "xtick.major.pad": 2.2,
+        "ytick.major.pad": 2.2,
+        "legend.frameon": False,
+        "legend.borderaxespad": 0,
+        "legend.borderpad": 0,
+        "legend.labelspacing": 0.44,
+        "savefig.bbox": None,
+    }
+
+
+def save_list_figure(fig, stem):
+    """Keep the specified full-width canvas and the space for both legends."""
+    import matplotlib.pyplot as plt
+
+    from common.plotting.files import save_figure
+
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        save_figure(fig, stem.with_suffix(".pdf"), metadata={"CreationDate": None})
+        save_figure(fig, stem.with_suffix(".png"), dpi=180)
+    finally:
+        plt.close(fig)
+    print(stem)

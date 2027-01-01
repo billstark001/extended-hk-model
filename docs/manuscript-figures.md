@@ -32,7 +32,7 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 | `numerical_controls.pdf` | Same command, under `supplementary/` | Main analysis bundle; the optional `evidence.vector_style.restyle` helper preserves the older frozen-vector display treatment |
 | `channel_diagnostics.pdf` | `experiments.paper_theory.evidence.channel_diagnostics plot` | Authenticated fixed/moving B241 channel analysis; source-only `plan/run` or explicit analysis of two completed budget audits |
 | `finite_exposure.png` | `experiments.paper_theory illustrate --illustration finite-exposure` | Exact fixed finite-list example in source; no observed data |
-| `rewiring_eligibility.png`, `rewiring_eligibility_2to3.png` | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Fixed list designs and canonical `theory.exposure.at_least_one`; no observed data |
+| `list_lengths.pdf` (S2) | `experiments.paper_theory illustrate --illustration rewiring-eligibility` | Eight list configurations on four shared axes using `theory.exposure.at_least_one`. No trajectory data required. |
 
 The selected paper asset `theory/figs/recommendation.pdf` has HK and Deffuant rows and columns for node areas, edge areas and their original log ratio. Zero in the ratio column denotes equal node and edge areas; Random is an ordinary comparison curve. For the frozen manuscript plan, `experiments.paper_theory plot` writes this combined layout through `evidence.selected_figures`. It also retains the generic `recommendation_absolute.pdf` and `recommendation_relative.pdf`, each with confidence-radius columns.
 
