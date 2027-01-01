@@ -4,6 +4,50 @@ The production solver supports direct evaluation and a linearly binned FFT estim
 
 Current theory and lifted experiments do not use the solver's distance KDE in their scientific results. Matched relaxation uses energy budgets, state and energy stopping, and [independent terminal peak measurements](../experiments/paper_theory/evidence/peak_observations.py). Archived operator and release-clock readers can use stored pathway and polarization values. The [microscopic estimator](../src/ehk/metrics/density.py) supplies the idea of linear mass assignment followed by a zero-padded FFT. Its sampling, reference distributions, bandwidth, 256-point output grid and finite-grid normalization belong to a [different protocol](../src/ehk/metrics/protocol.py).
 
+## Choosing the bin spacing
+
+Let $G$ be `resolution.distance_grid_size`, $W$ the opinion domain width,
+$h_{min}$ the minimum bandwidth, and $s$ the number of subdivisions per
+output interval. The padded distance interval is $[-4h_{min}, W+4h_{min}]$.
+For $s>0$, the histogram has $M=1+(G-1)s$ nodes and spacing
+$\Delta=(W+8h_{min})/((G-1)s)$. Each native distance deposits its
+mass on the two neighboring nodes in proportion to its fractional
+distance from them. The KDE is evaluated at every $s$-th node.
+
+For the model defaults $W=2$, $G=512$ and $h_{min}=0.02$, the interval
+is $[-0.08, 2.08]$. The 241 physical cells in matched relaxation play
+no role in setting these spacings.
+
+| Subdivisions | Intervals | Nodes | Distance spacing |
+| ---: | ---: | ---: | ---: |
+| 4 | 2044 | 2045 | 0.00105675147 |
+| 8 (model default) | 4088 | 4089 | 0.000528375734 |
+| 16 | 8176 | 8177 | 0.000264187867 |
+
+The spacing describes the numerical grid. It gives no universal bound on
+the error of a polarization score. Zero selects direct Gaussian summation
+without a histogram.
+
+Choose the setting in the experiment's request builder.
+
+```python
+from theory.parameters import Parameters
+from theory.runtime.measure import measure_request
+
+request = measure_request(
+    "polarization-check", Parameters(opinion_method="measure_moving"),
+    observable_fields=("polarization",), distance_kde_subdivisions=8,
+)
+```
+
+For `kinetic_request`, pass `KineticResolution(distance_grid_size=512,
+distance_kde_subdivisions=8)` and select the observable explicitly.
+For raw solver requests use `resolution.distance_kde_subdivisions`.
+For Go use `request.Resolution.DistanceKDESubdivisions`.
+Doubling $s$ halves the spacing and increases FFT workspace.
+These settings do not change the separately defined microscopic KDE
+or the terminal peak estimator.
+
 ## Where a grid is sufficient
 
 For a fixed grid of $B$ cells, the solver groups distances by index lag. With masses $m_i$, the zero-lag weight is $\sum_i m_i^2$ and positive lag $k$ has weight $2\sum_i m_i m_{i+k}$. A zero-padded autocorrelation of length at least $2B-1$ gives the same weights in real arithmetic. Floating-point reduction order changes. The lag spacing and the evaluation spacing generally differ, so a convolution on the lag grid alone does not evaluate the KDE on the required output points.

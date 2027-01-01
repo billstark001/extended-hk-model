@@ -34,6 +34,8 @@ homophily, velocity, potential, reference-energy or variance histories.
 When requesting polarization, subjective distance, polarization first
 passage or pathway, `distance_kde_subdivisions=8` selects the
 [linear-binning estimator](mesoscopic-kde-equivalence.md).
+With 512 output points over $[-0.08,2.08]$, this gives 4089 nodes with
+distance spacing $2.16/4088 \approx 0.000528375734$.
 Set it to zero to measure a direct Gaussian mixture. The setting alone
 never enables an observable.
 
