@@ -3,6 +3,10 @@
 COLORS = ("#555555", "#86b5d8", "#166da8", "#eba981", "#bd4e19")
 LABELS = ("Random", "Opinion1", "Opinion4", "Structure1", "Structure4")
 RULES = ("hk", "deffuant")
+LAYOUTS = (
+    "scaling", "recommendation", "matched", "numerical_controls", "response_factors",
+    "population_micro", "population_release", "matched_relaxation", "rewiring_eligibility",
+)
 
 
 def publication_style():

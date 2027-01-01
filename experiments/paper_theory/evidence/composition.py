@@ -147,6 +147,7 @@ def _compose_sources(sources, destination, *, force):
     task_sources: dict[str, set[str]] = {}
     protocols: list[dict[str, Any]] = []
     numerical_protocols: list[dict[str, Any]] = []
+    relaxation_protocols: list[dict[str, Any]] = []
     topics: set[str] = set()
     record_bindings: dict[str, Any] = {}
     try:
@@ -213,12 +214,14 @@ def _compose_sources(sources, destination, *, force):
                         protocols.append(bundle.plan["analysis_protocol"])
                         if any("numerics" in task["roles"] for task in selected_tasks.values()):
                             numerical_protocols.append(bundle.plan["analysis_protocol"])
+                        if any("relaxation" in task for task in selected_tasks.values()):
+                            relaxation_protocols.append(bundle.plan["analysis_protocol"])
                     topics.update(bundle.plan.get("research_topics", []))
                     for task in selected_tasks.values():
                         identifier, kind = task["id"], task["kind"]
-                        if kind == "pair":
+                        if kind == "pair" and "relaxation" not in task:
                             explicit_pairs = True
-                        topics.update(r for r in task["roles"] if r in ("scaling", "numerics", "matched", "population"))
+                        topics.update(r for r in task["roles"] if r in ("scaling", "numerics", "matched", "population", "matched_relaxation"))
                         if "effects" in task["roles"]:
                             topics.add("recommendation")
                         scientific_task = {k: v for k, v in task.items() if k != "roles"}
@@ -264,11 +267,27 @@ def _compose_sources(sources, destination, *, force):
             documents = {key: all_digests[key] for key in wanted}
         if not protocols:
             protocols = [bundle.plan["analysis_protocol"]]
-        protocols.sort(key=fingerprint)
+        # Keep a uniform scan's clock separate from the matched terminal-median clock.
+        protocols.sort(key=lambda p: ("relaxation" in p, fingerprint(p)))
         protocol = dict(protocols[0])
         for other in protocols[1:]:
             if any(protocol.get(k) != other.get(k) for k in STATISTICAL_PROTOCOL):
                 raise ProtocolError("source statistical analysis protocols differ")
+        if relaxation_protocols:
+            windows = []
+            for source_protocol in relaxation_protocols:
+                window = dict(source_protocol["relaxation"])
+                for key in ("primary_clock", "primary_reference", "uncertainty_unit", "population_stop_policy",
+                            "population_max_steps", "population_claim", "measure_stopping"):
+                    # A recomposed bundle may carry only the scan's settings at the top level.
+                    if key not in window:
+                        window[key] = source_protocol[key]
+                windows.append(window)
+            if len({fingerprint(item) for item in windows}) != 1:
+                raise ProtocolError("incompatible matched relaxation analysis windows")
+            protocol["relaxation"] = windows[0]
+        else:
+            protocol.pop("relaxation", None)
         protocol["prefix_taus"] = sorted({float(t) for p in protocols for t in p.get("prefix_taus", [])})
         protocol["confidence_radii"] = sorted({t["parameters"]["epsilon"] for t in tasks.values()})
         if len({fingerprint(p.get("numerical_baseline")) for p in numerical_protocols}) > 1:

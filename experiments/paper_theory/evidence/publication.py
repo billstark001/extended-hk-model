@@ -1,7 +1,7 @@
 """Publication layouts selected from scientific tables, independently of batches."""
 
-from math import isfinite
 import inspect
+from math import isfinite
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,10 +10,9 @@ from common.io.json import atomic_json, sha
 from theory.energy_statistics import conditional_energy_gap_statistics
 from theory.scaling import energy_curve_comparison
 
-from .figure_style import publication_style
+from .figure_style import LAYOUTS, publication_style
 from .figures import Analysis
 
-LAYOUTS = ("scaling", "recommendation", "matched", "numerical_controls", "response_factors", "population_micro", "population_release")
 IDENTITY_SELECTORS = {"initial_specification", "request_specification", "producer_cohort",
                       "micro_producer", "pair_producer", "initial_hash", "initial", "observation", "tau"}
 
@@ -39,11 +38,15 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     """Render supported layouts and authenticate their selected observations."""
     from .exploration import plot as energy_plot
     from .figures import numerical_controls, scaling
-    from .matched_figures import CURVES, AREAS, render as matched
-    from .selected_figures import recommendation, response_factors
-    from .micro_population_figures import STRUCTURE, VARIATION, render as micro_population
-    from .population_release import PROCESS_TABLE, GROUP_TABLE, SUMMARY_TABLE
+    from .matched_figures import AREAS, CURVES
+    from .matched_figures import render as matched
+    from .micro_population_figures import STRUCTURE, VARIATION
+    from .micro_population_figures import render as micro_population
+    from .population_release import GROUP_TABLE, PROCESS_TABLE, SUMMARY_TABLE
     from .population_release_figures import render_tables as population_release
+    from .relaxation_figures import render as relaxation
+    from .relaxation_figures import select_comparison
+    from .selected_figures import recommendation, response_factors
 
     data = Analysis(directory)
     output = Path(output).resolve() if output else data.root / "figures"
@@ -59,6 +62,9 @@ def plot(directory, output=None, *, figures=None, parameters=None,
         "population_micro": "population" in roles and data.has(STRUCTURE) and data.has(VARIATION),
         "population_release": "population" in roles and all(data.has(name) for name in (PROCESS_TABLE, GROUP_TABLE, SUMMARY_TABLE)),
     }
+    selection, methods = select_comparison(data, parameters)
+    available["matched_relaxation"] = "micro" in methods and bool({"fixed", "moving"} & methods)
+    available["rewiring_eligibility"] = {"micro", "moving", "edge_stock", "receiver"} <= methods
     requested = list(dict.fromkeys(figures)) if figures is not None else [
         name for name in LAYOUTS if name != "response_factors" and available[name]
     ]
@@ -80,7 +86,8 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             raise ValueError(f"{name} requires its selected scientific analysis tables; run analyze first")
     files: set[str] = set()
     energy_inputs: dict[str, str] = {}
-    if figures is None and (not requested or set(requested) - {"population_micro", "population_release"}):
+    standalone = {"population_micro", "population_release", "matched_relaxation", "rewiring_eligibility"}
+    if figures is None and ((not requested and roles != {"matched_relaxation"}) or set(requested) - standalone):
         energy_plot(directory, output)
         from common.io.json import read_json
 
@@ -98,6 +105,10 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             tables = {name: data.rows(name, None) for name in ("mean_release", "recommendation")}
             rendered["recommendation"] = recommendation(tables, output, parameters=parameters)
             files.update(("recommendation.pdf", "recommendation.png"))
+        for layout in ("matched_relaxation", "rewiring_eligibility"):
+            if layout in requested:
+                rendered[layout] = relaxation(data, output, layout, selection, methods)
+                files.update(rendered[layout]["files"])
         if "matched" in requested:
             tables = {name: data.rows(name, None) for name in (CURVES, AREAS)}
             rendered["matched"] = matched(tables, output, parameters=parameters)
@@ -125,10 +136,12 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     for stem in captions:
         relative = Path(stem).relative_to(output).as_posix()
         files.update(relative + suffix for suffix in (".pdf", ".png", ".txt"))
-    sources = (Path(__file__), Path(__file__).with_name("figures.py"), Path(__file__).with_name("figure_style.py"),
+    sources: tuple[Path, ...] = (Path(__file__), Path(__file__).with_name("figures.py"), Path(__file__).with_name("figure_style.py"),
                Path(__file__).with_name("rate_grid_plots.py"), Path(__file__).with_name("matched_figures.py"),
                Path(__file__).with_name("selected_figures.py"), Path(__file__).with_name("exploration.py"),
                Path(__file__).with_name("micro_population_figures.py"), Path(__file__).with_name("population_release_figures.py"))
+    if set(rendered) & {"matched_relaxation", "rewiring_eligibility"}:
+        sources += (Path(__file__).with_name("relaxation_figures.py"),)
     manifest = {
         "schema": 1, "plan_fingerprint": data.plan["plan_fingerprint"],
         "analysis_manifest_sha256": sha(data.root / "analysis_manifest.json"),

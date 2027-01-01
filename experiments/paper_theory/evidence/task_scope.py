@@ -10,7 +10,7 @@ from theory.parameters import Parameters
 from .selection import PARAMETERS, TASK_FILTERS, parse_assignments
 
 T = TypeVar("T", bound=Mapping[str, Any])
-COORDINATES = PARAMETERS | TASK_FILTERS | {"kind", "id"}
+COORDINATES = PARAMETERS | TASK_FILTERS | {"kind", "id", "eligibility"}
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,8 @@ class TaskScope:
             coordinates = {**defaults, **task.get("parameters", {}), **{
                 name: task[name] for name in TASK_FILTERS | {"kind", "id"} if name in task
             }}
+            if "relaxation" in task:
+                coordinates["eligibility"] = task["relaxation"]["eligibility"]
             if all(coordinates.get(name) in values for name, values in self.where.items()):
                 selected.append(task)
         if not selected:

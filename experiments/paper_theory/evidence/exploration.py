@@ -5,6 +5,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.artist import Artist
 
 from common.io.json import atomic_json, fingerprint, sha
 from common.plotting.figures import save
@@ -52,7 +53,7 @@ def plot(directory, output=None):
         groups[coordinate][identity] = (label, time, values, micro)
 
     for task in bundle.tasks.values():
-        if task["id"] not in bundle.manifest["records"]:
+        if "relaxation" in task or task["id"] not in bundle.manifest["records"]:
             continue
         if task["kind"] == "measure":
             case = bundle.case(task, fields=False)
@@ -94,13 +95,13 @@ def plot(directory, output=None):
                 ax.set(xlabel="Scaled time tau", ylabel="Energy")
                 ax.set_title(title + " / " + channel + "\n" + detail, fontsize=9)
                 ax.grid(alpha=.2)
-        legend = {}
+        legend: dict[str, Artist] = {}
         for ax in axes.ravel():
             handles, legend_labels = ax.get_legend_handles_labels()
             legend.update(zip(legend_labels, handles))
         from textwrap import fill
 
-        fig.legend(legend.values(), [fill(label, 65) for label in legend],
+        fig.legend(list(legend.values()), [fill(label, 65) for label in legend],
                    loc="lower center", fontsize=7, ncol=2)
         fig.tight_layout(rect=(0, 1.35 / fig.get_figheight(), 1, 1))
         name = f"energy_{start // 4 + 1:03d}"

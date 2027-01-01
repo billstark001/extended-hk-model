@@ -11,7 +11,7 @@ from typing_extensions import NotRequired, TypedDict
 from common.types import Backend, RuntimeBinding, ScientificSources
 from theory.types import ReleaseProtocol, Task
 
-MainTopic: TypeAlias = Literal["recommendation", "scaling", "numerics", "matched", "population", "network_snapshot"]
+MainTopic: TypeAlias = Literal["matched_relaxation", "recommendation", "scaling", "numerics", "matched", "population", "network_snapshot"]
 MainProfile: TypeAlias = Literal[
     "main",
     "main_smoke",
@@ -21,6 +21,8 @@ MainProfile: TypeAlias = Literal[
     "scaling",
     "numerics",
     "matched",
+    "matched_relaxation",
+    "smoke_matched_relaxation",
     "population",
     "population_micro",
     "smoke_recommendation",
@@ -42,7 +44,7 @@ MainProfile: TypeAlias = Literal[
     "main_population",
     "main_smoke_population",
 ]
-MainRole: TypeAlias = Literal["effects", "scaling", "numerics", "closure", "matched", "population", "network_snapshot"]
+MainRole: TypeAlias = Literal["matched_relaxation", "effects", "scaling", "numerics", "closure", "matched", "population", "network_snapshot"]
 
 
 class NumericalBaseline(TypedDict):
@@ -79,6 +81,7 @@ class AnalysisProtocol(ReleaseProtocol):
     adaptive_measure_stopping: bool
     maximum_horizon_tau: float
     measure_stopping: str
+    relaxation: NotRequired[dict[str, Any]]
 
 
 class TaskSubset(TypedDict):

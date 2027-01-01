@@ -1,7 +1,6 @@
 """Offline assembly from this design's frozen records, without historical inputs."""
 
 import inspect
-import json
 import shutil
 from collections import defaultdict
 from pathlib import Path
@@ -19,6 +18,7 @@ from common.storage.documents import DocumentStore
 from theory.energy_statistics import conditional_energy_gap_statistics
 from theory.release import release_clock
 from theory.release.ensemble import clock_statistics, plateau_check
+from theory.runtime.completed import micro_endpoint
 from theory.scaling import curve_distance, energy_curve_comparison, residual_area_comparison
 from theory.types import MicroFrame, PairFrame, ResolvedMicroRecord
 from theory.validation import compare_fields
@@ -27,15 +27,14 @@ from ..scaling.analyze import scaling_rows
 from ..types import EvidenceReport
 from . import solver_observations
 from .bundle import Bundle, export_raw
-from .storage import DATABASE
 from .observations import (
     Tables,
     actual_fields,
     comparison_fields,
     independent_observations,
+    matched_bands,
     micro_population_observations,
     micro_variation_components,
-    matched_bands,
     population_variation,
     representative_fields,
 )
@@ -46,11 +45,10 @@ from .peak_observations import (
     matched_peak_bands,
     peak_comparison,
 )
+from .population_release import analysis_tables as population_release_tables
+from .population_release import excess_concordance, process_observation, summaries, tail_count
 from .solver_observations import METHOD_KEYS, method_identity
-from .population_release import (
-    analysis_tables as population_release_tables, excess_concordance, process_observation, summaries, tail_count,
-)
-from theory.runtime.completed import micro_endpoint
+from .storage import DATABASE
 
 KEYS = (
     "dynamics",
@@ -588,11 +586,11 @@ def merge_tables(parts, destination):
 
 
 def code_identity(functions):
+    from common.io.tables import parse_csv_scalar
     from common.numerics.distributions import hellinger
+    from common.storage import documents as document_codec
     from theory import variation
 
-    from common.io.tables import parse_csv_scalar
-    from common.storage import documents as document_codec
     from . import storage as observation_storage
 
     libraries = (
@@ -973,8 +971,16 @@ def compute_analysis(directory, output, *, force):
                     "code": code_identity((population_release_tables, process_observation, summaries,
                                            excess_concordance, tail_count, micro_endpoint)),
                 }, produce_release))
+        relaxation_sources = []
+        if "relaxation" in protocol:
+            from .relaxation_analysis import aggregate, materialize
+
+            blocks, relaxation_sources = materialize(bundle, cache, code_identity)
+            parts.extend(blocks)
         merge_tables(parts, stage)
         clocks = list(stage.rows("mean_release")) if "mean_release" in stage.names() else []
+        if relaxation_sources:
+            aggregate(stage, blocks, plan, clocks)
         for name, values in (
             ("recommendation", recommendation_rows(clocks)),
             (
@@ -1034,19 +1040,29 @@ def compute_analysis(directory, output, *, force):
             "initial_and_process_controls": "passed",
             "claim_scope": "finite-window response, conditional validation, finite-N structure and variability",
         }
+        if relaxation_sources:
+            if "relaxation_comparisons" in stage.names():
+                summary["matched_comparisons"] += sum(1 for _ in stage.rows("relaxation_comparisons"))
+            if "relaxation_clocks" in stage.names():
+                summary["conditional_cohorts"] += sum(r["model"] == "micro" for r in stage.rows("relaxation_clocks"))
+            summary["claim_scope"] = "Finite-window conditional response and eligibility ablations on shared initial states"
         stage.publish(namespace="theory-analysis", key="tables")
         atomic_json(output / "report.json", summary)
         (output / "report.md").write_text(
             f"# Theory analysis\n\nProfile: {plan['profile']}; completed {summary['completed']}/{summary['planned']}.\n\n"
             "experiment.sqlite preserves recorded scalar trajectories, actual time grids, native fields and scientific identities. "
             "Provenance paths are never read by plot.\n\n"
-            "Typed document tables contain conditional bootstrap curves, finite-window own-reference areas, numerical comparisons, "
+            + ("Matched relaxation uses whole-process bootstrap draws paired across policies. Only confirmed stationary "
+               "stops may hold energies and cumulative budgets to the analysis horizon. Snapshot, terminal peak and "
+               "plateau diagnostics use actual observations. The eligibility ablations cover their short window only.\n\n"
+               if relaxation_sources else "")
+            + ("Typed document tables contain conditional bootstrap curves, finite-window own-reference areas, numerical comparisons, "
             "population structure and weighted CDF variation components. W/I/B² intervals are LOIO ranges, not 95% CIs. "
             "Negative corrections and near-consensus branches are retained. Structure intervals resample whole initial groups.\n\n"
             "Pure microscopic population tables use each process's actual terminal step; fixed-step summaries require "
             "every selected process to have a recorded observation. Missing later snapshots after early halts are reported "
-            "in micro_population_coverage, without carrying terminal states forward.\n\n"
-            f"Incremental cache: {cache.hits} reused, {cache.computed} computed blocks. "
+            "in micro_population_coverage, without carrying terminal states forward.\n\n" if tasks else "")
+            + f"Incremental cache: {cache.hits} reused, {cache.computed} computed blocks. "
             "Input hashes, scientific code and analysis protocols determine reuse. --force recomputes all blocks.\n",
             encoding="utf-8",
         )
@@ -1056,6 +1072,7 @@ def compute_analysis(directory, output, *, force):
         from . import observations
 
         sources = [Path(__file__), Path(bundle_module.__file__), Path(observations.__file__), Path(variation.__file__)]
+        sources.extend(relaxation_sources)
         atomic_json(
             output / "analysis_manifest.json",
             {

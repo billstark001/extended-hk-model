@@ -144,7 +144,7 @@ def _selected_task(
         raise ValueError("population parts derive their initial state from the shared microscopic generator")
     parameters.validate()
     options = deepcopy(source.get("request_options", {}))
-    if "stopping" in options:
+    if "stopping" in options and "relaxation" not in source:
         from .main_design import stopping_options
 
         options["stopping"] = stopping_options(parameters)
@@ -163,7 +163,8 @@ def _selected_task(
     if part in ("micro", "pair"):
         if any(name.startswith("initial_") for name in options):
             raise ValueError("population parts derive their initial state from the shared microscopic generator")
-        options.pop("stopping", None)
+        if "relaxation" not in source:
+            options.pop("stopping", None)
     task = {name: deepcopy(value) for name, value in source.items() if name not in ("id", "roles", "execution")}
     task.update(kind=part, parameters=parameters.to_dict(), request_options=options)
     if part == "micro":
