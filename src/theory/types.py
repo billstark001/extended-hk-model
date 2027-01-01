@@ -83,6 +83,12 @@ class MicroStoppingOptions(TypedDict):
     """Explicit microscopic stopping; absence preserves frozen fixed windows."""
 
     mode: Literal["ehk_natural"]
+    minimum_steps: NotRequired[int]
+
+
+class RelaxationOptions(TypedDict):
+    eligibility: Literal["observed", "finite", "edge_stock", "receiver"]
+    detail_steps: int
 
 
 class TaskSpecification(MicroTaskFields):
@@ -99,6 +105,7 @@ class _TaskIdentity(TypedDict):
     parameters: ParametersData
     request_options: MeasureOptions
     roles: list[str]
+    relaxation: NotRequired[RelaxationOptions]
 
 
 class MeasureTask(_TaskIdentity):
@@ -187,6 +194,8 @@ class _StateFields(TypedDict, total=False):
     discordant: float
     budget_rewire: float
     budget_motion: float
+    eligible_fraction: float
+    moving_ledger: dict[str, Any]
 
 
 class PairFrame(_StateFields):
@@ -211,6 +220,7 @@ class MicroFrame(_StateFields):
     exact_discordant: NotRequired[float]
     projected: NotRequired[bool]
     microscopic_opinions: NotRequired[FloatVector]
+    microscopic_targets: NotRequired[NDArray[np.int32] | Sequence[int]]
 
 
 class PairTrace(TypedDict):
@@ -229,6 +239,7 @@ class _MicroIdentity(TypedDict):
     projection_l1: float
     stopping: NotRequired[dict[str, Any]]
     checkpoint: NotRequired[dict[str, Any]]
+    relaxation: NotRequired[dict[str, Any]]
 
 
 class SharedPairResult(_MicroIdentity):
@@ -304,6 +315,7 @@ class PopulationRequest(PopulationPolicies):
     micro_options: dict[str, int | float]
     compact_records: bool
     checkpoint_dir: NotRequired[str]
+    relaxation: NotRequired[RelaxationOptions]
     micro_stopping: NotRequired[MicroStoppingOptions]
 
 

@@ -94,6 +94,12 @@ func init() {
 		if f.MicroscopicOpinions != nil {
 			fields["microscopic_opinions"] = f.MicroscopicOpinions
 		}
+		if f.MicroscopicTargets != nil {
+			fields["microscopic_targets"] = f.MicroscopicTargets
+		}
+		if f.HasBudgets {
+			fields["budget_rewire"], fields["budget_motion"] = f.BudgetRewire, f.BudgetMotion
+		}
 		if f.Projected {
 			fields["node_energy"], fields["edge_energy"] = f.NodeEnergy, f.EdgeEnergy
 			fields["reference_energy"], fields["variance"], fields["discordant"] = f.ReferenceEnergy, f.Variance, f.Discordant

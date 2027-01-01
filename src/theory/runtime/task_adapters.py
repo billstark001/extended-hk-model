@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, cast
 
+import numpy as np
+
 from common.experiments.execution import TaskAdapter
 from common.experiments.plans import freeze_manifest
 from common.io.json import fingerprint, sha
@@ -19,6 +21,7 @@ from theory.runtime import measure
 from theory.runtime.archives import save_result
 from theory.runtime.completed import cached, conservation
 from theory.runtime.population import binary_result, pair_identity, population_request
+from theory.runtime.relaxation import validate_relaxation
 from theory.types import MeasureTask, MicroTask, PairRecord, PairTask, PairTrace, PredictionTask, SharedPairResult
 
 
@@ -130,6 +133,8 @@ class _PopulationRecordAdapter(TaskAdapter, ABC):
         return self.check(path, task, self.record_kind)
 
     def save_result(self, task, result):
+        if "relaxation" in task:
+            validate_relaxation(task, result)
         self.commit(self.directory / (task["id"] + ".msgpack.lz4"), task, result)
 
     @abstractmethod
@@ -189,6 +194,17 @@ class PopulationAdapter(_PopulationRecordAdapter):
                 self.read(lambda: checkpoints.mkdir(parents=True, exist_ok=True))
                 payload["checkpoint_dir"] = str(checkpoints.resolve())
             result = binary_result(self.binary, {**payload, "kind": "micro_only"}, self.store, self.directory)
+            if "relaxation" in task:
+                # Preserve Go float vectors, compress integer histograms as typed columns.
+                for key, values in result["relaxation"].items():
+                    if isinstance(values, list):
+                        result["relaxation"][key] = np.asarray(values, dtype=np.int32)
+                for frame in result["frames"] or []:
+                    if "microscopic_targets" in frame:
+                        frame["microscopic_targets"] = np.asarray(frame["microscopic_targets"], dtype=np.int32)
+                checkpoint = result["checkpoint"]
+                # Checkpoint readers resolve from the dataset that owns micro/raw and micro/checkpoints.
+                checkpoint["path"] = Path(checkpoint["path"]).relative_to(self.directory.parent.parent.resolve()).as_posix()
             for name in ("pair", "pair_ref", "pair_diagnostics", "pair_frames_fingerprint"):
                 cast(dict[str, Any], result).pop(name, None)
             return result

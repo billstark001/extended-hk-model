@@ -121,6 +121,7 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
     """Export authenticated observations to one lossless SQLite experiment store."""
     from common.io.records import content_fingerprint, read_record, record_path
     from theory.runtime.records import read_micro
+    from theory.runtime.relaxation import validate_relaxation
 
     from .storage import DATABASE, ObservationStore, write_frames, write_matrices, write_series, write_structured
 
@@ -207,6 +208,8 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                 if record["task"] != task or task.get("execution") != "pair_only":
                     raise ProtocolError("raw pair task/plan mismatch")
                 result, pair = record["result"], record["result"]["pair"]
+                if "relaxation" in task:
+                    validate_relaxation(task, result)
                 entry = {**write_frames(store, pair["frames"], p["alpha"], p["bins"]),
                          "kind": kind, "initial_hash": result["initial_hash"], "diagnostics": pair["diagnostics"],
                          "frames_fingerprint": content_fingerprint(pair["frames"]),
@@ -224,6 +227,9 @@ def export_raw(source, destination, *, force=False, kinds=None, resolve_pairs=Tr
                 initial_hashes[(p["population"], task["initial_seed"])].add(result["initial_hash"])
                 entry = {**write_frames(store, result["frames"], p["alpha"], p["bins"]),
                          "kind": kind, "initial_hash": result["initial_hash"]}
+                if "relaxation" in task:
+                    validate_relaxation(task, result)
+                    entry["relaxation"] = write_series(store, result["relaxation"])
                 for name in ("stopping", "checkpoint"):
                     if name in result:
                         entry[name] = json_value(result[name])
@@ -534,11 +540,16 @@ class Bundle:
 
         predictions = defaultdict(list)
         for task in self.tasks.values():
+            # Split budgets use different stop times and dedicated short-window joins.
+            if "relaxation" in task:
+                continue
             if task["kind"] == "pair" and task["id"] in self.manifest["records"]:
                 predictions[identity(task, self.manifest["records"][task["id"]])].append(task)
         result = {}
         explicit_pairs = bool(self.manifest.get("explicit_pair_sources"))
         for task in self.tasks.values():
+            if "relaxation" in task:
+                continue
             if task["kind"] != "micro" or task["id"] not in self.manifest["records"]:
                 result[task["id"]] = {**task}
                 if task["kind"] == "pair" and task["id"] in self.manifest.get("record_bindings", {}):
@@ -677,6 +688,8 @@ class Bundle:
         pair_id = None if task.get("unpaired") else task.get("pair_id", entry.get("pair_id"))
         result = {"initial_hash": entry["initial_hash"], "frames": self.frames(entry, fields)}
         result.update({name: entry[name] for name in ("stopping", "checkpoint") if name in entry})
+        if "relaxation" in entry:
+            result["relaxation"] = self.read_document(entry["relaxation"])
         if pair_id is None:
             return {"task": task, "micro_task": self.tasks[source_id], "result": result}
         cached = pair_cache if pair_cache is not None else {}

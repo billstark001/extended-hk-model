@@ -15,6 +15,7 @@ from common.types import PathInput
 from theory.types import ConservationDiagnostics, MicroRecord, PairTask, Task, TaskKind
 
 from .records import read_micro
+from .relaxation import micro_limits, validate_relaxation
 
 
 def conservation(diagnostics: ConservationDiagnostics) -> None:
@@ -55,13 +56,12 @@ def micro_endpoint(task: Mapping[str, Any], result: Mapping[str, Any]) -> float:
     maximum = math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12)
     if "micro_stopping" not in task:
         return float(maximum * p["dt"])
-    if task["micro_stopping"] != {"mode": "ehk_natural"} or task.get("execution") != "micro_only":
-        raise ValueError("invalid microscopic stopping contract")
+    minimum, limit = micro_limits(task)
     stop = result.get("stopping", {})
     executed, stable = stop.get("executed_steps"), stop.get("stable_steps")
     if (
-        maximum > 20_000 or stop.get("mode") != "ehk_natural" or stop.get("max_steps") != maximum
-        or not isinstance(executed, int) or isinstance(executed, bool) or not 1 <= executed <= maximum
+        maximum > limit or stop.get("mode") != "ehk_natural" or stop.get("max_steps") != maximum
+        or not isinstance(executed, int) or isinstance(executed, bool) or not minimum <= executed <= maximum
         or not isinstance(stable, int) or isinstance(stable, bool) or not 0 <= stable <= executed
     ):
         raise ValueError("missing or invalid microscopic stopping evidence")
@@ -135,6 +135,8 @@ def cached(path: PathInput, task: Task | PairTask, kind: TaskKind) -> bool:
             endpoint = micro_endpoint(task, result) if kind == "micro" else (
                 math.ceil(p["horizon"] / (p["alpha"] * p["dt"]) - 1e-12) * p["dt"]
             )
+            if "relaxation" in task:
+                endpoint = validate_relaxation(task, result)
             if kind == "micro" and task.get("execution") == "micro_only":
                 if any(
                     name not in frame

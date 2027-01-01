@@ -90,7 +90,7 @@ func project(ops []float64, g *simple.DirectedGraph, b int) ([]float64, []float6
 	bins := make([]int, len(ops))
 	inv := 1 / float64(len(ops))
 	for i, x := range ops {
-		bins[i] = max(0, min(b-1, int((x+1)*float64(b)/2)))
+		bins[i] = opinionBin(x, b)
 		rho[bins[i]] += inv
 	}
 	for u := range ops {
@@ -205,6 +205,8 @@ type MicroFrame struct {
 	ExactDiscordant     float64   `json:"exact_discordant"`
 	Projected           bool      `json:"projected"`
 	MicroscopicOpinions []float64 `json:"microscopic_opinions,omitempty"`
+	MicroscopicTargets  []int     `json:"microscopic_targets,omitempty"`
+	HasBudgets          bool      `json:"-"`
 }
 
 // MicroResult pairs one physical microscopic start with its projected trace.
@@ -219,6 +221,7 @@ type MicroResult struct {
 	Outcome      *MicroOutcome       `json:"outcome,omitempty"`
 	Stopping     *microStopResult    `json:"stopping,omitempty"`
 	Checkpoint   *microCheckpointRef `json:"checkpoint,omitempty"`
+	Relaxation   *relaxationSeries   `json:"relaxation,omitempty"`
 }
 
 type microStopResult struct {
@@ -241,8 +244,8 @@ type microCheckpointRef struct {
 func runMicro(t Task) (MicroResult, error) {
 	var out MicroResult
 	naturalStop := t.MicroStopping != nil
-	if naturalStop && (t.MicroStopping.Mode != "ehk_natural" || t.Kind != "micro_only" || t.Request.Steps > 20000) {
-		return out, fmt.Errorf("EHK natural stopping requires micro_only and at most 20000 completed updates")
+	if err := validateRelaxation(t); err != nil {
+		return out, err
 	}
 	if t.InitialRNG != "shared" && t.InitialRNG != "split" {
 		return out, fmt.Errorf("initial_rng must be shared or split")
@@ -311,7 +314,11 @@ func runMicro(t Task) (MicroResult, error) {
 		}
 		out.ProjectionL1 = adj
 		if t.Kind != "micro_only" {
-			out.Pair, err = kinetic.TraceFromState(t.Request, kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets})
+			options := kinetic.TraceOptions{InitialState: &projection, PhysicalStep: 1, SnapshotSteps: t.SnapshotSteps, EnergyBudgets: t.Budgets}
+			if t.Relaxation != nil {
+				options.RewiringEligibility = t.Relaxation.Eligibility
+			}
+			out.Pair, err = kinetic.TraceFromState(t.Request, options)
 			if err != nil {
 				return out, err
 			}
@@ -324,7 +331,7 @@ func runMicro(t Task) (MicroResult, error) {
 	if t.RecordPolicy == "population" {
 		for i := range out.Pair.Frames {
 			f := &out.Pair.Frames[i]
-			if !wanted[f.Step] && f.Step != t.Request.Steps {
+			if !wanted[f.Step] && f.Step != out.Pair.Diagnostics.ExecutedSteps {
 				f.Edge = nil
 				f.ProjectedEdge = nil
 				if t.CompactRecords {
@@ -342,6 +349,12 @@ func runMicro(t Task) (MicroResult, error) {
 	if err != nil {
 		return out, err
 	}
+	if t.Relaxation != nil {
+		out.Relaxation, err = observeRelaxation(t, m)
+		if err != nil {
+			return out, err
+		}
+	}
 	audits := map[int]bool{}
 	for _, k := range t.AuditSteps {
 		audits[k] = true
@@ -355,10 +368,11 @@ func runMicro(t Task) (MicroResult, error) {
 		}
 	}
 	rewires := 0
+	cumulativeRw := 0.0
 	for step := 0; step <= t.Request.Steps; step++ {
 		// Step updates SMP's original stability counter. Use its public halt
 		// predicate, including the strict >60 count, rather than reimplement it.
-		halted := naturalStop && m.NaturalStopReached()
+		halted := naturalStop && step >= t.MicroStopping.MinimumSteps && m.NaturalStopReached()
 		terminal := step == t.Request.Steps || halted
 		if out.Outcome != nil {
 			if err := out.Outcome.observe(step, t.Request.Dynamics.Influence, t.Request.Dynamics.Tolerance, m.Model.GetOpinions()); err != nil {
@@ -378,20 +392,22 @@ func runMicro(t Task) (MicroResult, error) {
 			}
 			out.Audits = append(out.Audits, a)
 		}
+		var opinions []float64
 		if wanted[step] || step == 0 || step%t.Request.RecordEvery == 0 || terminal {
+			opinions = m.Model.GetOpinions()
 			projected := !t.CompactRecords || wanted[step] || step == 0 || terminal
 			var edge []float64
 			f := kinetic.InspectionFrame{Time: float64(step), Step: step}
 			if projected {
 				var rho []float64
-				rho, edge = project(m.Model.GetOpinions(), m.Model.GetGraph(), t.Request.OpinionBins)
+				rho, edge = project(opinions, m.Model.GetGraph(), t.Request.OpinionBins)
 				f = kinetic.DescribeState(axis, rho, edge, t.Request.Dynamics.Tolerance, t.Request.OutDegree)
 				f.Time, f.Step = float64(step), step
 				if wanted[step] || terminal || t.RecordPolicy == "population" {
 					f.Rho, f.Edge = rho, edge
 				}
 			}
-			energy, err := observables.MeasureEnergy(m.Model.GetOpinions(), m.Model.GetGraph(), t.Request.Dynamics.Tolerance, 1)
+			energy, err := observables.MeasureEnergy(opinions, m.Model.GetGraph(), t.Request.Dynamics.Tolerance, 1)
 			if err != nil {
 				return out, err
 			}
@@ -408,7 +424,7 @@ func runMicro(t Task) (MicroResult, error) {
 			variance, discordant := 0.0, 0.0
 			if t.RecordPolicy == "population" {
 				mean := 0.0
-				ops := m.Model.GetOpinions()
+				ops := opinions
 				for _, x := range ops {
 					mean += x / float64(len(ops))
 				}
@@ -433,8 +449,18 @@ func runMicro(t Task) (MicroResult, error) {
 				}
 			}
 			frame := MicroFrame{InspectionFrame: f, ExactNodeEnergy: u, ExactEdgeEnergy: e, Rewires: rewires, MeanDegree: sum, ExactVariance: variance, ExactDiscordant: discordant, Projected: projected}
-			if terminal {
-				frame.MicroscopicOpinions = append([]float64(nil), m.Model.GetOpinions()...)
+			if terminal || (out.Relaxation != nil && projected) {
+				frame.MicroscopicOpinions = opinions
+			}
+			if out.Relaxation != nil {
+				frame.HasBudgets = true
+				frame.BudgetRewire = cumulativeRw
+				if step > 0 {
+					frame.BudgetMotion = e - out.Frames[0].ExactEdgeEnergy - cumulativeRw
+				}
+				if projected {
+					frame.MicroscopicTargets = snapshotTargets(m.Model.GetGraph(), len(opinions), t.Request.OutDegree)
+				}
 			}
 			out.Frames = append(out.Frames, frame)
 		}
@@ -465,8 +491,24 @@ func runMicro(t Task) (MicroResult, error) {
 			break
 		}
 		if step < t.Request.Steps {
-			rw, _ := m.Step()
+			if out.Relaxation != nil {
+				out.Relaxation.beginStep(t.Request.OutDegree)
+			}
+			rw, displacement := m.Step()
 			rewires += rw
+			if out.Relaxation != nil {
+				out.Relaxation.MaxDisplacement = append(out.Relaxation.MaxDisplacement, displacement)
+				out.Relaxation.StableSteps = append(out.Relaxation.StableSteps, m.StableSteps)
+				if rw > 0 {
+					// The committed graph evaluated at the pre-step opinions isolates
+					// real replacements independently of the subsequent motion.
+					frozen, err := observables.MeasureEnergy(opinions, m.Model.GetGraph(), t.Request.Dynamics.Tolerance, 1)
+					if err != nil {
+						return out, err
+					}
+					cumulativeRw += frozen.Edge - out.Frames[step].ExactEdgeEnergy
+				}
+			}
 		}
 	}
 	return out, nil

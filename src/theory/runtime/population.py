@@ -14,6 +14,7 @@ from theory.types import AdapterResult, MicroTask, PairIdentity, PopulationReque
 
 from .measure import measure_request
 from .protocol import POPULATION_POLICIES, task_line
+from .relaxation import micro_limits
 
 
 def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
@@ -50,12 +51,14 @@ def population_request(task: MicroTask | PredictionTask) -> PopulationRequest:
         "compact_records": True,
         **POPULATION_POLICIES,
     }
+    if "relaxation" in task:
+        payload["relaxation"] = task["relaxation"]
+        payload["budgets"] = True
     if task["kind"] == "micro" and "micro_stopping" in task:
         stopping = task["micro_stopping"]
-        if stopping != {"mode": "ehk_natural"} or task.get("execution") != "micro_only":
-            raise ValueError("EHK natural stopping requires an explicit micro_only task")
-        if raw["steps"] > 20_000:
-            raise ValueError("EHK microscopic experiments are capped at 20000 completed updates")
+        minimum, maximum = micro_limits(task)
+        if not minimum <= raw["steps"] <= maximum:
+            raise ValueError(f"EHK microscopic experiments require {minimum} to {maximum} completed updates")
         payload["micro_stopping"] = stopping
     return payload
 
