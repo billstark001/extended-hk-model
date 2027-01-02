@@ -6,7 +6,7 @@ from matplotlib.colors import LogNorm, Normalize
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
-from matplotlib.ticker import NullFormatter
+from matplotlib.ticker import LogLocator, NullFormatter
 
 from common.io.json import fingerprint
 
@@ -209,7 +209,11 @@ def draw_scaling(data, *, parameters=None, comparison_metric="relative_mean_abso
                       if (case["recommender"], case["steepness"]) == representative_law
                       and case["ratio"] == representative_rate)
     with plt.rc_context(publication_style()):
-        fig, axes = plt.subplots(2, 4, figsize=(7.1, 3.9), layout="constrained")
+        fig, axes = plt.subplots(2, 4, figsize=(7.1, 3.05), sharex="col", layout="constrained")
+        # Compare like quantities without suppressing the y ticks on any panel.
+        for group in (axes[:, 0], axes[:, 2], axes[:, 1::2].ravel()):
+            for other in group[1:]:
+                other.sharey(group[0])
         for row_index, rule in enumerate(RULES):
             for column, channel in ((0, "node"), (2, "edge")):
                 ax, error = axes[row_index, column:column + 2]
@@ -270,24 +274,19 @@ def draw_scaling(data, *, parameters=None, comparison_metric="relative_mean_abso
                         error.plot(updates, changes, "o-", color=color, ms=2.5)
                 ax.set_xscale("symlog", linthresh=1)
                 ax.set_xlim(0, horizon)
-                ax.set_xlabel(r"Scaled time $\tau$")
+                if row_index:
+                    ax.set_xlabel(r"Scaled time $\tau$")
+                    error.set_xlabel(r"Opinion-update rate $\alpha$")
                 ax.set_ylabel(r"$\mathcal{U}_\rho/\mathcal{E}_\star$" if channel == "node"
                               else r"$\mathcal{U}_E/\mathcal{E}_\star$")
                 ax.set_title(("HK" if rule == "hk" else "Deffuant") + " / " + channel)
-                error.set(xscale="log", xlabel=r"Opinion-update rate $\alpha$",
+                error.set(xscale="log",
                           ylabel="Mean energy gap (%)" if display_scale == 100. else "Integrated energy gap",
-                          title="Energy trajectory difference")
-                error_values = [value for line in error.lines for value in line.get_ydata() if np.isfinite(value)]
-                if error_values and min(error_values) == 0:
-                    positive = [value for value in error_values if value > 0]
-                    error.set_yscale("symlog", linthresh=min(positive) / 10 if positive else 1.)
-                    error.set_ylim(bottom=0)
-                elif error_values:
-                    error.set_yscale("log")
-                else:
+                          title=f"{channel.capitalize()} energy gap")
+                panel = [point for point in error_points if point["dynamics"] == rule and point["channel"] == channel]
+                if not any(point["display_value"] is not None for point in panel):
                     error.text(.5, .5, "Insufficient time coverage", transform=error.transAxes,
                                ha="center", va="center", color=".4", fontsize=7)
-                panel = [point for point in error_points if point["dynamics"] == rule and point["channel"] == channel]
                 if any(point["coverage_status"] != "complete" for point in panel):
                     counts = [f"epsilon={epsilon:g}: " + str(sum(point["coverage_status"] == "complete"
                               for point in panel if point["epsilon"] == epsilon)) + "/" +
@@ -296,7 +295,18 @@ def draw_scaling(data, *, parameters=None, comparison_metric="relative_mean_abso
                                va="top", fontsize=6, color=".35")
                 updates = alphas[1:]
                 error.set_xticks(updates, [f"{alpha:g}" for alpha in updates])
-                error.tick_params(axis="x", labelsize=6.5, rotation=35 if len(updates) > 4 else 0)
+                error.tick_params(axis="x", labelsize=6.5, rotation=35 if len(updates) > 5 else 0)
+        for ax in axes[0]:
+            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
+        gaps = [p["display_value"] for p in error_points if p["display_value"] is not None]
+        gap_axis = axes[0, 1]
+        if gaps and min(gaps) == 0:
+            positive = [value for value in gaps if value > 0]
+            gap_axis.set_yscale("symlog", linthresh=min(positive) / 10 if positive else 1.)
+            gap_axis.set_ylim(bottom=0)
+        elif gaps:
+            gap_axis.set_yscale("log")
+            gap_axis.yaxis.set_major_locator(LogLocator(numticks=8))
         decorate(axes)
         handles: list[Line2D | Patch] = [Line2D([], [], color=color, label=rf"$\epsilon={epsilon:g}$")
                                       for epsilon, color in zip(epsilons, colors)]
@@ -305,8 +315,8 @@ def draw_scaling(data, *, parameters=None, comparison_metric="relative_mean_abso
                     Patch(facecolor=".5", alpha=.22, label=f"Range of {len(alphas)} updates")]
         if window_policy == "pair_max_last_value":
             handles.append(Line2D([], [], color=".3", ls=":", label="Last-value continuation"))
-        fig.legend(handles=handles, loc="outside lower center", ncol=4 if window_policy == "pair_max_last_value" else 3,
-                   frameon=False)
+        fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False,
+                   columnspacing=1.2, handlelength=1.6, handletextpad=.5)
     caption = (
         f"Decreasing-update comparison; {cohort_label(chosen)}; {tolerance_caption(rows)}. "
         "Rows: HK and Deffuant; columns: raw node energy, "

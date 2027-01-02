@@ -528,6 +528,18 @@ def test_scaling_includes_alpha_008_and_reports_actual_grid_and_update_range():
     assert fig.axes[1].get_ylabel() == "Mean energy gap (%)"
     assert max(fig.axes[1].lines[0].get_xdata()) == .08
     fig.canvas.draw()
+    for top, bottom in zip(fig.axes[:4], fig.axes[4:], strict=True):
+        assert top.get_xlim() == bottom.get_xlim()
+        assert not top.get_xlabel() and not top.get_xticklabels()
+        assert not any(tick.get_visible() for tick in top.get_xticklines(minor=False) + top.get_xticklines(minor=True))
+        assert bottom.get_xlabel() and bottom.get_xticklabels()
+    for indices in ((0, 4), (2, 6), (1, 3, 5, 7)):
+        reference = fig.axes[indices[0]]
+        for i in indices:
+            assert fig.axes[i].get_ylim() == reference.get_ylim()
+            assert fig.axes[i].get_yticklabels()
+    assert fig.axes[0].get_ylim() != fig.axes[2].get_ylim()
+    assert fig.axes[1].get_yscale() == "log"
     plt.close(fig)
     # Obsolete derived curve-gap tables must not affect a new area figure.
     # Both energy paths and errors use the explicitly selected scalar cohort.
@@ -692,4 +704,12 @@ def test_scaling_preserves_true_zero_area_changes_on_the_axis():
     assert all(point["metric_value"] == 0 and point["display_value"] == 0 for point in metadata["error_points"])
     assert fig.axes[1].get_yscale() == "symlog" and fig.axes[1].get_ylim()[0] == 0
     fig.canvas.draw()
+    plt.close(fig)
+
+    # A zero on the node side must also set the scale of the nonzero edge gaps.
+    cases["0.02"]["edge_energy"][2] += .1
+    fig, _, _ = draw_scaling(data)
+    assert fig.axes[3].get_yscale() == "symlog"
+    assert fig.axes[1].get_ylim() == fig.axes[3].get_ylim()
+    assert 0 < fig.axes[3].lines[0].get_ydata()[0] < fig.axes[3].get_ylim()[1]
     plt.close(fig)

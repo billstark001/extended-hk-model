@@ -116,7 +116,7 @@ def _inputs(data, benchmark, selected):
 
 
 def _axes(fig, lower):
-    y, height = (0.142, 0.296) if lower else (0.642, 0.304)
+    y, height = (0.142, 0.282) if lower else (0.647, 0.292)
     titles = (
         ("Node energy gap", "Node time factor", "Edge energy gap", "Edge time factor")
         if lower
@@ -219,7 +219,7 @@ def _legends(fig):
         fig.legend(
             handles=[handles[i] for i in (0, 2, 1, 3, 4, 5)],
             ncol=3,
-            bbox_to_anchor=(x, 0.518),
+            bbox_to_anchor=(x, 0.522),
             columnspacing=spacing,
             handlelength=length,
             labelspacing=0.38,
@@ -229,7 +229,7 @@ def _legends(fig):
         Line2D([], [], color=GRAY, label=label, ls="", marker=marker, ms=3.15)
         for marker, label in (("o", "Initial 0"), ("s", "Initial 1"), ("x", "Moving support"))
     ]
-    fig.legend(handles=keys, ncol=5, bbox_to_anchor=(0.5, 0.028), columnspacing=1.5, handlelength=1.63)
+    fig.legend(handles=keys, ncol=5, bbox_to_anchor=(0.5, 0.03), columnspacing=1.5, handlelength=1.63)
 
 
 def _draw(fig, grid, nodes, edges, factors, gaps):
@@ -290,7 +290,7 @@ def render(data, benchmark, output, selected):
         "savefig.bbox": None,
     }
     with plt.rc_context(style):
-        fig = plt.figure(figsize=(7.1, 4.62))
+        fig = plt.figure(figsize=(7.1, 3.86))
         try:
             _draw(fig, grid, nodes, edges, factors, gaps)
             save_figure(fig, stem.with_suffix(".pdf"), metadata={"CreationDate": None})

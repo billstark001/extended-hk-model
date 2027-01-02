@@ -20,30 +20,30 @@ def plot(directory, output=None):
     labels = {"fixed": "Fixed", "moving": "Moving"}
     fixed = next(row for row in summary["representatives"] if row["method"] == "fixed")
     with plt.rc_context(publication_style()):
-        fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.35), layout="constrained")
+        fig, axes = plt.subplots(1, 3, figsize=(5.325, 1.76), layout="constrained")
         ax = axes[0]
         any_increase = any(row["positive_energy_steps"] for row in rows)
         for method, marker in (("fixed", "o"), ("moving", "s")):
             selected = [row for row in rows if row["method"] == method and row["positive_energy_steps"]]
             ax.scatter([row["drawup_fraction"] * 100 for row in selected],
                        [row["longest_positive_run_tau"] for row in selected],
-                       s=12, marker=marker, color=colors[method], label=labels[method], linewidth=.4)
+                       s=4, marker=marker, color=colors[method], label=labels[method], linewidth=0, alpha=.75)
             example = next(row for row in summary["representatives"] if row["method"] == method)
             if example["positive_energy_steps"]:
                 ax.scatter([example["drawup_fraction"] * 100], [example["longest_positive_run_tau"]],
-                           s=35, facecolors="none", edgecolors=colors[method], linewidth=.65, zorder=3)
+                           s=18, facecolors="none", edgecolors=colors[method], linewidth=.5, zorder=3)
         ax.set(xscale="log", yscale="log", xlabel=r"Maximum rise $D_\uparrow$ ($\%$)",
-               ylabel=r"Longest rising interval $\Delta\tau$", title="Amplitude and persistence")
+               ylabel=r"Longest rise $\Delta\tau$")
         if not any_increase:
             ax.set(xlim=(1e-6, 10), ylim=(.01, max(.02, summary["horizon_tau"])))
             ax.text(.5, .5, "No recorded increase", transform=ax.transAxes, ha="center", fontsize=7)
-        ax.legend(frameon=False, loc="upper left", handletextpad=.4)
+        ax.legend(frameon=False, loc="upper left", handlelength=1, handletextpad=.4)
         ax = axes[1]
         for method in colors:
             ax.plot(curves[method + "_tau"], curves[method + "_energy_fraction"],
                     color=colors[method], ls=styles[method], label=labels[method])
         ax.set(xlim=(0, summary["horizon_tau"]), ylim=(0, 1.02), xlabel=r"$\tau$",
-               ylabel=r"$U_E(\tau)/U_E(0)$", title="Deffuant Opinion4")
+               ylabel=r"$U_E(\tau)/U_E(0)$", yticks=[0, .2, .4, .6, .8, 1])
         ax.text(.96, .9, r"$\epsilon=.2$, $r=10$", transform=ax.transAxes, ha="right", fontsize=7)
         ax = axes[2]
         if fixed["positive_energy_steps"]:
@@ -52,13 +52,16 @@ def plot(directory, output=None):
                                        ("budget_motion", r"$\Delta\sum M_n$", "#bd4e19")):
                 ax.plot(curves["fixed_window_tau"], curves["fixed_window_" + name + "_percent"],
                         label=label, color=color)
-            ax.legend(frameon=False, loc="upper left", handlelength=1.2, handletextpad=.4)
+            ax.legend(frameon=False, loc="upper left", handlelength=1.2, handletextpad=.4,
+                      borderpad=.1, labelspacing=.25)
         else:
             ax.text(.5, .5, "No recorded increase", transform=ax.transAxes, ha="center", fontsize=7)
         ax.axhline(0, lw=.4, color=".5")
-        ax.set(xlabel=r"$\tau$", ylabel=r"Change ($\%$ of $U_E(0)$)", title="Fixed-grid rising interval")
-        for i, ax in enumerate(axes):
-            ax.text(-.04, 1.06, f"({chr(97 + i)})", transform=ax.transAxes, fontsize=8)
+        ax.set(xlabel=r"$\tau$", ylabel=r"Change ($\%$ of $U_E(0)$)")
+        titles = ("(a) Rise and duration", "(b) Deffuant Opinion4", "(c) Fixed-grid rising interval")
+        for ax, title in zip(axes, titles, strict=True):
+            ax.set_title(title, loc="left", pad=4)
+            ax.tick_params(which="major", length=2.75, pad=2.25)
             ax.spines[["top", "right"]].set_visible(False)
             ax.grid(alpha=.12, linewidth=.4)
         save(fig, output / "channel_diagnostics")
