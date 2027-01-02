@@ -5,13 +5,14 @@ These renderers contain no observed data and never execute a model.
 
 from __future__ import annotations
 
-from common.io.tables import write_dict_rows
 from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, NullFormatter
+
+from common.io.tables import write_dict_rows
 
 COLORS = ("#555555", "#86b5d8", "#166da8", "#eba981", "#bd4e19")
 LABELS = ("Random", "Opinion1", "Opinion4", "Structure1", "Structure4")
@@ -76,7 +77,8 @@ def recommendation(tables, output, *, parameters=None):
     return metadata
 
 
-def response_factors(tables, output, *, parameters=None):
+def response_data(tables, *, parameters=None):
+    """Select matched all-process means once and derive paired time factors and raw-energy gaps."""
     from .rate_grid_plots import COHORT_FIELDS, cohort_label, field, select_plot_cohort, tolerance_metadata
 
     if "conditional_energy_gaps" not in tables:
@@ -110,35 +112,21 @@ def response_factors(tables, output, *, parameters=None):
     laws = [law for law in KERNELS if law in laws_present] + sorted(laws_present - set(KERNELS))
     if not {("random", 1), ("opinion_random", 4)}.issubset(laws_present):
         raise ValueError("response factors require both Random and Opinion4 in the selected scientific cohort")
-    markers = ("o", "s", "D", "v", "^", "P", "X")
-    initial_markers = {initial: markers[index % len(markers)] for index, initial in enumerate(initials)}
     policies = {row["window_policy"] for row in gap_rows}
     if len(policies) != 1:
         raise ValueError("response factors require one declared energy comparison window policy")
     policy, = policies
     horizons = sorted({row["comparison_horizon_tau"] for row in gap_rows})
-    window_caption = (
-        "Each pair uses T=max(observed endpoints), holding the shorter curve at its last recorded value; "
-        "this extension is not an observed tail. " if policy == "pair_max_last_value" else
-        "Every comparison uses its explicitly recorded common observation window without extending either trajectory. "
-    )
-    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.25), layout="constrained")
     derived, errors = [], []
     for rule in rules:
-        ri = RULES.index(rule)
-        for initial_index, initial in enumerate(initials):
-            marker = initial_markers[initial]
+        for initial in initials:
             for epsilon in epsilons:
                 common = dict(epsilon=epsilon, dynamics=rule, initial=initial)
                 baseline = one(rows, **common, recommender="random", steepness=1)
                 opinion = one(rows, **common, recommender="opinion_random", steepness=4)
-                x = epsilon + (ri - 0.5) * 0.015 + (initial_index - (len(initials) - 1) / 2) * 0.006
-                for ax, channel in zip(axes[:2], ("node", "edge")):
+                for channel in ("node", "edge"):
                     value = opinion[channel + "_mean"] / baseline[channel + "_mean"]
                     prediction = opinion["pair_" + channel + "_mean"] / baseline["pair_" + channel + "_mean"]
-                    color = (COLORS[2], COLORS[4])[ri]
-                    ax.plot(x, value, marker, color=color, ms=3.2)
-                    ax.plot(x + 0.005, prediction, "x", color=color, ms=3.2)
                     derived.append(
                         {
                             **common,
@@ -155,6 +143,73 @@ def response_factors(tables, output, *, parameters=None):
                     for channel in ("node", "edge"):
                         errors.append(dict(one(gap_rows, **common, recommender=rec, steepness=exponent,
                                                channel=channel)))
+    ratio_ranges = {
+        f"{epsilon:g}": {
+            channel: {
+                source: [
+                    min(
+                        row[source + "_factor"]
+                        for row in derived
+                        if row["epsilon"] == epsilon and row["channel"] == channel
+                    ),
+                    max(
+                        row[source + "_factor"]
+                        for row in derived
+                        if row["epsilon"] == epsilon and row["channel"] == channel
+                    ),
+                ]
+                for source in ("microscopic", "map")
+            }
+            for channel in ("node", "edge")
+        }
+        for epsilon in epsilons
+    }
+    return derived, errors, {
+        "selected_conditional_rows": len(rows),
+        "ratio_rows": len(derived),
+        "error_rows": len(errors),
+        "ratio_ranges": ratio_ranges,
+        "parameters": chosen,
+        **tolerance_metadata(rows),
+        "confidence_radii": epsilons,
+        "dynamics_present": rules,
+        "initial_states": initials,
+        "process_counts": sorted({row["processes"] for row in rows}),
+        "recommendation_laws": [list(law) for law in laws],
+        "configurations_per_channel_and_epsilon": len(rules) * len(initials) * len(laws),
+        "finite_error_rows": sum(bool(np.isfinite(row["relative_mean_absolute_gap"])) for row in errors),
+        "error_metric": "relative_mean_absolute_gap",
+        "stored_error_units": "fraction",
+        "display_error_units": "percent",
+        "comparison_scope": "all_processes_conditional_mean",
+        "window_policy": policy,
+        "comparison_horizons_tau": horizons,
+        "comparison_horizon_range_tau": [min(horizons), max(horizons)],
+        "selection": f"{cohort_label(chosen)}; N={chosen.get('population')}; r={chosen.get('ratio')}; alpha={chosen.get('alpha')}; {len(initials)} initial states; all processes retained without terminal peak selection",
+    }
+
+
+def response_factors(tables, output, *, parameters=None):
+    derived, errors, metadata = response_data(tables, parameters=parameters)
+    epsilons, rules = metadata["confidence_radii"], metadata["dynamics_present"]
+    initials, laws = metadata["initial_states"], metadata["recommendation_laws"]
+    policy = metadata["window_policy"]
+    markers = ("o", "s", "D", "v", "^", "P", "X")
+    initial_markers = {initial: markers[index % len(markers)] for index, initial in enumerate(initials)}
+    window_caption = (
+        "Each pair uses T=max(observed endpoints), holding the shorter curve at its last recorded value; "
+        "this extension is not an observed tail. " if policy == "pair_max_last_value" else
+        "Every comparison uses its explicitly recorded common observation window without extending either trajectory. "
+    )
+    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.25), layout="constrained")
+    for row in derived:
+        ri = RULES.index(row["dynamics"])
+        initial_index = initials.index(row["initial"])
+        x = row["epsilon"] + (ri - 0.5) * 0.015 + (initial_index - (len(initials) - 1) / 2) * 0.006
+        color = (COLORS[2], COLORS[4])[ri]
+        ax = axes[0 if row["channel"] == "node" else 1]
+        ax.plot(x, row["microscopic_factor"], initial_markers[row["initial"]], color=color, ms=3.2)
+        ax.plot(x + 0.005, row["map_factor"], "x", color=color, ms=3.2)
     for ax, channel in zip(axes[:2], ("Node", "Edge")):
         ax.axhline(1, color=".45", ls=":", lw=0.7)
         ax.set(title=f"{channel} contrast", ylabel="Opinion4 / Random time")
@@ -204,52 +259,11 @@ def response_factors(tables, output, *, parameters=None):
     save(fig, output, "response_factors")
     write_dict_rows(output / "response_factors.csv", derived)
     write_dict_rows(output / "energy_prediction_errors.csv", errors)
-    ratio_ranges = {
-        f"{epsilon:g}": {
-            channel: {
-                source: [
-                    min(
-                        row[source + "_factor"]
-                        for row in derived
-                        if row["epsilon"] == epsilon and row["channel"] == channel
-                    ),
-                    max(
-                        row[source + "_factor"]
-                        for row in derived
-                        if row["epsilon"] == epsilon and row["channel"] == channel
-                    ),
-                ]
-                for source in ("microscopic", "map")
-            }
-            for channel in ("node", "edge")
-        }
-        for epsilon in epsilons
-    }
     return {
-        "selected_conditional_rows": len(rows),
-        "ratio_rows": len(derived),
-        "error_rows": len(errors),
-        "ratio_ranges": ratio_ranges,
-        "parameters": chosen,
-        **tolerance_metadata(rows),
-        "confidence_radii": epsilons,
-        "dynamics_present": rules,
-        "initial_states": initials,
-        "process_counts": sorted({row["processes"] for row in rows}),
-        "recommendation_laws": [list(law) for law in laws],
-        "configurations_per_channel_and_epsilon": len(rules) * len(initials) * len(laws),
+        **metadata,
         "normalized_energy_gap_ranges_percent": ranges,
-        "finite_error_rows": sum(bool(np.isfinite(row["relative_mean_absolute_gap"])) for row in errors),
-        "error_metric": "relative_mean_absolute_gap",
-        "stored_error_units": "fraction",
-        "display_error_units": "percent",
-        "comparison_scope": "all_processes_conditional_mean",
-        "window_policy": policy,
-        "comparison_horizons_tau": horizons,
-        "comparison_horizon_range_tau": [min(horizons), max(horizons)],
         "error_table": "energy_prediction_errors.csv",
         "uncertainty": "release-time ratios are point estimates; energy-gap thin bars are conditional mean-curve bootstrap intervals; dark bars span the selected configuration point estimates, not confidence intervals",
-        "selection": f"{cohort_label(chosen)}; N={chosen.get('population')}; r={chosen.get('ratio')}; alpha={chosen.get('alpha')}; {len(initials)} initial states; all processes retained without terminal peak selection",
         "caption": "Matched recommendation response factors (a,b) retain the Opinion4/Random ratios of finite-window integrated energy-relaxation times, using each curve's own endpoint reference. Panels c,d show normalized L1 differences between each all-process conditional microscopic mean energy curve and its deterministic prediction, divided by T times the microscopic mean's initial energy. No independently estimated plateau is subtracted for these differences. "
         + window_caption + "Stored gaps and intervals are fractions, displayed as percentages. Thin gray intervals resample complete process mean curves within the fixed initial state; dark bars span the selected configuration point estimates, not uncertainty intervals. These comparisons describe finite-window trajectory discrepancies rather than error against a known exact solution.",
     }

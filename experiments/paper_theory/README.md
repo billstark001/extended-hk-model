@@ -51,7 +51,7 @@ The matched renderer retains the manuscript layout: two raw-energy rows with HK/
 
 ## Matched relaxation and rewiring eligibility
 
-The standalone `matched_relaxation` design supplies the revised Figure 4 and Figure S5. The earlier `matched`, its task identities and both five-topic collections are unchanged. Older records lack the per-update list counts and channel budgets required here. These layouts use only the dedicated observations, with an optional independent recommendation scan in Figure 4a.
+The standalone `matched_relaxation` design supplies microscopic Figure 4, the four-state prediction errors and Figure S5. The lower row of the error supplement uses the independent two-state `matched` study. Earlier layouts remain selectable under `matched`, `matched_relaxation` (six panels with an optional uniform scan) and `response_factors`.
 
 The [design](evidence/relaxation_design.py) crosses HK and Deffuant with Random and Opinion4 at epsilon=R=.4, N=500, degree 15, 10 recommendations, dt=1, alpha=.02, q=.04 and r=2. It reuses the population generator for four opinion/graph starts (17000+i) and eight stochastic continuations per start (24000+100i+j). Each deterministic arm runs once per start, rule and policy. Matching verifies the complete initial hash. Both grids use B=241 and Q=33. Moving runs use two supports per cell and a 1 GiB request working-set allowance.
 
@@ -84,7 +84,21 @@ python -m experiments.paper_theory analyze --source micro=/data/ehk/micro-export
 python -m experiments.paper_theory plot --run-dir /data/ehk/composed --figure matched_relaxation --figure rewiring_eligibility
 ```
 
-Add `--source measure=/data/ehk/recommendation-export` to the analysis command for the independent uniform reference. Without a compatible scan, panel (a) shows the empirical microscopic, fixed and moving log factors. This adds no scan tasks to the 192. Use `--plot-set epsilon=0.2` to select a radius explicitly. Otherwise the renderer prefers .4 among the selected observations and falls back to the smallest available radius. Both policies must be complete on every selected initial state. Each method must use a consistent discretization across policies, dynamics and initial states within a comparison.
+Add `--source measure=/data/ehk/recommendation-export` to the analysis command for the independent uniform reference in `matched_relaxation`. Without a compatible scan, panel (a) shows the empirical microscopic, fixed and moving log factors. This adds no scan tasks to the 192. Use `--plot-set epsilon=0.2` to select a radius explicitly. Otherwise the renderer prefers .4 among the selected observations and falls back to the smallest available radius. Both policies must be complete on every selected initial state. Each method must use a consistent discretization across policies, dynamics and initial states within a comparison.
+
+### Full-window Figure 4 and prediction errors
+
+Request these layouts explicitly on the four-state design. Regenerate the analysis once from recorded observations to produce the full-window tables. The microscopic figure can also use a complete micro-only export.
+
+```sh
+python -m experiments.paper_theory analyze --run-dir /data/ehk/relaxation-export --output-dir /data/ehk/full-window
+python -m experiments.paper_theory plot --run-dir /data/ehk/full-window --figure microscopic_relaxation
+python -m experiments.paper_theory plot --run-dir /data/ehk/full-window --figure prediction_errors --benchmark-dir /data/ehk/matched-analysis
+```
+
+The two figures may share one invocation with repeated `--figure` options. Use `--benchmark-dir` only with `prediction_errors`. Its lower row reads the same moving-support observations as `response_factors`, with two starts at epsilon=.2, .4 and .8. The upper row compares the four matched starts at .4 against fixed and moving predictions. The two studies retain separate plan, manifest and input hashes in the figure manifest. The display of cumulative node errors stops at 100. All four-state estimates use the complete horizon.
+
+The tables `relaxation_full_clocks`, `relaxation_full_contrasts` and `relaxation_full_means` set K=H=480. Both loss channels extend to the end, so the tail is zero. The signed edge-time change equals the share term plus the two timing terms and the terminal-reference correction. For the log step, divide the Opinion4 minus Random difference in the amplitude-normalized replacement moment by the logarithmic mean of the two edge times. The balance of the log edge factor goes to the post-replacement step, including the reference correction. Subtract the log node factor to obtain the change in Delta (negative of `drop`). Compute these quantities separately within each state and give each state equal weight in each paired bootstrap draw. The four-state means and intervals in Figure 4 use microscopic processes only.
 
 For another analysis of the same bundle, use `analyze --run-dir /data/ehk/composed`. If a previous reader left SQLite sidecars and a new composition is needed, close readers and run that in-place analysis once to seal the database before reusing the output directory. Keep the database and its sidecars together as described in the [SQLite storage guide](../../docs/sqlite-storage.md).
 

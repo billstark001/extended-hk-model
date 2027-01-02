@@ -12,7 +12,8 @@ from theory.energy import interaction_matrix
 from theory.energy_statistics import conditional_energy_gap_statistics
 from theory.exposure import at_least_one
 from theory.recommendation import recommendation_kernel
-from theory.relaxation import align, analysis_grid, contrast, cumulative_area, forward_errors, summarize
+from theory.relaxation import align, analysis_grid, contrast, cumulative_area, forward_errors
+from theory.relaxation.decomposition import full_contrast, summarize_windows
 from theory.relaxation.eligibility import same_state
 from theory.release.ensemble import plateau_check
 
@@ -23,6 +24,22 @@ FIELDS = ("rho", "positions", "microscopic_opinions")
 CONDITION = tuple(k for k in PHYSICAL if k not in ("recommender", "steepness", "bins", "quadrature", "horizon"))
 POOLED = tuple(k for k in CONDITION if k != "dynamics")
 POLICIES = {("random", 1): "Random", ("opinion_random", 4): "Opinion4"}
+FACTORS = ("log_node", "log_edge", "drop")
+FULL_MEANS = (
+    *FACTORS,
+    "log_replacement",
+    "log_post",
+    "share",
+    "timing_R",
+    "timing_M",
+    "remainder",
+    "ref",
+    "d_edge",
+    "w_random",
+    "w_opinion",
+    "gap_random",
+    "gap_opinion",
+)
 
 
 def model_name(task):
@@ -41,6 +58,16 @@ def _estimates(point, samples, protocol):
         row[k + "_lo"], row[k + "_hi"] = ci["lower"], ci["upper"]
         row[k + "_valid"] = int(np.isfinite(sample).sum())
     return row
+
+
+def _full_comparison(random, opinion):
+    return {
+        **full_contrast(random, opinion),
+        "w_random": random["w"],
+        "w_opinion": opinion["w"],
+        "gap_random": random["gap"],
+        "gap_opinion": opinion["gap"],
+    }
 
 
 def _read(bundle, task, md, protocol, grid, stage):
@@ -175,6 +202,7 @@ def _condition(bundle, tasks, md, protocol, stage):
         p = task["parameters"]
         groups[POLICIES[p["recommender"], p["steepness"]], model_name(task)].append(task)
     points, samples = {}, {}
+    full_points, full_samples = {}, {}
     factor_draws = {}
     seed_sets = set()
     for rec in POLICIES.values():
@@ -208,16 +236,21 @@ def _condition(bundle, tasks, md, protocol, stage):
                     )
                 _eligibility(stage, case, [v for _, v, _ in records], members, config, weights, protocol)
             if times is grid:
-                args = dict(cutoff=config["cutoff"], late=config["late"])
-                point = summarize(grid, curves[model], **args)
-                sample = (
-                    summarize(grid, curves[model], weights=weights, **args)
+                args = dict(cutoffs=(config["cutoff"], grid[-1]), late=config["late"])
+                point, full = summarize_windows(grid, curves[model], **args)
+                sample, full_sample = (
+                    summarize_windows(grid, curves[model], weights=weights, **args)
                     if model == "micro" and weights is not None
-                    else {}
+                    else ({}, {})
                 )
                 points[rec, model], samples[rec, model] = point, sample
+                full_points[rec, model], full_samples[rec, model] = full, full_sample
                 stage.add(
                     "relaxation_clocks", {**case, "processes": len(records), **_estimates(point, sample, protocol)}
+                )
+                stage.add(
+                    "relaxation_full_clocks",
+                    {**case, "processes": len(records), **_estimates(full, full_sample, protocol)},
                 )
         if "micro" not in curves:
             continue
@@ -297,10 +330,13 @@ def _condition(bundle, tasks, md, protocol, stage):
             continue
         delta = contrast(points[a], points[b])
         sample = contrast(samples[a], samples[b]) if samples[a] else {}
-        if sample:
-            factor_draws = {key: sample[key] for key in ("log_node", "log_edge", "drop")}
+        full = _full_comparison(full_points[a], full_points[b])
+        full_sample = _full_comparison(full_samples[a], full_samples[b]) if full_samples[a] else {}
+        if full_sample:
+            factor_draws = {key: full_sample[key] for key in FULL_MEANS}
         changes[model] = delta
         stage.add("relaxation_contrasts", {**md, "model": model, **_estimates(delta, sample, protocol)})
+        stage.add("relaxation_full_contrasts", {**md, "model": model, **_estimates(full, full_sample, protocol)})
         if model != "micro" and "micro" in changes:
             errors = {key: v - changes["micro"][key] for key, v in delta.items()}
             stage.add("relaxation_errors", {**md, "model": model, **errors})
@@ -342,7 +378,7 @@ def materialize(bundle, cache, code_identity):
         return [], []
     functions = (
         materialize,
-        summarize,
+        summarize_windows,
         align,
         same_state,
         at_least_one,
@@ -431,27 +467,32 @@ def aggregate(stage, parts, plan, clocks):
             ("model", "end"),
             ("loss_D", "edge_D", "rho_D", "loss_bias", "edge_bias", "rho_bias"),
         )
-    if "relaxation_contrasts" not in stage.names():
+    if "relaxation_full_contrasts" not in stage.names():
         return
     groups = defaultdict(list)
     for part in parts:
-        if "relaxation_contrasts" in part.names():
-            for row in part.rows("relaxation_contrasts"):
-                groups[tuple(row[k] for k in CONDITION), row["model"]].append((row, part.get_summary()))
-    keys = ("log_node", "log_edge", "drop")
+        if "relaxation_full_contrasts" in part.names():
+            samples = part.get_summary()
+            for row in part.rows("relaxation_full_contrasts"):
+                groups[tuple(row[k] for k in CONDITION), row["model"]].append((row, samples))
     for (condition, model), entries in groups.items():
         md = dict(zip(CONDITION, condition))
         members = {r["initial"] for r, _ in entries}
         if len(members) != len(entries):
             raise ValueError("duplicate initial state in matched relaxation")
+        # The two splits share the same release clocks, so the original log
+        # factors and their paired intervals are independent of the cutoff.
+        keys = FULL_MEANS if model == "micro" else FACTORS
         point = {key: np.mean([r[key] for r, _ in entries]) for key in keys}
         draws = {}
         if model == "micro" and all(sample for _, sample in entries):
             draws = {key: np.mean([sample[key] for _, sample in entries], axis=0) for key in keys}
-        stage.add(
-            "relaxation_factors",
-            {**md, "model": model, "initials": len(members), **_estimates(point, draws, plan["analysis_protocol"])},
-        )
+        estimates = _estimates(point, draws, plan["analysis_protocol"])
+        case = {**md, "model": model, "initials": len(members)}
+        if model == "micro":
+            stage.add("relaxation_full_means", {**case, **estimates})
+        factors = {k: v for k, v in estimates.items() if k.startswith(FACTORS)}
+        stage.add("relaxation_factors", {**case, **factors})
         if model == "micro" and clocks:
             scan = _scan(plan["tasks"], clocks, md)
             if scan:

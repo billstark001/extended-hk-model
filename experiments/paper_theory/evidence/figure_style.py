@@ -6,6 +6,7 @@ RULES = ("hk", "deffuant")
 LAYOUTS = (
     "scaling", "recommendation", "matched", "numerical_controls", "response_factors",
     "population_micro", "population_release", "matched_relaxation", "rewiring_eligibility",
+    "microscopic_relaxation", "prediction_errors",
 )
 
 

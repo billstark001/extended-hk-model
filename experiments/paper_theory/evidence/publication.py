@@ -1,6 +1,7 @@
 """Publication layouts selected from scientific tables, independently of batches."""
 
 import inspect
+from contextlib import closing
 from math import isfinite
 from pathlib import Path
 
@@ -33,22 +34,30 @@ def parse_parameters(values):
     return selected
 
 
-def plot(directory, output=None, *, figures=None, parameters=None,
+def plot(directory, output=None, *, figures=None, parameters=None, benchmark_dir=None,
          comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     """Render supported layouts and authenticate their selected observations."""
+    if (benchmark_dir is not None) != ("prediction_errors" in (figures or ())):
+        raise ValueError("prediction_errors and benchmark_dir must be specified together")
+    with closing(Analysis(directory)) as data:
+        return _plot(data, output, figures, parameters, benchmark_dir, comparison_metric, comparison_horizon, window_policy)
+
+
+def _plot(data, output, figures, parameters, benchmark_dir, comparison_metric, comparison_horizon, window_policy):
     from .exploration import plot as energy_plot
     from .figures import numerical_controls, scaling
     from .matched_figures import AREAS, CURVES
     from .matched_figures import render as matched
     from .micro_population_figures import STRUCTURE, VARIATION
     from .micro_population_figures import render as micro_population
+    from .microscopic_relaxation_figures import render as microscopic_relaxation
     from .population_release import GROUP_TABLE, PROCESS_TABLE, SUMMARY_TABLE
     from .population_release_figures import render_tables as population_release
+    from .prediction_error_figures import render as prediction_errors
     from .relaxation_figures import render as relaxation
     from .relaxation_figures import select_comparison
     from .selected_figures import recommendation, response_factors
 
-    data = Analysis(directory)
     output = Path(output).resolve() if output else data.root / "figures"
     output.mkdir(parents=True, exist_ok=True)
     parameters = dict(parameters or {})
@@ -64,9 +73,16 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     }
     selection, methods = select_comparison(data, parameters)
     available["matched_relaxation"] = "micro" in methods and bool({"fixed", "moving"} & methods)
+    available["microscopic_relaxation"] = "micro" in methods and all(
+        data.has("relaxation_full_" + name) for name in ("clocks", "contrasts", "means")
+    )
+    available["prediction_errors"] = {"micro", "fixed", "moving"} <= methods and all(
+        data.has(name) for name in ("relaxation_runs", "relaxation_area_errors", "relaxation_full_contrasts")
+    )
     available["rewiring_eligibility"] = {"micro", "moving", "edge_stock", "receiver"} <= methods
+    explicit = {"response_factors", "microscopic_relaxation", "prediction_errors"}
     requested = list(dict.fromkeys(figures)) if figures is not None else [
-        name for name in LAYOUTS if name != "response_factors" and available[name]
+        name for name in LAYOUTS if name not in explicit and available[name]
     ]
     if figures is None and "population_release" in requested:
         summary = data.rows(SUMMARY_TABLE, None)
@@ -88,7 +104,7 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     energy_inputs: dict[str, str] = {}
     standalone = {"population_micro", "population_release", "matched_relaxation", "rewiring_eligibility"}
     if figures is None and ((not requested and roles != {"matched_relaxation"}) or set(requested) - standalone):
-        energy_plot(directory, output)
+        energy_plot(data.root, output)
         from common.io.json import read_json
 
         energy_manifest = read_json(output / "manifest.json")
@@ -109,6 +125,22 @@ def plot(directory, output=None, *, figures=None, parameters=None,
             if layout in requested:
                 rendered[layout] = relaxation(data, output, layout, selection, methods)
                 files.update(rendered[layout]["files"])
+        if "microscopic_relaxation" in requested:
+            rendered["microscopic_relaxation"] = microscopic_relaxation(data, output, selection)
+            files.update(rendered["microscopic_relaxation"]["files"])
+        if "prediction_errors" in requested:
+            with closing(Analysis(benchmark_dir)) as benchmark:
+                if not all(benchmark.has(name) for name in ("conditional_means", "conditional_energy_gaps")):
+                    raise ValueError("benchmark_dir requires analyzed matched response factors and energy gaps")
+                supplement = prediction_errors(data, benchmark, output, selection)
+                supplement["benchmark"].update({
+                    "plan_fingerprint": benchmark.plan["plan_fingerprint"],
+                    "analysis_manifest_sha256": sha(benchmark.root / "analysis_manifest.json"),
+                    "data_manifest_sha256": sha(benchmark.root / "data_manifest.json"),
+                    "inputs": {**benchmark.used, **benchmark.bundle.used},
+                })
+                rendered["prediction_errors"] = supplement
+                files.update(supplement["files"])
         if "matched" in requested:
             tables = {name: data.rows(name, None) for name in (CURVES, AREAS)}
             rendered["matched"] = matched(tables, output, parameters=parameters)
@@ -140,8 +172,11 @@ def plot(directory, output=None, *, figures=None, parameters=None,
                Path(__file__).with_name("rate_grid_plots.py"), Path(__file__).with_name("matched_figures.py"),
                Path(__file__).with_name("selected_figures.py"), Path(__file__).with_name("exploration.py"),
                Path(__file__).with_name("micro_population_figures.py"), Path(__file__).with_name("population_release_figures.py"))
-    if set(rendered) & {"matched_relaxation", "rewiring_eligibility"}:
+    if set(rendered) & {"matched_relaxation", "rewiring_eligibility", "microscopic_relaxation", "prediction_errors"}:
         sources += (Path(__file__).with_name("relaxation_figures.py"),)
+    for layout, renderer in (("microscopic_relaxation", microscopic_relaxation), ("prediction_errors", prediction_errors)):
+        if layout in rendered:
+            sources += (Path(inspect.getfile(renderer)),)
     manifest = {
         "schema": 1, "plan_fingerprint": data.plan["plan_fingerprint"],
         "analysis_manifest_sha256": sha(data.root / "analysis_manifest.json"),
@@ -157,5 +192,4 @@ def plot(directory, output=None, *, figures=None, parameters=None,
     }
     atomic_json(output / "manifest.json", manifest)
     atomic_json(data.root / "figure_manifest.json", manifest)
-    data.close()
     return output

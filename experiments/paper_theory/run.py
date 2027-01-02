@@ -57,7 +57,7 @@ def launch(args):
         raise ValueError("independent real work and publication directories required")
     if args.resume and not work.is_dir():
         raise ValueError("resume work-dir does not exist")
-    if str(work).startswith("/Volumes/") and not Path(*work.parts[:3]).is_mount():
+    if str(work).startswith("/Volumes/") and not os.path.ismount(Path(*work.parts[:3])):
         raise ValueError("bulk volume is not mounted")
     work.mkdir(parents=True, exist_ok=True)
     # Launch scripts may already have opened stdout.log. No scientific cache or
@@ -168,6 +168,7 @@ def run(args, work, publish):
             analysis_dir=publish,
             force_analysis=getattr(args, "force", False),
             figures=getattr(args, "figure", None),
+            benchmark_dir=getattr(args, "benchmark_dir", None),
             plot_parameters=getattr(args, "plot_parameters", None),
             comparison_metric=getattr(args, "comparison_metric", "relative_mean_absolute_gap"),
             comparison_horizon=getattr(args, "comparison_horizon", None),

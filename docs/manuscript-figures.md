@@ -24,7 +24,9 @@ The migrated [fixed-subset workflow](../experiments/paper/reposting/natural_evol
 |---|---|---|
 | `intuition.pdf` | `experiments.paper_theory plot` | Authenticated main analysis bundle and separate `network_snapshot` bundle |
 | `matched.pdf` (earlier layout) | `experiments.paper_theory plot --figure matched` | Main analysis bundle, including `matched_curves` and `conditional_means` |
-| `matched_relaxation.pdf` (revised Figure 4) | `experiments.paper_theory plot --figure matched_relaxation` | Dedicated matched relaxation analysis. A compatible independent recommendation scan supplies the optional uniform reference in (a). |
+| `matched_relaxation.pdf` (six-panel comparison) | `experiments.paper_theory plot --figure matched_relaxation` | Dedicated matched relaxation analysis. A compatible independent recommendation scan supplies the optional uniform reference in (a). |
+| `microscopic_relaxation.pdf` (Figure 4) | `experiments.paper_theory plot --figure microscopic_relaxation` | Four microscopic starts, paired whole-process intervals and signed loss moments through K=H. |
+| `prediction_errors.pdf` | `experiments.paper_theory plot --figure prediction_errors --benchmark-dir <matched-analysis>` | [Full-window comparison](../experiments/paper_theory/README.md#full-window-figure-4-and-prediction-errors) above, independent two-state moving-support benchmark below. |
 | `scaling.pdf` | Same command | Main analysis bundle |
 | `recommendation.pdf` | Same command; `evidence.selected_figures` combines areas and original log ratios for the frozen manuscript plan; also used by technical notes | Main analysis bundle |
 | `population.pdf` | `experiments.paper_theory plot --figure population_release`; `evidence.population_release_figures` | Current pure-micro `population_micro` analysis at epsilon=.4; authenticated process, initial-group and mean/SEM tables |

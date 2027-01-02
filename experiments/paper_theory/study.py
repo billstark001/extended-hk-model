@@ -150,6 +150,7 @@ class TheoryStudy:
 
         return plot(getattr(self.args, "analysis_dir", None) or self.directory,
                     figures=getattr(self.args, "figures", None),
+                    benchmark_dir=getattr(self.args, "benchmark_dir", None),
                     parameters=getattr(self.args, "plot_parameters", None),
                     comparison_metric=getattr(self.args, "comparison_metric", "relative_mean_absolute_gap"),
                     comparison_horizon=getattr(self.args, "comparison_horizon", None),

@@ -54,6 +54,8 @@ def parser():
     p.add_argument("--output-dir", type=Path, help="local analysis bundle or figure destination")
     p.add_argument("--figure", choices=LAYOUTS,
                    action="append", help="publication layout to render; repeat to select several")
+    p.add_argument("--benchmark-dir", type=Path,
+                   help="independent matched analysis for the response-factor panels of prediction_errors")
     p.add_argument("--plot-set", action="append", metavar="NAME=JSON",
                    help="select physical/solver parameters for plotting without changing the frozen data")
     p.add_argument("--comparison-metric", choices=("relative_mean_absolute_gap", "integrated_absolute_gap"),
@@ -129,6 +131,8 @@ def main(argv=None):
         p.error(str(error))
     if (a.figure or a.plot_set) and a.action not in ("plot", "run", "resume"):
         p.error("--figure and --plot-set belong to plot/run/resume")
+    if (a.benchmark_dir is not None) != ("prediction_errors" in (a.figure or ())):
+        p.error("use --benchmark-dir and --figure prediction_errors together")
     if (a.comparison_metric is not None or a.comparison_horizon is not None or a.window_policy is not None) and a.action not in ("plot", "run", "resume"):
         p.error("comparison metric, horizon and window policy belong to plot/run/resume")
     a.comparison_metric = a.comparison_metric or "relative_mean_absolute_gap"
@@ -219,11 +223,8 @@ def main(argv=None):
         from .evidence.figures import plot
 
         output = a.output_dir or (directory / "figures_csv" if a.tables_only else None)
-        if a.network_dir or a.intuition_graph:
-            return plot(directory, output, network_dir=a.network_dir, intuition_graph=a.intuition_graph,
-                        figures=a.figure, parameters=a.plot_parameters, comparison_metric=a.comparison_metric,
-                        comparison_horizon=a.comparison_horizon, window_policy=a.window_policy)
-        return plot(directory, output, figures=a.figure, parameters=a.plot_parameters,
+        return plot(directory, output, network_dir=a.network_dir, intuition_graph=a.intuition_graph,
+                    figures=a.figure, parameters=a.plot_parameters, benchmark_dir=a.benchmark_dir,
                     comparison_metric=a.comparison_metric, comparison_horizon=a.comparison_horizon,
                     window_policy=a.window_policy)
     if a.action == "analyze":

@@ -12,14 +12,14 @@ from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, NullFormatter
 
-from common.io.json import atomic_json, sha
 from common.experiments.artifacts import ArtifactStage
+from common.io.json import atomic_json, sha
+from common.io.tables import csv_rows
 from common.plotting import setup_paper_params
 from common.plotting.figures import save
 from common.runtime.failures import ProtocolError
 from common.storage.documents import DocumentStore
 
-from common.io.tables import csv_rows
 from .bundle import Bundle
 from .design import is_smoke, topics
 from .figure_style import COLORS, LABELS, RULES, matches
@@ -381,7 +381,7 @@ def intuition(data, epsilon, output, captions):
 
 def matched(data, epsilon, output, captions):
     """Render normalized conditional-mean energy gaps and original energy curves."""
-    from .matched_figures import CURVES, AREAS, render
+    from .matched_figures import AREAS, CURVES, render
 
     metadata = render({name: data.rows(name, epsilon) for name in (CURVES, AREAS)}, output,
                       parameters={"epsilon": epsilon})
@@ -874,16 +874,18 @@ def numerical_controls(data, epsilon, output, captions, *, parameters=None,
     return metadata
 
 
-def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figures=None, parameters=None,
+def plot(directory, output=None, *, network_dir=None, intuition_graph=None, figures=None, parameters=None, benchmark_dir=None,
          comparison_metric="relative_mean_absolute_gap", comparison_horizon=None, window_policy="pair_max_last_value"):
     from common.experiments.plans import read_plan
     from theory.scaling import energy_curve_comparison
 
     plan = read_plan(Path(directory) / "plan.json")
-    if figures is not None or parameters is not None or "selection" in plan or plan["profile"] == "composed":
+    if (figures is not None or parameters is not None or benchmark_dir is not None
+            or "selection" in plan or plan["profile"] == "composed"):
         from .publication import plot as plot_experiments
 
         return plot_experiments(directory, output, figures=figures, parameters=parameters,
+                                benchmark_dir=benchmark_dir,
                                 comparison_metric=comparison_metric, comparison_horizon=comparison_horizon,
                                 window_policy=window_policy)
     if (Path(directory) / "analysis_manifest.json").exists() and "solver_energy" in json.loads(

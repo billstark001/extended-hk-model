@@ -36,10 +36,18 @@ def summarize(tau, curves, *, cutoff, weights=None, late=20.0):
     split ends at cutoff. Only total energy contributes to its later remainder.
     Signed centroids can fall outside the window or be undefined at zero loss.
     """
+    return summarize_windows(tau, curves, cutoffs=(cutoff,), weights=weights, late=late)[0]
+
+
+def summarize_windows(tau, curves, *, cutoffs, weights=None, late=20.0):
+    """Evaluate ordered loss splits with one pair of release clocks per conditional mean."""
     tau, paths, w = _ensemble(tau, curves, weights)
-    k = int(np.argmin(np.abs(tau - cutoff)))
-    if k == 0 or not np.isclose(tau[k], cutoff, atol=1e-10, rtol=0):
-        raise ValueError("cutoff must be a positive sample on the analysis grid")
+    indices = []
+    for cutoff in cutoffs:
+        k = int(np.argmin(np.abs(tau - cutoff)))
+        if k == 0 or not np.isclose(tau[k], cutoff, atol=1e-10, rtol=0):
+            raise ValueError("cutoff must be a positive sample on the analysis grid")
+        indices.append(k)
     if not np.isfinite(late) or late < 0:
         raise ValueError("late window must start at a finite nonnegative time")
     out = {}
@@ -58,7 +66,14 @@ def summarize(tau, curves, *, cutoff, weights=None, late=20.0):
     # Linear sums commute with bootstrap averaging, unlike the centroid ratios.
     mid = (tau[1:] + tau[:-1]) / 2
     loss = -np.diff(paths[:, 1], axis=1)
-    rewiring = -np.diff(paths[:, 2, : k + 1], axis=1)
+    rewiring = -np.diff(paths[:, 2], axis=1)
+    endpoint_gap = (w @ paths[:, 1, -1]) - out["c_edge"]
+    out["Delta"] = _log_ratio(out["edge"], out["rho"])
+    return tuple(_split(out.copy(), w, tau[-1], endpoint_gap, mid, loss, rewiring[:, :k]) for k in indices)
+
+
+def _split(out, w, horizon, endpoint_gap, mid, loss, rewiring):
+    k = rewiring.shape[1]
     for key, values in (("R", rewiring), ("M", loss[:, :k] - rewiring)):
         total = w @ values.sum(axis=1)
         moment = w @ (values @ mid[:k])
@@ -71,13 +86,11 @@ def summarize(tau, curves, *, cutoff, weights=None, late=20.0):
     out["gap"] = out["mu_M"] - out["mu_R"]
     out["tail_loss"] = w @ loss[:, k:].sum(axis=1)
     out["tail_moment"] = w @ (loss[:, k:] @ mid[k:])
-    endpoint_gap = (w @ paths[:, 1, -1]) - out["c_edge"]
-    out["eta_ref"] = _ratio((tau[-1] - centroid) * endpoint_gap, out["amp_edge"], positive=True)
+    out["eta_ref"] = _ratio((horizon - centroid) * endpoint_gap, out["amp_edge"], positive=True)
     out["eta_tail"] = _ratio(out["tail_moment"] - centroid * out["tail_loss"], out["amp_edge"], positive=True)
     out["eta"] = out["eta_ref"] + out["eta_tail"]
-    moment = out["J_R"] + out["J_M"] + out["tail_moment"] + tau[-1] * endpoint_gap
+    moment = out["J_R"] + out["J_M"] + out["tail_moment"] + horizon * endpoint_gap
     out["moment_residual"] = _ratio(moment, out["amp_edge"], positive=True) - out["edge"]
-    out["Delta"] = _log_ratio(out["edge"], out["rho"])
     return out
 
 
@@ -99,4 +112,24 @@ def contrast(base, opinion):
     )
     terms = ("share", "timing_R", "timing_M", "remainder", "ref")
     delta["balance"] = sum(delta[key] for key in terms) - delta["d_edge"]
+    return delta
+
+
+def full_contrast(base, opinion):
+    """Split the full log edge change with the logarithmic mean of the two clocks.
+
+    Replacement uses the normalized first moment over the entire horizon.
+    The remaining contribution includes the terminal-reference correction.
+    """
+    delta = contrast(base, opinion)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        x = delta["d_edge"] / base["edge"]
+        # log1p(x)/x tends to one as the two positive clocks coincide.
+        inverse = np.divide(np.log1p(x), x, where=x != 0, out=np.ones_like(x)) / base["edge"]
+        inverse = np.where((base["edge"] > 0) & (opinion["edge"] > 0), inverse, np.nan)
+    replacement = _ratio(opinion["J_R"], opinion["amp_edge"], positive=True) - _ratio(
+        base["J_R"], base["amp_edge"], positive=True
+    )
+    delta["log_replacement"] = replacement * inverse
+    delta["log_post"] = delta["log_edge"] - delta["log_replacement"]
     return delta
